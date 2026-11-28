@@ -1,0 +1,41 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:facilities/spirit_pavilion_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:facilities/spirit_pavilion_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:facilities/spirit_pavilion_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:facilities/spirit_pavilion_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_5",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_6",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_7",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:plazas/details/plaza_small_gardens_8",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    }
+  ]
+}

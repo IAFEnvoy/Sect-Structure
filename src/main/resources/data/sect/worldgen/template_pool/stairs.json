@@ -1,0 +1,41 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:slopes/stairs_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:slopes/stairs_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:slopes/stairs_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:slopes/stairs_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    }
+  ]
+}

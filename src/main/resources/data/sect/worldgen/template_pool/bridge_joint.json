@@ -1,0 +1,45 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:bridges/bridge_joint_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:bridges/bridge_joint_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:bridges/bridge_joint_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:bridges/bridge_joint_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    }
+  ]
+}

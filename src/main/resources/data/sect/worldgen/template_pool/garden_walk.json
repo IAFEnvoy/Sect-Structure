@@ -1,0 +1,41 @@
+{
+  "fallback": "sect:terminators",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/garden_walk_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/garden_walk_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/garden_walk_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/garden_walk_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    }
+  ]
+}

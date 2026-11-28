@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "com.iafenvoy.mxt.sect.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "BiomeMixin",
+    "ChunkGeneratorMixin",
+    "FallenTreeFeatureMixin",
+    "FoliagePlacerMixin",
+    "JigsawPlacementMixin",
+    "LakeFeatureMixin",
+    "NoiseBasedChunkGeneratorAccessor",
+    "NoiseChunkAccessor",
+    "OreFeatureMixin",
+    "SnowLayerBlockMixin",
+    "StructureCheckMixin",
+    "TreeFeatureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

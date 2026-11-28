@@ -1,0 +1,17 @@
+package com.iafenvoy.mxt.sect.mixin;
+
+import com.iafenvoy.mxt.sect.worldgen.SectPaving;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.biome.Biome;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+
+@Mixin(Biome.class)
+public abstract class BiomeMixin {
+    @ModifyReturnValue(method = "shouldSnow", at = @At("RETURN"))
+    private boolean sect$keepPavingClear(boolean shouldSnow, LevelReader level, BlockPos pos) {
+        return shouldSnow && !SectPaving.contains(level, pos.below());
+    }
+}

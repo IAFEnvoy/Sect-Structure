@@ -1,0 +1,76 @@
+package com.iafenvoy.mxt.sect.gametest;
+
+import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.FunctionGameTestInstance;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.TestData;
+import net.minecraft.gametest.framework.TestEnvironmentDefinition;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.registries.DeferredRegister;
+
+import java.util.List;
+import java.util.function.Consumer;
+
+public final class SectGameTests {
+    private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(
+            Registries.TEST_FUNCTION, "sect");
+    private static final List<Test> TESTS = List.of(
+            new Test("template_assets", TemplateGameTests::templateAssets),
+            new Test("building_clearance_and_lighting", TemplateGameTests::buildingClearanceAndLighting),
+            new Test("ornaments_and_junctions", TemplateGameTests::ornamentsAndJunctions),
+            new Test("enchanting_pavilions", TemplateGameTests::enchantingPavilions),
+            new Test("small_variants", JigsawGameTests::smallVariants),
+            new Test("medium_variants", JigsawGameTests::mediumVariants),
+            TemplateGameTests.hallRoof(1, 10, 6, 10),
+            TemplateGameTests.hallRoof(2, 9, 5, 11),
+            TemplateGameTests.hallRoof(3, 11, 5, 9),
+            TemplateGameTests.hallRoof(4, 9, 6, 10),
+            new Test("graded_road_support_and_fence", RoadGameTests::gradedRoad),
+            new Test("smooth_district_road", RoadGameTests::smoothDistrictRoad),
+            new Test("sealed_side_exits", RoadGameTests::sealedSideExits),
+            new Test("bridge_and_foundations", BridgeGameTests::bridgeAndFoundations),
+            new Test("bridges_before_junctions", BridgeGameTests::bridgesBeforeJunctions),
+            new Test("coastal_bridge_seam", BridgeGameTests::coastalBridgeSeam),
+            new Test("terrace_elevations", TerrainGameTests::terraceElevations),
+            new Test("district_terrace_edges", TerrainGameTests::districtTerraceEdges),
+            new Test("mountain_switchback_landing", RoadGameTests::mountainSwitchback),
+            new Test("hillside_placement", OverworldGameTests::hillsidePlacement),
+            new Test("village_spacing", JigsawGameTests::villageSpacing),
+            new Test("outpost_spacing", OverworldGameTests::outpostSpacing),
+            new Test("snow_on_paving", TerrainGameTests::snowOnPaving),
+            new Test("flat_districts", DistrictGameTests::flatDistricts),
+            new Test("mountain_districts", DistrictGameTests::mountainDistricts),
+            new Test("overworld_candidates", OverworldGameTests::overworldCandidates)
+    );
+
+    private SectGameTests() {
+    }
+
+    public static void register(IEventBus bus) {
+        for (Test test : TESTS) {
+            FUNCTIONS.register(test.name(), test::body);
+        }
+        FUNCTIONS.register(bus);
+        bus.addListener(SectGameTests::registerTests);
+    }
+
+    private static void registerTests(RegisterGameTestsEvent event) {
+        Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(SectWorldgen.id("worldgen"));
+        for (Test test : TESTS) {
+            Identifier name = SectWorldgen.id(test.name());
+            TestData<Holder<TestEnvironmentDefinition<?>>> info = new TestData<>(environment, SectWorldgen.id(test.structure()), 100, 0, true);
+            event.registerTest(name, new FunctionGameTestInstance(ResourceKey.create(Registries.TEST_FUNCTION, name), info));
+        }
+    }
+
+    record Test(String name, String structure, Consumer<GameTestHelper> body) {
+        Test(String name, Consumer<GameTestHelper> body) {
+            this(name, "roads/road_joint_1", body);
+        }
+    }
+}

@@ -1,0 +1,113 @@
+{
+  "fallback": "sect:terminators",
+  "elements": [
+    {
+      "weight": 5,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_straight_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 5,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_straight_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_straight_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_straight_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_corner_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_corner_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_corner_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_corner_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_junction_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_junction_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 4,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_junction_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/streets/street_junction_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    }
+  ]
+}

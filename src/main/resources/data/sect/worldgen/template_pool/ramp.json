@@ -1,0 +1,45 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:slopes/ramp_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:slopes/ramp_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:slopes/ramp_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:slopes/ramp_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "structures": [
+    {
+      "structure": "sect:large_district",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "sect:sect_placement",
+    "district": true
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/terminator_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/terminator_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/terminator_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "sect:street",
+        "location": "sect:roads/terminator_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving",
+        "grade": false
+      }
+    }
+  ]
+}
