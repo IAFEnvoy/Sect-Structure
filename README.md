@@ -4,7 +4,7 @@ Follow a lantern-lit stone path through a mountain gate and into a cultivation s
 compounds to Minecraft's Overworld, from quiet garden courtyards to sprawling settlements with bridges, temple halls,
 and winding mountain stairs.
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/1.webp)
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/1.webp)
 
 ## What you'll find
 
@@ -31,8 +31,8 @@ once they release official version.**
 
 ## Gallery
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/2.webp)
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/2.webp)
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/3.webp)
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/3.webp)
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/4.webp)
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/4.webp)
