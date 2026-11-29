@@ -11,7 +11,6 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class SectStructureProcessorTypes {
     public static final DeferredRegister<StructureProcessorType<?>> REGISTRY = DeferredRegister.create(Registries.STRUCTURE_PROCESSOR, Sect.MOD_ID);
 
-    public static final DeferredHolder<StructureProcessorType<?>, StructureProcessorType<SectLanternSupportProcessor>> LANTERN_SUPPORT =
-            REGISTRY.register("lantern_support", () -> () -> SectLanternSupportProcessor.CODEC);
+    public static final DeferredHolder<StructureProcessorType<?>, StructureProcessorType<SectLanternSupportProcessor>> LANTERN_SUPPORT = REGISTRY.register("lantern_support", () -> () -> SectLanternSupportProcessor.CODEC);
     public static final DeferredHolder<StructureProcessorType<?>, StructureProcessorType<SectWallConnectionsProcessor>> WALL_CONNECTIONS = REGISTRY.register("wall_connections", () -> () -> SectWallConnectionsProcessor.CODEC);
 }

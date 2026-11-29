@@ -18,7 +18,6 @@ import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -66,7 +65,13 @@ final class RoadGameTests {
         PoolElementStructurePiece restored = new PoolElementStructurePiece(serialization, graded.createTag(serialization));
         BlockPos center = origin.offset(4, 0, 9);
         BlockPos edge = center.west(3);
-        level.setBlock(edge.above().west(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        SectStreetElement fitted = (SectStreetElement) restored.getElement();
+        BlockPos walled = fitted.deckAt(restored.getPosition(), edge).orElseThrow();
+        BlockPos shallow = fitted.deckAt(restored.getPosition(), edge.south(2)).orElseThrow();
+        BlockPos cliff = fitted.deckAt(restored.getPosition(), edge.south(3)).orElseThrow();
+        level.setBlock(walled.above().west(), Blocks.COBBLESTONE_WALL.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(shallow.west().below(2), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(cliff.west().below(3), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
         level.setBlock(center.east(4).above(10), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
         for (int across = -3; across <= 3; across++) {
             level.setBlock(center.east(across).above(4), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -84,7 +89,10 @@ final class RoadGameTests {
                         && level.isEmptyBlock(center.above()),
                 "The road should descend through the dip and leave headroom");
         helper.assertTrue(level.getBlockState(edge.below(3)).is(Blocks.STONE_BRICKS), "The raised edge needs solid fill");
-        helper.assertTrue(level.getBlockState(edge.above().west()).is(Blocks.STONE), "The cliffside block must remain beside the fence");
+        helper.assertTrue(level.getBlockState(walled.above().west()).is(Blocks.COBBLESTONE_WALL) && level.isEmptyBlock(walled.above()),
+                "A neighboring wall must stay in place and keep the road edge free of fences");
+        helper.assertTrue(level.isEmptyBlock(shallow.above()), "A two-block drop should stay open at " + shallow
+                + ", got " + level.getBlockState(shallow.above()) + " above the deck, with " + level.getBlockState(shallow.west().below(2)) + " beside it");
         helper.assertTrue(level.getBlockState(center.east(4).above(10)).is(Blocks.STONE),
                 "Clearing overhead terrain should stop at the edge of the road");
         for (int across = -3; across <= 3; across++) {
@@ -92,8 +100,12 @@ final class RoadGameTests {
                             && level.getBlockState(center.east(across).above(12)).is(Blocks.STONE),
                     "The full width of the road needs headroom with high rock retained above");
         }
-        checkFence(helper, edge.above(), Set.of(Direction.NORTH, Direction.SOUTH));
-        checkRailingPostprocessing(helper, origin.offset(20, 8, 0));
+        helper.assertTrue(level.getBlockState(cliff.above()).is(Blocks.DARK_OAK_FENCE), "A clear three-block drop needs a fence");
+        BlockPos post = cliff.above();
+        level.setBlock(post.west(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        BlockState updated = Block.updateFromNeighbourShapes(level.getBlockState(post), level, post);
+        helper.assertTrue(updated.getValue(CrossCollisionBlock.PROPERTY_BY_DIRECTION.get(Direction.WEST)),
+                "Ordinary chunk post-processing can connect a placed fence to a solid neighbor");
         BlockPos lower = entrance.north().below();
         helper.assertTrue(level.getBlockState(lower).isFaceSturdy(level, lower, Direction.UP) && level.isEmptyBlock(lower.above()),
                 "The lower row must keep its full pavement at the foot of the ramp");
@@ -105,26 +117,6 @@ final class RoadGameTests {
         BlockState state = helper.getLevel().getBlockState(upper);
         helper.assertTrue(state.is(Blocks.POLISHED_ANDESITE_SLAB) && state.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM
                 && helper.getLevel().isEmptyBlock(upper.above()), "The upper row needs a clear polished andesite half-step at " + upper);
-    }
-
-    private static void checkRailingPostprocessing(GameTestHelper helper, BlockPos post) {
-        ServerLevel level = helper.getLevel();
-        BlockState fence = Blocks.DARK_OAK_FENCE.defaultBlockState();
-        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
-        level.setBlock(post.north(), Blocks.STONE_BRICKS.defaultBlockState(), flags);
-        level.setBlock(post.north().above(), fence, flags);
-        level.setBlock(post.south(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), flags);
-        level.setBlock(post.south().above(), Blocks.LANTERN.defaultBlockState(), flags);
-        level.setBlock(post.east(), Blocks.STONE.defaultBlockState(), flags);
-        Map<Direction, BooleanProperty> directions = CrossCollisionBlock.PROPERTY_BY_DIRECTION;
-        BlockState planned = fence.setValue(directions.get(Direction.NORTH), true).setValue(directions.get(Direction.WEST), true);
-        level.setBlock(post, planned, flags);
-        BlockState updated = SectRailingConnections.update(planned, level, post);
-        helper.assertTrue(updated.getValue(directions.get(Direction.NORTH)) && updated.getValue(directions.get(Direction.SOUTH))
-                        && !updated.getValue(directions.get(Direction.WEST)) && !updated.getValue(directions.get(Direction.EAST)),
-                "The railing must meet the upper deck and lamp post without arms toward air or bare terrain");
-        BlockState upper = SectRailingConnections.update(fence.setValue(directions.get(Direction.SOUTH), true), level, post.north().above());
-        helper.assertFalse(upper.getValue(directions.get(Direction.SOUTH)), "The upper railing must not hang over the lower step");
     }
 
     static void smoothLocalStreet(GameTestHelper helper) {
@@ -409,9 +401,16 @@ final class RoadGameTests {
             int change = narrow.line().get(i).getY() - narrow.line().get(i - 1).getY();
             helper.assertTrue(change == 0 || change == 1, "Uneven ground must not reverse the staircase grade");
         }
+        Set<BlockPos> columns = new HashSet<>();
+        narrow.surface().forEach(tread -> columns.add(tread.position().atY(0)));
         for (SectStairway.Tread tile : narrow.surface()) {
             BlockPos pos = tile.position();
             helper.assertTrue(hillside.at(pos.getX(), pos.getZ()) - pos.getY() <= 3, "The staircase must skirt the ridge across its full width");
+            if (tile.rail()) {
+                helper.assertTrue(Direction.Plane.HORIZONTAL.stream().map(side -> pos.relative(side).atY(0))
+                                .anyMatch(edge -> !columns.contains(edge) && pos.getY() - hillside.at(edge.getX(), edge.getZ()) >= 3),
+                        "The compact staircase needs a three-block drop beside each planned fence: " + pos);
+            }
         }
         SectTerrain.Ground blocked = (x, z) -> hillside.at(x, Math.min(z, start.getZ()));
         helper.assertTrue(SectStairway.switchbacks(start, end, Direction.EAST, blocked, _ -> true, _ -> true).isEmpty(),

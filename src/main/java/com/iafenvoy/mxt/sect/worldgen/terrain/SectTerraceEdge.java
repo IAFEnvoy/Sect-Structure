@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.worldgen.terrain;
 
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
-import com.iafenvoy.mxt.sect.worldgen.SectWorldgenTags;
+import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -66,7 +66,7 @@ public final class SectTerraceEdge extends StructurePiece {
         Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         List<BoundingBox> occupied = new ArrayList<>();
         List<SectTerraceEdge> edges = new ArrayList<>();
-        for (StructureStart start : manager.startsForStructure(chunk, structure -> structures.wrapAsHolder(structure).is(SectWorldgenTags.ALL_STRUCTURES)))
+        for (StructureStart start : manager.startsForStructure(chunk, structure -> structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES)))
             for (StructurePiece piece : start.getPieces()) {
                 BoundingBox box = piece.getBoundingBox();
                 if (!box.intersects(minX, minZ, maxX, maxZ)) continue;

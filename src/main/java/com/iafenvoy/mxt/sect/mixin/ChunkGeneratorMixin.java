@@ -28,45 +28,38 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Routes supported structure searches through Sect's placement rules, including linked outer districts.
+ */
 @Mixin(ChunkGenerator.class)
 public abstract class ChunkGeneratorMixin {
     @Shadow
-    private static @Nullable Pair<BlockPos, Holder<Structure>> getStructureGeneratingAt(Set<Holder<Structure>> structures,
-                                                                                        LevelReader level, StructureManager manager, boolean createReference, StructurePlacement placement, ChunkPos chunk) {
+    private static @Nullable Pair<BlockPos, Holder<Structure>> getStructureGeneratingAt(Set<Holder<Structure>> structures, LevelReader level, StructureManager structureManager, boolean createReference, StructurePlacement config, ChunkPos chunkTarget) {
         throw new AssertionError();
     }
 
     @Inject(method = "findNearestMapStructure", at = @At("HEAD"), cancellable = true)
-    private void sect$locateNearest(ServerLevel level, HolderSet<Structure> wanted, BlockPos origin, int maxRadius,
-                                    boolean createReference, CallbackInfoReturnable<Pair<BlockPos, Holder<Structure>>> callback) {
-        if (createReference || maxRadius < 0 || SharedConstants.DEBUG_DISABLE_FEATURES
-                || wanted.size() == 0 || wanted.stream().anyMatch(holder -> !SectLocate.supports(holder.value())))
+    private void sect$locateNearest(ServerLevel level, HolderSet<Structure> wantedStructures, BlockPos pos, int maxSearchRadius, boolean createReference, CallbackInfoReturnable<Pair<BlockPos, Holder<Structure>>> callback) {
+        if (createReference || maxSearchRadius < 0 || SharedConstants.DEBUG_DISABLE_FEATURES || wantedStructures.size() == 0 || wantedStructures.stream().anyMatch(holder -> !SectLocate.supports(holder.value())))
             return;
 
         ChunkGeneratorStructureState state = level.getChunkSource().getGeneratorState();
         Map<RandomSpreadStructurePlacement, Set<Holder<Structure>>> placements = new LinkedHashMap<>();
-        for (Holder<Structure> holder : wanted) {
+        for (Holder<Structure> holder : wantedStructures)
             for (StructurePlacement placement : state.getPlacementsForStructure(holder)) {
-                if (!(placement instanceof RandomSpreadStructurePlacement spread)
-                        || !(spread instanceof SectPlacement) && spread.getClass() != RandomSpreadStructurePlacement.class)
+                if (!(placement instanceof RandomSpreadStructurePlacement spread) || !(spread instanceof SectPlacement) && spread.getClass() != RandomSpreadStructurePlacement.class)
                     return;
                 placements.computeIfAbsent(spread, ignored -> new LinkedHashSet<>()).add(holder);
             }
-        }
 
         StructureManager manager = level.structureManager();
-        callback.setReturnValue(SectLocate.findNearest(level, placements, origin, maxRadius,
-                (structures, placement, chunk) -> getStructureGeneratingAt(structures, level, manager, false, placement, chunk)));
+        callback.setReturnValue(SectLocate.findNearest(level, placements, pos, maxSearchRadius, (structures, placement, chunk) -> getStructureGeneratingAt(structures, level, manager, false, placement, chunk)));
     }
 
-    @Inject(method = "getNearestGeneratedStructure(Ljava/util/Set;Lnet/minecraft/world/level/LevelReader;"
-            + "Lnet/minecraft/world/level/StructureManager;IIIZJLnet/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement;)"
-            + "Lcom/mojang/datafixers/util/Pair;", at = @At("HEAD"), cancellable = true)
-    private static void sect$locateLinkedPlacement(Set<Holder<Structure>> structures, LevelReader level, StructureManager manager,
-                                                   int originX, int originZ, int radius, boolean createReference, long seed, RandomSpreadStructurePlacement placement,
-                                                   CallbackInfoReturnable<Pair<BlockPos, Holder<Structure>>> callback) {
-        if (!(placement instanceof SectPlacement sect) || !(level instanceof ServerLevel server)) return;
-        callback.setReturnValue(SectLocate.findInRing(server, sect, structures, new ChunkPos(originX, originZ), radius,
-                (targets, rule, chunk) -> getStructureGeneratingAt(targets, level, manager, createReference, rule, chunk)));
+    @Inject(method = "getNearestGeneratedStructure(Ljava/util/Set;Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/world/level/StructureManager;IIIZJLnet/minecraft/world/level/levelgen/structure/placement/RandomSpreadStructurePlacement;)Lcom/mojang/datafixers/util/Pair;", at = @At("HEAD"), cancellable = true)
+    private static void sect$locateLinkedPlacement(Set<Holder<Structure>> structures, LevelReader level, StructureManager structureManager, int chunkOriginX, int chunkOriginZ, int radius, boolean createReference, long seed, RandomSpreadStructurePlacement config, CallbackInfoReturnable<Pair<BlockPos, Holder<Structure>>> callback) {
+        if (!(config instanceof SectPlacement sect) || !(level instanceof ServerLevel server)) return;
+        // Vanilla still uses this ring search for mixed targets and searches that record references.
+        callback.setReturnValue(SectLocate.findInRing(server, sect, structures, new ChunkPos(chunkOriginX, chunkOriginZ), radius, (targets, rule, chunk) -> getStructureGeneratingAt(targets, level, structureManager, createReference, rule, chunk)));
     }
 }

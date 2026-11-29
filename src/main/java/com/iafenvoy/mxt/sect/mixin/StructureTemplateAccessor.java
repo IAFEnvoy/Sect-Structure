@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.List;
 
+/** Exposes template palettes for detecting existing wall columns along the perimeter. */
 @Mixin(StructureTemplate.class)
 public interface StructureTemplateAccessor {
     @Accessor("palettes")

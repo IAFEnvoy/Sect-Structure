@@ -189,6 +189,12 @@ public final class SectStreetElement extends SinglePoolElement {
         BlockState current = level.getBlockState(pos);
         if (!current.isAir() && !(profile.waterway() && (current.is(BlockTags.WALLS) || current.is(BlockTags.FENCES))))
             return;
+        int outside = 0;
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos next = pos.relative(direction);
+            if (!profile.hasDeck(origin, next.getX(), next.getZ())) outside |= SectRailings.connection(direction);
+        }
+        if (!SectRailings.hasCliff(level, below, outside)) return;
         BlockState paving = level.getBlockState(below);
         if (!paving.isFaceSturdy(level, below, Direction.UP)) {
             if (paving.getOptionalValue(BlockStateProperties.SLAB_TYPE).orElse(null) != SlabType.BOTTOM) return;

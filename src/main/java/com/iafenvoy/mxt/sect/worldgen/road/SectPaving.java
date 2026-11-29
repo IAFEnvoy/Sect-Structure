@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.worldgen.road;
 
-import com.iafenvoy.mxt.sect.worldgen.SectWorldgenTags;
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
+import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -34,7 +35,7 @@ public final class SectPaving {
     }
 
     public static boolean contains(LevelReader level, BlockPos deck, BlockState state) {
-        if (!state.is(SectWorldgenTags.SNOW_FREE_PAVING)) return false;
+        if (!state.is(SectBlockTags.SNOW_FREE_PAVING)) return false;
         ChunkAccess chunk = availableChunk(level, ChunkPos.containing(deck), ChunkStatus.STRUCTURE_REFERENCES);
         return chunk != null && onDeck(level, chunk, deck);
     }
@@ -48,7 +49,7 @@ public final class SectPaving {
         if (chunk == null || !chunk.hasAnyStructureReferences()) return false;
         BlockPos.MutableBlockPos deck = pos.mutable();
         for (int distance = 0; distance <= clearance; distance++, deck.move(Direction.DOWN))
-            if (level.getBlockState(deck).is(SectWorldgenTags.SNOW_FREE_PAVING) && onDeck(level, chunk, deck))
+            if (level.getBlockState(deck).is(SectBlockTags.SNOW_FREE_PAVING) && onDeck(level, chunk, deck))
                 return true;
         return false;
     }
@@ -57,7 +58,7 @@ public final class SectPaving {
         Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
             Structure structure = entry.getKey();
-            if (!structures.wrapAsHolder(structure).is(SectWorldgenTags.ALL_STRUCTURES))
+            if (!structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES))
                 continue;
             for (LongIterator references = entry.getValue().iterator(); references.hasNext(); ) {
                 ChunkPos origin = ChunkPos.unpack(references.nextLong());

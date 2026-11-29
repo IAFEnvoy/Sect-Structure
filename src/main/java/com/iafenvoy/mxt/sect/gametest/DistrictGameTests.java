@@ -4,7 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
-import com.iafenvoy.mxt.sect.worldgen.SectWorldgenTags;
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.worldgen.road.SectStairway;
 import com.iafenvoy.mxt.sect.worldgen.road.SectWallPiece;
 import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
@@ -607,7 +607,7 @@ final class DistrictGameTests {
                     "The split road must be walkable after loading both districts at " + deck);
         }
         for (BlockPos deck : loopApproach)
-            helper.assertTrue(level.getBlockState(deck).is(SectWorldgenTags.SNOW_FREE_PAVING) && level.isEmptyBlock(deck.above()),
+            helper.assertTrue(level.getBlockState(deck).is(SectBlockTags.SNOW_FREE_PAVING) && level.isEmptyBlock(deck.above()),
                     "A loop approach must open through the curb and meet its building lane at " + deck);
         for (int i = 0; i <= 5; i++) {
             BlockPos pos = curb.relative(lane, i);

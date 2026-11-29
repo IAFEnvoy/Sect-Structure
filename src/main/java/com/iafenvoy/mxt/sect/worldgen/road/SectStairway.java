@@ -36,6 +36,7 @@ public final class SectStairway extends StructurePiece {
     private static final int RAIL_CONNECTION_SHIFT = 4;
     private static final int RAIL_CONNECTION_MASK = 15;
     private static final int CORNER_LAMP = 1 << 8;
+    private static final int RAIL_DROP_SHIFT = 9;
     private final int[] treads;
     private final boolean slabs;
 
@@ -55,7 +56,7 @@ public final class SectStairway extends StructurePiece {
             this.treads[i * 4 + 2] = pos.getZ();
             int rise = tread.rise() == null ? 0 : tread.rise().get3DDataValue() + 1;
             int rail = tread.rail() ? RAIL | tread.railConnections() << RAIL_CONNECTION_SHIFT : 0;
-            this.treads[i * 4 + 3] = rise | rail | (tread.cornerLamp() ? CORNER_LAMP : 0);
+            this.treads[i * 4 + 3] = rise | rail | (tread.cornerLamp() ? CORNER_LAMP : 0) | tread.dropSides() << RAIL_DROP_SHIFT;
         }
     }
 
@@ -105,13 +106,15 @@ public final class SectStairway extends StructurePiece {
         }
         for (int i = 0; i < this.treads.length; i += 4) {
             int x = this.treads[i], z = this.treads[i + 2], flags = this.treads[i + 3];
-            if ((flags & RAIL) != 0 && chunk.intersects(x, z, x, z)) {
-                int connections = flags >>> RAIL_CONNECTION_SHIFT & RAIL_CONNECTION_MASK;
-                BlockPos.MutableBlockPos post = cursor.set(x, this.treads[i + 1] + 1, z);
-                SectRailings.placeFence(level, post, connections);
-                if ((flags & CORNER_LAMP) != 0 || SectRailings.isLampPosition(post, connections))
-                    SectRailings.placeLamp(level, post.below());
-            }
+            if ((flags & (RAIL | CORNER_LAMP)) == 0 || !chunk.intersects(x, z, x, z)) continue;
+            int connections = flags >>> RAIL_CONNECTION_SHIFT & RAIL_CONNECTION_MASK;
+            int dropSides = flags >>> RAIL_DROP_SHIFT & SectRailings.ALL_SIDES;
+            BlockPos.MutableBlockPos post = cursor.set(x, this.treads[i + 1] + 1, z);
+            // Existing stair pieces only stored a railing flag. Recheck all sides for those treads.
+            boolean cliff = (flags & RAIL) != 0 && SectRailings.hasCliff(level, post.below(), dropSides == 0 ? SectRailings.ALL_SIDES : dropSides);
+            if (cliff && level.isEmptyBlock(post)) SectRailings.placeFence(level, post, connections);
+            if ((flags & CORNER_LAMP) != 0 || cliff && SectRailings.isLampPosition(post, connections))
+                SectRailings.placeLamp(level, post.below());
         }
     }
 
@@ -424,17 +427,18 @@ public final class SectStairway extends StructurePiece {
         }
         floor.replaceAll((column, tread) -> {
             if (openings.contains(column)) return tread;
-            if (tread.rise() == null && innerCorner(column, tread.position().getY(), floor))
-                return new Tread(tread.position(), null, 0, true);
+            boolean lamp = tread.rise() == null && innerCorner(column, tread.position().getY(), floor);
+            int dropSides = 0;
             for (Direction direction : Direction.Plane.HORIZONTAL) {
                 BlockPos outside = column.relative(direction);
-                if (!floor.containsKey(outside) && (narrow || tread.position().getY() - terrain.at(outside.getX(), outside.getZ()) >= 3))
-                    return new Tread(tread.position(), tread.rise(), 0);
+                if (!floor.containsKey(outside) && tread.position().getY() - terrain.at(outside.getX(), outside.getZ()) >= SectRailings.DROP_FOR_FENCE)
+                    dropSides |= SectRailings.connection(direction);
             }
-            return tread;
+            if (dropSides == 0 && !lamp) return tread;
+            return new Tread(tread.position(), tread.rise(), dropSides == 0 ? -1 : 0, lamp, dropSides);
         });
         List<Tread> surface = floor.values().stream()
-                .map(tread -> tread.rail() ? new Tread(tread.position(), tread.rise(), railConnections(tread.position(), floor), tread.cornerLamp()) : tread)
+                .map(tread -> tread.rail() ? new Tread(tread.position(), tread.rise(), railConnections(tread.position(), floor), tread.cornerLamp(), tread.dropSides()) : tread)
                 .sorted(Comparator.comparing(Tread::position))
                 .toList();
         return Optional.of(new Route(List.copyOf(line), surface));
@@ -476,9 +480,13 @@ public final class SectStairway extends StructurePiece {
     private record GradedPath(List<Row> rows, int[] heights, int cost) {
     }
 
-    public record Tread(BlockPos position, Direction rise, int railConnections, boolean cornerLamp) {
+    public record Tread(BlockPos position, Direction rise, int railConnections, boolean cornerLamp, int dropSides) {
         public Tread(BlockPos position, Direction rise, int railConnections) {
             this(position, rise, railConnections, false);
+        }
+
+        public Tread(BlockPos position, Direction rise, int railConnections, boolean cornerLamp) {
+            this(position, rise, railConnections, cornerLamp, 0);
         }
 
         public boolean rail() {

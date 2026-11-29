@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -15,6 +16,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import java.util.function.Predicate;
 
 final class SectRailings {
+    static final int DROP_FOR_FENCE = 3;
+    static final int ALL_SIDES = 15;
     private static final int EAST_WEST = connection(Direction.EAST) | connection(Direction.WEST);
     private static final int NORTH_SOUTH = connection(Direction.NORTH) | connection(Direction.SOUTH);
 
@@ -42,13 +45,33 @@ final class SectRailings {
         return !hasDeck.test(column.relative(side)) && !hasDeck.test(neighbor.relative(side));
     }
 
+    static boolean hasCliff(WorldGenLevel level, BlockPos deck, int sides) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            if ((sides & connection(direction)) == 0) continue;
+            BlockPos.MutableBlockPos edge = deck.relative(direction).above().mutable();
+            if (level instanceof WorldGenRegion region) {
+                ChunkPos chunk = ChunkPos.containing(edge);
+                if (!region.hasChunk(chunk.x(), chunk.z())) continue;
+            }
+            // A wall at railing height closes the edge. Starting at deck level, count three clear blocks below it.
+            int depth = -1;
+            for (; depth < DROP_FOR_FENCE; depth++, edge.move(Direction.DOWN)) {
+                BlockState state = level.getBlockState(edge);
+                if (!state.isAir() && (!state.getFluidState().isEmpty() || !state.getCollisionShape(level, edge).isEmpty())) break;
+            }
+            if (depth == DROP_FOR_FENCE) return true;
+        }
+        return false;
+    }
+
     static void placeFence(WorldGenLevel level, BlockPos position, int connections) {
         BlockState state = Blocks.DARK_OAK_FENCE.defaultBlockState();
         for (Direction direction : Direction.Plane.HORIZONTAL)
             if ((connections & connection(direction)) != 0)
                 state = state.setValue(CrossCollisionBlock.PROPERTY_BY_DIRECTION.get(direction), true);
         if (level.setBlock(position, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE)
-                && level instanceof WorldGenRegion region) SectRailingConnections.mark(region, position);
+                && level instanceof WorldGenRegion region)
+            region.getChunk(position).markPosForPostprocessing(position);
     }
 
     static void placeLamp(WorldGenLevel level, BlockPos deck) {

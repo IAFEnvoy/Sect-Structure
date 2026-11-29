@@ -28,7 +28,6 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import java.util.*;
 
 public final class SectStreetLayout {
-    private static final int DROP_FOR_FENCE = 3;
     private static final int MAX_LEVELING = 5;
     private static final int HALF_WIDTH = 3;
     private static final int MAX_JOINT_HALF_WIDTH = 4;
@@ -532,7 +531,7 @@ public final class SectStreetLayout {
                 if (foundation[neighbor]) continue;
             } else if (layout.stream().anyMatch(piece -> piece.getBoundingBox().intersects(outsideX, outsideZ, outsideX, outsideZ)))
                 continue;
-            if (height - terrain.at(outsideX, outsideZ) >= DROP_FOR_FENCE || terrain.waterDepth(outsideX, outsideZ) > 0)
+            if (height - terrain.at(outsideX, outsideZ) >= SectRailings.DROP_FOR_FENCE)
                 return true;
         }
         return false;
