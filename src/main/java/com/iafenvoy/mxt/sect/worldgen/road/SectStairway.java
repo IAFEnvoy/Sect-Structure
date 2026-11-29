@@ -27,16 +27,11 @@ import java.util.function.Predicate;
 
 public final class SectStairway extends StructurePiece {
     public static final int HALF_WIDTH = 3;
-    private static final int MIN_SWITCHBACK_RISE = 3;
-    private static final int MAX_SWITCHBACK_RISE = 15;
-    private static final int SWITCHBACK_CUT = 3;
-    private static final int SWITCHBACK_FILL = 8;
+    private static final int MIN_SWITCHBACK_RISE = 3, MAX_SWITCHBACK_RISE = 15;
+    private static final int SWITCHBACK_CUT = 3, SWITCHBACK_FILL = 8;
     private static final int HEADROOM = 3;
-    private static final int RAIL = 8;
-    private static final int RAIL_CONNECTION_SHIFT = 4;
-    private static final int RAIL_CONNECTION_MASK = 15;
+    private static final int RAIL = 8, RAIL_CONNECTION_SHIFT = 4, RAIL_CONNECTION_MASK = 15, RAIL_DROP_SHIFT = 9;
     private static final int CORNER_LAMP = 1 << 8;
-    private static final int RAIL_DROP_SHIFT = 9;
     private final int[] treads;
     private final boolean slabs;
 
@@ -126,7 +121,7 @@ public final class SectStairway extends StructurePiece {
     }
 
     static Optional<SectStairway> detour(Structure.GenerationContext context, List<BoundingBox> obstacles, List<SectStreetLayout.End> ends, SectTerrain.Ground terrain) {
-        for (SectStreetLayout.End start : ends) {
+        for (SectStreetLayout.End start : ends)
             for (SectStreetLayout.End end : ends) {
                 if (start.facing().getOpposite() != end.facing() || ends.stream().anyMatch(other -> other != start && other != end && other.connected()))
                     continue;
@@ -135,7 +130,6 @@ public final class SectStairway extends StructurePiece {
                                 box.intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ())));
                 if (route.isPresent()) return Optional.of(new SectStairway(route.get().surface()));
             }
-        }
         return Optional.empty();
     }
 
@@ -183,8 +177,7 @@ public final class SectStairway extends StructurePiece {
         return Optional.empty();
     }
 
-    public static Optional<Route> bypass(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain,
-                                         Predicate<BlockPos> allowed, Predicate<Route> splittable) {
+    public static Optional<Route> bypass(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain, Predicate<BlockPos> allowed, Predicate<Route> splittable) {
         int distance = (end.getX() - start.getX()) * forward.getStepX() + (end.getZ() - start.getZ()) * forward.getStepZ();
         if (distance < 32) return Optional.empty();
         int fold = Math.clamp(distance / 8, 7, 15);
@@ -202,29 +195,42 @@ public final class SectStairway extends StructurePiece {
     }
 
     public static Optional<Route> connect(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
-        return fit(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(), waypoints.getLast().getY(),
-                terrain, allowed, SectTerraces.DISTRICT_MAX_FILL - SectTerraces.MAX_FILL);
+        return fit(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(), waypoints.getLast().getY(), terrain, allowed, SectTerraces.DISTRICT_MAX_FILL - SectTerraces.MAX_FILL);
     }
 
-    public static Optional<Route> switchbacks(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain,
-                                              Predicate<BlockPos> allowed, Predicate<Route> splittable) {
+    public static Optional<Route> compactLink(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
+        GradedPath path = grade(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(),
+                waypoints.getLast().getY(), terrain, allowed, 0, true, true);
+        return path == null ? Optional.empty() : rasterize(path.rows(), path.heights(), terrain, true);
+    }
+
+    public static Optional<Route> switchbacks(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain, Predicate<BlockPos> allowed, Predicate<Route> splittable) {
+        return switchbacks(start, end, forward, terrain, allowed, splittable, false);
+    }
+
+    public static Optional<Route> shortSwitchbacks(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain, Predicate<BlockPos> allowed, Predicate<Route> splittable) {
+        return switchbacks(start, end, forward, terrain, allowed, splittable, true);
+    }
+
+    private static Optional<Route> switchbacks(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain,
+                                               Predicate<BlockPos> allowed, Predicate<Route> splittable, boolean shortLink) {
         int rise = Math.abs(end.getY() - start.getY());
         if (rise < MIN_SWITCHBACK_RISE || rise > MAX_SWITCHBACK_RISE) return Optional.empty();
         int distance = (end.getX() - start.getX()) * forward.getStepX() + (end.getZ() - start.getZ()) * forward.getStepZ();
-        if (distance < 32) return Optional.empty();
+        if (distance < (shortLink ? 22 : 32) || !start.atY(0).relative(forward, distance).equals(end.atY(0)))
+            return Optional.empty();
         BlockPos origin = start.atY(0);
         BlockPos finish = end.atY(0);
         int middle = distance / 2;
-        int fold = Math.clamp(distance / 8, 7, 15);
+        int fold = Math.min(distance - 16, Math.clamp(distance / 8, 7, 15));
         Route best = null;
         int bestCost = Integer.MAX_VALUE;
-        for (int separation : new int[]{6, 9, 12}) {
-            for (Direction side : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
-                for (int shift : new int[]{0, -fold, fold}) {
+        for (int separation : new int[]{6, 9, 12})
+            for (Direction side : List.of(forward.getClockWise(), forward.getCounterClockWise()))
+                for (int shift : new int[]{0, -fold, fold})
                     for (boolean folded : new boolean[]{true, false}) {
-                        List<BlockPos> waypoints = switchbackTurns(origin, finish, forward, side, distance,
-                                middle + shift, fold, separation, folded);
-                        GradedPath path = grade(waypoints, start.getY(), end.getY(), terrain, allowed, 0, true);
+                        List<BlockPos> waypoints = switchbackTurns(origin, finish, forward, side, distance, middle + shift, fold, separation, folded);
+                        GradedPath path = grade(waypoints, start.getY(), end.getY(), terrain, allowed, 0, true, shortLink);
                         if (path == null) continue;
                         int cost = path.cost() + 2 * path.rows().size();
                         if (cost >= bestCost) continue;
@@ -234,14 +240,10 @@ public final class SectStairway extends StructurePiece {
                             bestCost = cost;
                         }
                     }
-                }
-            }
-        }
         return Optional.ofNullable(best);
     }
 
-    private static List<BlockPos> switchbackTurns(BlockPos origin, BlockPos finish, Direction forward, Direction side,
-                                                  int distance, int middle, int fold, int separation, boolean folded) {
+    private static List<BlockPos> switchbackTurns(BlockPos origin, BlockPos finish, Direction forward, Direction side, int distance, int middle, int fold, int separation, boolean folded) {
         int entryRow = Math.clamp(middle - (folded ? 0 : fold), folded ? fold + 4 : 5, distance - 12);
         int exitRow = Math.clamp(middle + (folded ? fold : 2L * fold), entryRow + 5, distance - 5);
         BlockPos entry = origin.relative(forward, entryRow);
@@ -260,18 +262,19 @@ public final class SectStairway extends StructurePiece {
         return turns;
     }
 
-    private static Optional<Route> fit(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain,
-                                       Predicate<BlockPos> allowed, int terrainAllowance) {
-        GradedPath path = grade(waypoints, startY, endY, terrain, allowed, terrainAllowance, false);
+    private static Optional<Route> fit(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain, Predicate<BlockPos> allowed, int terrainAllowance) {
+        GradedPath path = grade(waypoints, startY, endY, terrain, allowed, terrainAllowance, false, false);
         return path == null ? Optional.empty() : rasterize(path.rows(), path.heights(), terrain, false);
     }
 
     private static @Nullable GradedPath grade(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain,
-                                              Predicate<BlockPos> allowed, int terrainAllowance, boolean narrow) {
+                                              Predicate<BlockPos> allowed, int terrainAllowance, boolean narrow, boolean levelEntry) {
+        if (waypoints.size() < 2) return null;
         List<BlockPos> line = new ArrayList<>();
         List<Integer> bends = new ArrayList<>();
         for (int i = 0; i < waypoints.size() - 1; i++) {
             BlockPos from = waypoints.get(i), to = waypoints.get(i + 1);
+            if ((from.getX() == to.getX()) == (from.getZ() == to.getZ())) return null;
             Direction heading = direction(from, to);
             if (i > 0) bends.add(line.size());
             for (BlockPos tile = from; !tile.equals(to); tile = tile.relative(heading)) line.add(tile);
@@ -298,7 +301,8 @@ public final class SectStairway extends StructurePiece {
             upper[i] = sign > 0 ? maxDeck : -minDeck;
             if (lower[i] > upper[i]) return null;
             int landing = narrow ? 3 : HALF_WIDTH + 1;
-            if (i > 0 && i < line.size() - 1 && (narrow || i % 2 == 0) && canRise(i, bends, landing)) rise[i] = 1;
+            if (i > (levelEntry ? 1 : 0) && i < line.size() - 1 && (narrow || i % 2 == 0) && canRise(i, bends, landing))
+                rise[i] = 1;
         }
         int length = rows.size();
         if (!narrow) {
@@ -348,8 +352,7 @@ public final class SectStairway extends StructurePiece {
         return new Land(low, high, Math.floorDiv(sum, floor.size()));
     }
 
-    private static GradedPath smoothSwitchback(List<Row> rows, int[] lower, int[] upper, int[] rise,
-                                               int startY, int endY, int sign) {
+    private static GradedPath smoothSwitchback(List<Row> rows, int[] lower, int[] upper, int[] rise, int startY, int endY, int sign) {
         // Each row chooses a level tread or a single step towards the destination. Charge more
         // for consecutive steps, while leaving them available where the hillside needs them.
         int length = rows.size();

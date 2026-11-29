@@ -34,8 +34,7 @@ public final class SectWallConnectionsProcessor extends StructureProcessor {
         // Entrances and neighboring pieces may change these connections before the chunk starts ticking.
         for (StructureBlockInfo block : processed) {
             BlockPos pos = block.pos();
-            if ((block.state().getBlock() instanceof WallBlock || block.state().getBlock() instanceof FenceBlock)
-                    && center.contains(pos) && (bounds == null || bounds.isInside(pos)))
+            if ((block.state().getBlock() instanceof WallBlock || block.state().getBlock() instanceof FenceBlock) && center.contains(pos) && (bounds == null || bounds.isInside(pos)))
                 chunk.markPosForPostprocessing(pos);
         }
         return processed;

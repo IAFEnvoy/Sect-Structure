@@ -16,10 +16,8 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import java.util.function.Predicate;
 
 final class SectRailings {
-    static final int DROP_FOR_FENCE = 3;
-    static final int ALL_SIDES = 15;
-    private static final int EAST_WEST = connection(Direction.EAST) | connection(Direction.WEST);
-    private static final int NORTH_SOUTH = connection(Direction.NORTH) | connection(Direction.SOUTH);
+    static final int DROP_FOR_FENCE = 3, ALL_SIDES = 15;
+    private static final int EAST_WEST = connection(Direction.EAST) | connection(Direction.WEST), NORTH_SOUTH = connection(Direction.NORTH) | connection(Direction.SOUTH);
 
     private SectRailings() {
     }
@@ -57,7 +55,8 @@ final class SectRailings {
             int depth = -1;
             for (; depth < DROP_FOR_FENCE; depth++, edge.move(Direction.DOWN)) {
                 BlockState state = level.getBlockState(edge);
-                if (!state.isAir() && (!state.getFluidState().isEmpty() || !state.getCollisionShape(level, edge).isEmpty())) break;
+                if (!state.isAir() && (!state.getFluidState().isEmpty() || !state.getCollisionShape(level, edge).isEmpty()))
+                    break;
             }
             if (depth == DROP_FOR_FENCE) return true;
         }
@@ -78,8 +77,7 @@ final class SectRailings {
         BlockPos post = deck.above();
         BlockPos lamp = post.above();
         BlockState rail = level.getBlockState(post);
-        if (level.isOutsideBuildHeight(lamp) || !level.isEmptyBlock(lamp)
-                || !(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS)))
+        if (level.isOutsideBuildHeight(lamp) || !level.isEmptyBlock(lamp) || !(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS)))
             return;
 
         if (!prepareLampSupport(level, deck)) return;
@@ -105,8 +103,7 @@ final class SectRailings {
     private static boolean prepareLampSupport(WorldGenLevel level, BlockPos position) {
         BlockState existing = level.getBlockState(position);
         BlockState support = SectLanternSupportProcessor.fullSlab(existing);
-        return support.isFaceSturdy(level, position, Direction.UP)
-                && (support == existing || level.setBlock(position, support, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+        return support.isFaceSturdy(level, position, Direction.UP) && (support == existing || level.setBlock(position, support, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
     }
 
     static boolean isLampPosition(BlockPos pos, int connections) {

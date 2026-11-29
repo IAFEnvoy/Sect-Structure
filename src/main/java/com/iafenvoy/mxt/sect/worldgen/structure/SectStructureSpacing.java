@@ -20,19 +20,13 @@ import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 import java.util.function.Supplier;
 
 public final class SectStructureSpacing {
     private static final int VILLAGE_BUFFER = 48;
     private static final int JIGSAW_REACH = 8 * 16;
-    private static final Cache<FootprintKey, List<BoundingBox>> FOOTPRINTS = CacheBuilder.newBuilder()
-            .maximumSize(2_048).expireAfterAccess(Duration.ofMinutes(5)).build();
-
+    private static final Cache<FootprintKey, List<BoundingBox>> FOOTPRINTS = CacheBuilder.newBuilder().maximumSize(2_048).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Structure.GenerationContext context;
     private final TerrainKey terrain;
     private final Registry<StructureSet> sets;
@@ -79,8 +73,7 @@ public final class SectStructureSpacing {
     }
 
     private static boolean withinReach(BoundingBox reserved, ChunkPos chunk) {
-        return reserved.intersects(chunk.getMinBlockX() - JIGSAW_REACH, chunk.getMinBlockZ() - JIGSAW_REACH,
-                chunk.getMaxBlockX() + JIGSAW_REACH, chunk.getMaxBlockZ() + JIGSAW_REACH);
+        return reserved.intersects(chunk.getMinBlockX() - JIGSAW_REACH, chunk.getMinBlockZ() - JIGSAW_REACH, chunk.getMaxBlockX() + JIGSAW_REACH, chunk.getMaxBlockZ() + JIGSAW_REACH);
     }
 
     private List<BoundingBox> cachedFootprints(Holder<StructureSet> set, ChunkPos chunk) {

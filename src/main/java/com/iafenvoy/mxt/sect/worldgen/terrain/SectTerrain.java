@@ -241,24 +241,26 @@ public final class SectTerrain {
         BlockPos root = plazas.getFirst();
         Direction across = branch.getClockWise();
         int maxSpan = SectPlacement.MAX_DISTRICT_SPACING;
-        for (int offset : offsets) for (int length : spans) {
-            if (length * length + offset * offset > maxSpan * maxSpan) continue;
-            BlockPos center = start.relative(branch, length * 16).relative(across, offset * 16).atY(0);
-            if (RoadSplit.row(center, direction) < RoadSplit.row(root, direction)) continue;
-            if (Math.abs(center.getX() - root.getX()) > reach || Math.abs(center.getZ() - root.getZ()) > reach) continue;
-            if (!clearOfCenters(center, plazas)) continue;
-            BlockPos end = samplePlatform(platforms, center, ground, minY, maxY);
-            if (end == null) continue;
-            Road link = cachedRoad(routes, junction, plazas.size(), start, end, branch, branch.getOpposite(), ground, minY, maxY, steepFallback);
-            if (link == null || conflicts(link, center, plazas, roads, gate)) continue;
+        for (int offset : offsets)
+            for (int length : spans) {
+                if (length * length + offset * offset > maxSpan * maxSpan) continue;
+                BlockPos center = start.relative(branch, length * 16).relative(across, offset * 16).atY(0);
+                if (RoadSplit.row(center, direction) < RoadSplit.row(root, direction)) continue;
+                if (Math.abs(center.getX() - root.getX()) > reach || Math.abs(center.getZ() - root.getZ()) > reach)
+                    continue;
+                if (!clearOfCenters(center, plazas)) continue;
+                BlockPos end = samplePlatform(platforms, center, ground, minY, maxY);
+                if (end == null) continue;
+                Road link = cachedRoad(routes, junction, plazas.size(), start, end, branch, branch.getOpposite(), ground, minY, maxY, steepFallback);
+                if (link == null || conflicts(link, center, plazas, roads, gate)) continue;
 
-            plazas.add(end);
-            roads.add(link);
-            Plan plan = new Plan(direction, mountain, List.copyOf(plazas), List.copyOf(roads), entrance, plazas.size());
-            if (allowed.test(plan)) return plan;
-            plazas.removeLast();
-            roads.removeLast();
-        }
+                plazas.add(end);
+                roads.add(link);
+                Plan plan = new Plan(direction, mountain, List.copyOf(plazas), List.copyOf(roads), entrance, plazas.size());
+                if (allowed.test(plan)) return plan;
+                plazas.removeLast();
+                roads.removeLast();
+            }
         return null;
     }
 
@@ -295,7 +297,8 @@ public final class SectTerrain {
         List<BoundingBox> gate = entranceFootprint(base.approach());
         Plan result = base;
         for (BlockPos center : candidates) {
-            if (RoadSplit.row(center, base.direction()) < RoadSplit.row(base.plazas().getFirst(), base.direction())) continue;
+            if (RoadSplit.row(center, base.direction()) < RoadSplit.row(base.plazas().getFirst(), base.direction()))
+                continue;
             List<Integer> neighbors = enclosed.get(center);
             // Keep the original winning half, and accept one more quarter of the seed space.
             if ((neighbors == null && RandomSupport.mixStafford13(seed ^ center.asLong() ^ CORNER_SALT) >>> 62 == 0)
@@ -395,7 +398,8 @@ public final class SectTerrain {
         BoundingBox destination = platformBounds(center);
         List<BoundingBox> footprint = link.footprint(SectStairway.HALF_WIDTH);
         for (BoundingBox entrance : gate)
-            if (intersects(destination, entrance) || footprint.stream().anyMatch(box -> intersects(box, entrance))) return true;
+            if (intersects(destination, entrance) || footprint.stream().anyMatch(box -> intersects(box, entrance)))
+                return true;
         for (int stage = 0; stage < plazas.size(); stage++) {
             BoundingBox platform = platformBounds(plazas.get(stage));
             if (stage != link.from() && stage != link.to() && footprint.stream().anyMatch(box -> intersects(box, platform))) {
@@ -442,7 +446,7 @@ public final class SectTerrain {
         }).orElse(null);
     }
 
-    private static @Nullable RoadSplit stairwaySplit(SectStairway.Route route, ChunkPos from, ChunkPos to, Direction heading) {
+    static @Nullable RoadSplit stairwaySplit(SectStairway.Route route, ChunkPos from, ChunkPos to, Direction heading) {
         int first = RoadSplit.row(route.line().getFirst(), heading);
         int last = RoadSplit.row(route.line().getLast(), heading);
         int low = first + 3;
@@ -723,6 +727,7 @@ public final class SectTerrain {
             if (this.stairway.isEmpty()) {
                 return List.of(strip(this.tiles.getFirst(), this.tiles.getLast(), this.direction, halfWidth));
             }
+            if (this.compact) halfWidth = Math.min(halfWidth, 2);
             List<BoundingBox> bounds = new ArrayList<>();
             int first = 0;
             Direction heading = this.direction;

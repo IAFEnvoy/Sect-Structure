@@ -40,10 +40,10 @@ import java.util.*;
 import java.util.function.Supplier;
 
 public final class LargeSectStructure extends Structure {
-    public static final MapCodec<LargeSectStructure> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-            settingsCodec(instance),
+    public static final MapCodec<LargeSectStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+            settingsCodec(i),
             Codec.BOOL.fieldOf("district").forGetter(structure -> structure.district)
-    ).apply(instance, LargeSectStructure::new));
+    ).apply(i, LargeSectStructure::new));
     private static final ResourceKey<StructureTemplatePool> DISTRICT_STREETS = poolKey("district_streets");
     private static final ResourceKey<StructureTemplatePool> CAMPUS_STREETS = poolKey("campus_streets");
     private static final ResourceKey<StructureTemplatePool> SERVICE_LOT = poolKey("steward_office");
@@ -60,13 +60,10 @@ public final class LargeSectStructure extends Structure {
             new District("alchemy_court", "spirit_pavilion", "dining_hall", "herb_garden"));
     private static final int DISTRICT_RADIUS = 60;
     private static final int ROAD_SEGMENT = 15;
-    public static final int GATE_LENGTH = 15;
-    public static final int GATE_HALF_WIDTH = 17;
-    public static final int DECK_HEIGHT = 2;
-    public static final int ROAD_HALF_WIDTH = 3;
+    public static final int GATE_LENGTH = 15, GATE_HALF_WIDTH = 17;
+    public static final int DECK_HEIGHT = 2, ROAD_HALF_WIDTH = 3;
     private static final int SECT_BUFFER = 48;
-    private static final Cache<Survey, Supplier<Optional<PlannedSite>>> SITES = CacheBuilder.newBuilder()
-            .maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private static final Cache<Survey, Supplier<Optional<PlannedSite>>> SITES = CacheBuilder.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final boolean district;
 
     private LargeSectStructure(StructureSettings settings, boolean district) {
@@ -293,8 +290,7 @@ public final class LargeSectStructure extends Structure {
         return DISTRICTS.get(stage < main ? stage : main + (stage - main) % (DISTRICTS.size() - main));
     }
 
-    private static Optional<GenerationStub> district(GenerationContext context, SectTerrain.Plan plan, int stage, SectTerrain.Ground terrain,
-                                                     List<StructurePiece> candidates, FrontagePlan planned) {
+    private static Optional<GenerationStub> district(GenerationContext context, SectTerrain.Plan plan, int stage, SectTerrain.Ground terrain, List<StructurePiece> candidates, FrontagePlan planned) {
         BlockPos center = plan.plazas().get(stage);
         SectTerrain.Road approach = plan.approach();
         BlockPos gateBack = approach.tiles().getLast().relative(approach.direction());
@@ -334,19 +330,18 @@ public final class LargeSectStructure extends Structure {
                         placeLot(context, pieces, lot, terrain, plan.mountain());
                         pieces.addPiece(new SectFrontage.Entrance(lot));
                     }
+                    SectShortcuts.fit(context, pieces.build().pieces(), reserved, terrain).forEach(pieces::addPiece);
                 }));
     }
 
-    private static void placeFrontage(GenerationContext context, StructurePiecesBuilder pieces, SectFrontage.Lot lot,
-                                      SectTerrain.Ground terrain, boolean mountain) {
+    private static void placeFrontage(GenerationContext context, StructurePiecesBuilder pieces, SectFrontage.Lot lot, SectTerrain.Ground terrain, boolean mountain) {
         placeLot(context, pieces, lot, terrain, mountain);
         pieces.addPiece(new SectFrontage.Entrance(lot));
         BlockPos turn = lot.curb().relative(lot.facing().getCounterClockWise(), ROAD_HALF_WIDTH);
         pieces.addPiece(new SectRoadLamp(turn, true));
     }
 
-    private static Map<Integer, List<SectFrontage.Lot>> fitTurnoffs(GenerationContext context, SectTerrain.Plan plan,
-                                                                    SectTerrain.Ground terrain, SectStructureSpacing spacing, List<BoundingBox> reserved) {
+    private static Map<Integer, List<SectFrontage.Lot>> fitTurnoffs(GenerationContext context, SectTerrain.Plan plan, SectTerrain.Ground terrain, SectStructureSpacing spacing, List<BoundingBox> reserved) {
         Map<Integer, List<SectFrontage.Lot>> lots = new HashMap<>();
         List<BoundingBox> occupied = new ArrayList<>(reserved);
         for (BlockPos plaza : plan.plazas()) {
@@ -376,8 +371,7 @@ public final class LargeSectStructure extends Structure {
             int gap = Math.max(Math.abs(dx), Math.abs(dz));
             if (gap > 2 * DISTRICT_RADIUS) continue;
             // Districts closer than two local jigsaw radii share a boundary between their centers.
-            Direction towards = Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST)
-                    : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+            Direction towards = Math.abs(dx) >= Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST) : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
             BlockPos border = center.relative(towards, (gap + (i > stage ? 1 : 0)) / 2);
             reserved.add(SectFrontage.strip(List.of(border, center.relative(towards, 2 * DISTRICT_RADIUS)), towards, 2 * DISTRICT_RADIUS));
         }
@@ -400,14 +394,12 @@ public final class LargeSectStructure extends Structure {
         int midpoint = along(first, last, direction) / 2;
         List<SectTerrain.Turnoff> turns = road.turnoffs();
         List<SectStairway.Tread> treads = road.stairway().orElseThrow().surface().stream()
-                .filter(tread -> (split != null ? split.firstHalf(tread.position())
-                        : onFirstHalf(tread.position(), first, direction, midpoint, turns)) == firstHalf)
+                .filter(tread -> (split != null ? split.firstHalf(tread.position()) : onFirstHalf(tread.position(), first, direction, midpoint, turns)) == firstHalf)
                 .toList();
         if (!treads.isEmpty()) pieces.addPiece(new SectStairway(treads, !road.compact()));
     }
 
-    private static boolean onFirstHalf(BlockPos position, BlockPos start, Direction direction, int midpoint,
-                                       List<SectTerrain.Turnoff> turns) {
+    private static boolean onFirstHalf(BlockPos position, BlockPos start, Direction direction, int midpoint, List<SectTerrain.Turnoff> turns) {
         if (turns.isEmpty()) return along(start, position, direction) <= midpoint;
         BlockPos bend = turns.getFirst().center();
         int forward = along(bend, position, direction);
@@ -504,8 +496,7 @@ public final class LargeSectStructure extends Structure {
         return mountain && pos.getY() - terrain.solidAt(pos.getX(), pos.getZ()) >= 10;
     }
 
-    private static void placeTemplate(GenerationContext context, StructurePiecesBuilder pieces, StructurePoolElement element,
-                                      BlockPos start, Direction direction, int length, int halfWidth, boolean road, boolean bridge, boolean waterway) {
+    private static void placeTemplate(GenerationContext context, StructurePiecesBuilder pieces, StructurePoolElement element, BlockPos start, Direction direction, int length, int halfWidth, boolean road, boolean bridge, boolean waterway) {
         Rotation rotation = rotation(direction);
         BlockPos origin = templateOrigin(start, direction, length, halfWidth);
         BoundingBox box = element.getBoundingBox(context.structureTemplateManager(), origin, rotation);
@@ -516,10 +507,8 @@ public final class LargeSectStructure extends Structure {
                     JigsawStructure.DEFAULT_LIQUID_SETTINGS));
             return;
         }
-        pieces.addPiece(road ? SectGroundPiece.road(box, bridge, direction.getAxis())
-                : new SectGroundPiece(box, bridge, direction.getAxis()));
-        pieces.addPiece(new PoolElementStructurePiece(context.structureTemplateManager(), element, origin,
-                element.getGroundLevelDelta(), rotation, box, JigsawStructure.DEFAULT_LIQUID_SETTINGS));
+        pieces.addPiece(road ? SectGroundPiece.road(box, bridge, direction.getAxis()) : new SectGroundPiece(box, bridge, direction.getAxis()));
+        pieces.addPiece(new PoolElementStructurePiece(context.structureTemplateManager(), element, origin, element.getGroundLevelDelta(), rotation, box, JigsawStructure.DEFAULT_LIQUID_SETTINGS));
     }
 
     static Rotation rotation(Direction direction) {
@@ -576,9 +565,7 @@ public final class LargeSectStructure extends Structure {
 
     private record District(String center, String service, String support, String wide) {
         private PoolAliasLookup streetPools() {
-            ResourceKey<StructureTemplatePool> servicePool = poolKey(this.service);
-            ResourceKey<StructureTemplatePool> supportPool = poolKey(this.support);
-            ResourceKey<StructureTemplatePool> widePool = poolKey(this.wide);
+            ResourceKey<StructureTemplatePool> servicePool = poolKey(this.service), supportPool = poolKey(this.support), widePool = poolKey(this.wide);
             return key -> {
                 if (key.equals(DISTRICT_STREETS)) return CAMPUS_STREETS;
                 if (key.equals(SERVICE_LOT)) return servicePool;

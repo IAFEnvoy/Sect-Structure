@@ -28,9 +28,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import java.util.*;
 
 public final class SectStreetLayout {
-    private static final int MAX_LEVELING = 5;
-    private static final int HALF_WIDTH = 3;
-    private static final int MAX_JOINT_HALF_WIDTH = 4;
+    private static final int MAX_LEVELING = 5, HALF_WIDTH = 3, MAX_JOINT_HALF_WIDTH = 4;
     private static final Identifier PLAZA_DETAIL = Sect.id("plaza_detail");
 
     private SectStreetLayout() {

@@ -33,29 +33,31 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
     public static final int MAIN_REACH = MAX_DISTRICT_SPACING * (MAIN_DISTRICT_COUNT - 1);
     private static final int MAX_EXPANSION_ITERATIONS = 128;
     static final ResourceKey<Structure> DEFAULT_PRIMARY = ResourceKey.create(Registries.STRUCTURE, Sect.id("large"));
-    public static final MapCodec<SectPlacement> CODEC = RecordCodecBuilder.<SectPlacement>mapCodec(instance -> instance.group(
-                    ResourceKey.codec(Registries.STRUCTURE).fieldOf("distinct").forGetter(SectPlacement::distinctStructure),
-                    Codec.intRange(1, 4096).fieldOf("spacing").forGetter(SectPlacement::spacing),
-                    Codec.intRange(0, 4095).fieldOf("separation").forGetter(SectPlacement::separation),
-                    Codec.intRange(0, Integer.MAX_VALUE).fieldOf("salt").forGetter(SectPlacement::salt),
-                    RandomSpreadType.CODEC.optionalFieldOf("spread_type", RandomSpreadType.LINEAR).forGetter(SectPlacement::spreadType),
-                    Codec.INT.optionalFieldOf("priority", 0).forGetter(SectPlacement::priority)
-            ).apply(instance, (distinct, spacing, separation, salt, spread, priority) ->
-                    new SectPlacement(distinct, 0, spacing, separation, salt, spread, priority)))
-            .validate(placement -> placement.spacing() > placement.separation() ? DataResult.success(placement)
-                    : DataResult.error(() -> "Sect placement spacing must be greater than separation"));
+    public static final MapCodec<SectPlacement> CODEC = RecordCodecBuilder.<SectPlacement>mapCodec(i -> i.group(
+            ResourceKey.codec(Registries.STRUCTURE).fieldOf("distinct").forGetter(SectPlacement::distinctStructure),
+            Codec.intRange(1, 4096).fieldOf("spacing").forGetter(SectPlacement::spacing),
+            Codec.intRange(0, 4095).fieldOf("separation").forGetter(SectPlacement::separation),
+            Codec.intRange(0, Integer.MAX_VALUE).fieldOf("salt").forGetter(SectPlacement::salt),
+            RandomSpreadType.CODEC.optionalFieldOf("spread_type", RandomSpreadType.LINEAR).forGetter(SectPlacement::spreadType),
+            Codec.INT.optionalFieldOf("priority", 0).forGetter(SectPlacement::priority)
+    ).apply(i, SectPlacement::new)).validate(placement -> placement.spacing() > placement.separation() ? DataResult.success(placement) : DataResult.error(() -> "Sect placement spacing must be greater than separation"));
     public static final MapCodec<SectPlacement> DISTINCT_CODEC = Codec.intRange(0, MAX_EXPANSION_ITERATIONS)
             .optionalFieldOf("max_expansion_iterations", DEFAULT_EXPANSION_ITERATIONS)
-            // The district participates in random-spread locate, and its link supplies the actual grid.
-            .xmap(iterations -> new SectPlacement(null, iterations, 1, 0, 0, RandomSpreadType.LINEAR, 0),
-                    SectPlacement::maxExpansionIterations);
+            .xmap(SectPlacement::new, SectPlacement::maxExpansionIterations);
 
     private final @Nullable ResourceKey<Structure> distinct;
     private final int maxExpansionIterations;
     private final int priority;
 
-    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int maxExpansionIterations,
-                          int spacing, int separation, int salt, RandomSpreadType spreadType, int priority) {
+    private SectPlacement(int maxExpansionIterations) {
+        this(null, maxExpansionIterations, 1, 0, 0, RandomSpreadType.LINEAR, 0);
+    }
+
+    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority) {
+        this(distinct, 0, spacing, separation, salt, spreadType, priority);
+    }
+
+    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int maxExpansionIterations, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority) {
         super(spacing, separation, spreadType, salt);
         this.distinct = distinct;
         this.maxExpansionIterations = maxExpansionIterations;
@@ -87,17 +89,14 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
     }
 
     public static List<ChunkPos> districtStarts(ServerLevel level, long seed, ChunkPos root) {
-        return SectPlacementLinks.get(level.registryAccess()).forPrimary(DEFAULT_PRIMARY)
-                .map(link -> link.district().districtStartsAt(level, seed, root)).orElseGet(List::of);
+        return SectPlacementLinks.get(level.registryAccess()).forPrimary(DEFAULT_PRIMARY).map(link -> link.district().districtStartsAt(level, seed, root)).orElseGet(List::of);
     }
 
     public List<ChunkPos> districtStartsAt(ServerLevel level, long seed, ChunkPos root) {
         ServerChunkCache chunks = level.getChunkSource();
         ChunkGenerator generator = chunks.getGenerator();
-        Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(),
-                chunks.randomState(), level.getStructureManager(), seed, root, level, _ -> true);
-        return LargeSectStructure.survey(context, root, this)
-                .map(plan -> plan.plazas().stream().skip(1).map(ChunkPos::containing).toList()).orElseGet(List::of);
+        Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(), chunks.randomState(), level.getStructureManager(), seed, root, level, _ -> true);
+        return LargeSectStructure.survey(context, root, this).map(plan -> plan.plazas().stream().skip(1).map(ChunkPos::containing).toList()).orElseGet(List::of);
     }
 
     @Override
@@ -110,8 +109,7 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
         SectPlacementLinks.Link link = SectPlacementLinks.get(state).forPlacement(this);
         if (link == null) return false;
         ChunkPos chunk = new ChunkPos(x, z);
-        return this.isDistrict() ? !link.candidateRoots(state.getLevelSeed(), chunk, true).isEmpty()
-                : link.isCandidateRoot(state.getLevelSeed(), chunk);
+        return this.isDistrict() ? !link.candidateRoots(state.getLevelSeed(), chunk, true).isEmpty() : link.isCandidateRoot(state.getLevelSeed(), chunk);
     }
 
     boolean canReach(int dx, int dz) {

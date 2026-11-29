@@ -74,7 +74,7 @@ configurations {
 
 dependencies {
 //    implementation "curse.maven:integrated-api-817709:9804300"
-    implementation name: "ultramarine-0.8-snapshot"
+    implementation jarJar(name: "ultramarine", version: "0.8-snapshot")
 }
 
 var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {

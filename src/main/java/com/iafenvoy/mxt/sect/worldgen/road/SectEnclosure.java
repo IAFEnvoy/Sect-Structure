@@ -26,14 +26,13 @@ final class SectEnclosure {
     private SectEnclosure() {
     }
 
-    static List<SectWallPiece> fit(StructureTemplateManager templates, List<StructurePiece> placed,
-                                   List<Opening> openings, List<BoundingBox> reserved) {
+    static List<SectWallPiece> fit(StructureTemplateManager templates, List<StructurePiece> placed, List<Opening> openings, List<BoundingBox> reserved) {
         Map<PoolElementStructurePiece, Profile> profiles = new HashMap<>();
         Map<BlockPos, PoolElementStructurePiece> walls = new HashMap<>();
         Map<BlockPos, PoolElementStructurePiece> removable = new LinkedHashMap<>();
         for (StructurePiece piece : placed) {
-            if (!(piece instanceof PoolElementStructurePiece pool) || !(pool.getElement() instanceof SinglePoolElement element)
-                    || element instanceof SectStreetElement) continue;
+            if (!(piece instanceof PoolElementStructurePiece pool) || !(pool.getElement() instanceof SinglePoolElement element) || element instanceof SectStreetElement)
+                continue;
             Profile profile = PROFILES.asMap().computeIfAbsent(templates.getOrCreate(element.getTemplateLocation()), SectEnclosure::profile);
             if (profile.walls().isEmpty()) continue;
             profiles.put(pool, profile);
@@ -64,8 +63,7 @@ final class SectEnclosure {
         return result;
     }
 
-    private static List<BlockPos> closure(Opening opening, Profile profile, Map<BlockPos, PoolElementStructurePiece> walls,
-                                          List<StructurePiece> placed, List<BoundingBox> reserved) {
+    private static List<BlockPos> closure(Opening opening, Profile profile, Map<BlockPos, PoolElementStructurePiece> walls, List<StructurePiece> placed, List<BoundingBox> reserved) {
         BlockPos deck = opening.deck();
         PoolElementStructurePiece owner = opening.owner();
         Direction facing = opening.facing();
@@ -78,14 +76,13 @@ final class SectEnclosure {
         BlockPos first = deck.relative(side, -left + 1).relative(facing);
         BlockPos last = deck.relative(side, right - 1).relative(facing);
         BoundingBox outside = BoundingBox.fromCorners(first, last);
-        if (reserved.stream().anyMatch(box -> intersects(box, outside)) || placed.stream()
-                .anyMatch(piece -> piece != owner && intersects(piece.getBoundingBox(), outside))) return List.of();
+        if (reserved.stream().anyMatch(box -> intersects(box, outside)) || placed.stream().anyMatch(piece -> piece != owner && intersects(piece.getBoundingBox(), outside)))
+            return List.of();
 
         List<BlockPos> columns = new ArrayList<>(left + right - 1);
         for (int offset = -left + 1; offset < right; offset++) {
             BlockPos column = deck.relative(side, offset);
-            BlockPos local = StructureTemplate.transform(column.subtract(owner.getPosition()), Mirror.NONE,
-                    inverse(owner.getRotation()), BlockPos.ZERO);
+            BlockPos local = StructureTemplate.transform(column.subtract(owner.getPosition()), Mirror.NONE, inverse(owner.getRotation()), BlockPos.ZERO);
             for (int height = 1; height <= 3; height++)
                 if (profile.blocks().contains(local.above(height))) return List.of();
             columns.add(column);
@@ -101,8 +98,7 @@ final class SectEnclosure {
         return 0;
     }
 
-    private static boolean sharedWall(BlockPos deck, PoolElementStructurePiece owner, Direction face,
-                                      Map<BlockPos, PoolElementStructurePiece> walls, Map<BlockPos, PoolElementStructurePiece> removable) {
+    private static boolean sharedWall(BlockPos deck, PoolElementStructurePiece owner, Direction face, Map<BlockPos, PoolElementStructurePiece> walls, Map<BlockPos, PoolElementStructurePiece> removable) {
         Direction outside = face.getOpposite();
         if (!edge(owner.getBoundingBox(), deck, outside)) return false;
         BlockPos adjacent = deck.relative(outside);
@@ -111,18 +107,16 @@ final class SectEnclosure {
         Direction along = face.getClockWise();
         // Require three consecutive matching columns before dropping one of the two rows.
         int run = 1;
-        for (Direction direction : List.of(along, along.getOpposite())) {
+        for (Direction direction : List.of(along, along.getOpposite()))
             for (int step = 1; step <= 2; step++) {
                 if (removable.get(deck.relative(direction, step)) != owner || walls.get(adjacent.relative(direction, step)) != neighbor)
                     break;
                 if (++run == 3) return true;
             }
-        }
         return false;
     }
 
-    private static void trimJambStubs(BlockPos deck, Direction outside, Map<BlockPos, PoolElementStructurePiece> walls,
-                                      Map<BlockPos, PoolElementStructurePiece> removable, Set<BlockPos> shared, Set<BlockPos> trimmed) {
+    private static void trimJambStubs(BlockPos deck, Direction outside, Map<BlockPos, PoolElementStructurePiece> walls, Map<BlockPos, PoolElementStructurePiece> removable, Set<BlockPos> shared, Set<BlockPos> trimmed) {
         PoolElementStructurePiece owner = removable.get(deck);
         BoundingBox retained = walls.get(deck.relative(outside)).getBoundingBox();
         Direction along = outside.getClockWise();

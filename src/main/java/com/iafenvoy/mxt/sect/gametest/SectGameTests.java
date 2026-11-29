@@ -40,6 +40,7 @@ public final class SectGameTests {
             new Test("coastal_bridge_seam", BridgeGameTests::coastalBridgeSeam),
             new Test("terrace_elevations", TerrainGameTests::terraceElevations),
             new Test("district_terrace_edges", TerrainGameTests::districtTerraceEdges),
+            new Test("district_shortcuts", RoadGameTests::districtShortcuts),
             new Test("mountain_switchback_landing", RoadGameTests::mountainSwitchback),
             new Test("hillside_placement", OverworldGameTests::hillsidePlacement),
             new Test("village_spacing", JigsawGameTests::villageSpacing),

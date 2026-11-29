@@ -11,19 +11,14 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class SectTerraces {
-    public static final int MAX_FILL = 5;
-    public static final int MAX_CUT = 6;
-    public static final int DISTRICT_MAX_FILL = MAX_FILL + 2;
-    public static final int DISTRICT_MAX_CUT = MAX_CUT + 2;
-    private static final int EXTRA_EDGE_FILL = 5;
-    private static final int LOW_EDGE_DIVISOR = 5;
-    static final int DISTRICT_MAX_EDGE_FILL = DISTRICT_MAX_FILL + EXTRA_EDGE_FILL;
+    public static final int MAX_FILL = 5, DISTRICT_MAX_FILL = MAX_FILL + 2;
+    public static final int MAX_CUT = 6, DISTRICT_MAX_CUT = MAX_CUT + 2;
+    public static final int EXTRA_EDGE_FILL = 5, LOW_EDGE_DIVISOR = 5, DISTRICT_MAX_EDGE_FILL = DISTRICT_MAX_FILL + EXTRA_EDGE_FILL;
     private static final int SAMPLE_STEP = 4;
     private static final int MAX_SHORE_DEPTH = 3;
     private static final int SHORE_SAMPLE_DIVISOR = 5;
     private static final int LOT_SHORE_SAMPLE_DIVISOR = 4;
-    private static final int INNER_MAX_CUT = SectTerrain.RETAINING_DEPTH - LargeSectStructure.DECK_HEIGHT;
-    private static final int INNER_MAX_FILL = SectGroundPiece.FOUNDATION_DEPTH + LargeSectStructure.DECK_HEIGHT;
+    private static final int INNER_MAX_CUT = SectTerrain.RETAINING_DEPTH - LargeSectStructure.DECK_HEIGHT, INNER_MAX_FILL = SectGroundPiece.FOUNDATION_DEPTH + LargeSectStructure.DECK_HEIGHT;
     private static final Range UNSUITABLE = new Range(1, 0);
 
     private SectTerraces() {
@@ -34,19 +29,16 @@ public final class SectTerraces {
     }
 
     static Range districtRange(BoundingBox bounds, int deck, SectTerrain.Ground terrain) {
-        return range(bounds, deck, terrain, SAMPLE_STEP, shoreLimit(bounds, SHORE_SAMPLE_DIVISOR),
-                DISTRICT_MAX_CUT, DISTRICT_MAX_FILL);
+        return range(bounds, deck, terrain, SAMPLE_STEP, shoreLimit(bounds, SHORE_SAMPLE_DIVISOR), DISTRICT_MAX_CUT, DISTRICT_MAX_FILL);
     }
 
     public static Range lotRange(BoundingBox bounds, int deck, SectTerrain.Ground terrain) {
-        return range(bounds, deck, terrain, SAMPLE_STEP, shoreLimit(bounds, LOT_SHORE_SAMPLE_DIVISOR),
-                DISTRICT_MAX_CUT, DISTRICT_MAX_FILL);
+        return range(bounds, deck, terrain, SAMPLE_STEP, shoreLimit(bounds, LOT_SHORE_SAMPLE_DIVISOR), DISTRICT_MAX_CUT, DISTRICT_MAX_FILL);
     }
 
     static boolean mayFit(BoundingBox bounds, int minY, int maxY, SectTerrain.Ground terrain) {
         // The coarse grid is a subset of the final samples, so it can only rule out a platform.
-        Range range = range(bounds, 0, terrain, 4 * SAMPLE_STEP, shoreLimit(bounds, SHORE_SAMPLE_DIVISOR),
-                DISTRICT_MAX_CUT, DISTRICT_MAX_FILL);
+        Range range = range(bounds, 0, terrain, 4 * SAMPLE_STEP, shoreLimit(bounds, SHORE_SAMPLE_DIVISOR), DISTRICT_MAX_CUT, DISTRICT_MAX_FILL);
         return Math.max(range.min(), minY) <= Math.min(range.max(), maxY);
     }
 

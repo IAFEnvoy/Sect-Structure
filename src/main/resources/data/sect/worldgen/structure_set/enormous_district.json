@@ -7,6 +7,6 @@
   ],
   "placement": {
     "type": "sect:sect_distinct",
-    "max_expansion_iterations": 10
+    "max_expansion_iterations": 6
   }
 }

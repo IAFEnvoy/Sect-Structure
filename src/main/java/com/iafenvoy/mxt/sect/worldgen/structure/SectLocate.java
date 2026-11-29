@@ -27,8 +27,7 @@ public final class SectLocate {
         return structure instanceof SectJigsawStructure || structure instanceof LargeSectStructure;
     }
 
-    public static @Nullable Pair<BlockPos, Holder<Structure>> findNearest(ServerLevel level,
-                                                                          Map<RandomSpreadStructurePlacement, Set<Holder<Structure>>> placements, BlockPos origin, int maxRadius, StartCheck check) {
+    public static @Nullable Pair<BlockPos, Holder<Structure>> findNearest(ServerLevel level, Map<RandomSpreadStructurePlacement, Set<Holder<Structure>>> placements, BlockPos origin, int maxRadius, StartCheck check) {
         Candidates candidates = new Candidates(level, origin, maxRadius);
         placements.forEach((placement, structures) -> candidates.addRing(placement, structures, 0));
         if (placements.size() == 1) {
@@ -56,8 +55,7 @@ public final class SectLocate {
         return find(candidates, check);
     }
 
-    public static @Nullable Pair<BlockPos, Holder<Structure>> findInRing(ServerLevel level, SectPlacement placement,
-                                                                         Set<Holder<Structure>> structures, ChunkPos origin, int radius, StartCheck check) {
+    public static @Nullable Pair<BlockPos, Holder<Structure>> findInRing(ServerLevel level, SectPlacement placement, Set<Holder<Structure>> structures, ChunkPos origin, int radius, StartCheck check) {
         Candidates candidates = new Candidates(level, origin.getMiddleBlockPosition(0), radius);
         candidates.addRing(placement, structures, radius);
         return find(candidates, check);
@@ -75,8 +73,7 @@ public final class SectLocate {
         return placement instanceof SectPlacement sect && sect.isDistrict();
     }
 
-    public static Optional<Structure.GenerationStub> verify(Structure structure, Structure.GenerationContext context,
-                                                            Supplier<Optional<Structure.GenerationStub>> find, Predicate<ChunkPos> alreadyChecked) {
+    public static Optional<Structure.GenerationStub> verify(Structure structure, Structure.GenerationContext context, Supplier<Optional<Structure.GenerationStub>> find, Predicate<ChunkPos> alreadyChecked) {
         if (!supports(structure)) return find.get();
         if (ACTIVE.isBound()) {
             Search search = ACTIVE.get();
@@ -166,11 +163,10 @@ public final class SectLocate {
             int lastZ = this.originChunk.z() + radius * spacing;
             for (int x = -radius; x <= radius; x++) {
                 int chunkX = this.originChunk.x() + x * spacing;
-                if (Math.abs(x) == radius) {
-                    for (int chunkZ = firstZ; chunkZ <= lastZ; chunkZ += spacing) {
+                if (Math.abs(x) == radius)
+                    for (int chunkZ = firstZ; chunkZ <= lastZ; chunkZ += spacing)
                         this.add(ring, chunkX, chunkZ);
-                    }
-                } else {
+                else {
                     this.add(ring, chunkX, firstZ);
                     this.add(ring, chunkX, lastZ);
                 }
@@ -181,8 +177,7 @@ public final class SectLocate {
         }
 
         private void add(Ring ring, int x, int z) {
-            ChunkPos chunk = ring.link() == null ? ring.placement().getPotentialStructureChunk(this.seed, x, z)
-                    : ring.link().rootInActiveCell(this.seed, x, z);
+            ChunkPos chunk = ring.link() == null ? ring.placement().getPotentialStructureChunk(this.seed, x, z) : ring.link().rootInActiveCell(this.seed, x, z);
             BlockPos position = ring.placement().getLocatePos(chunk);
             if (ring.placement() instanceof SectPlacement sect && sect.isDistrict()) {
                 int reach = sect.districtReachBlocks();
@@ -204,8 +199,7 @@ public final class SectLocate {
             long inner = (radius - 1L) * width;
             long outer = radius * width;
             int reach = ring.placement() instanceof SectPlacement sect && sect.isDistrict() ? sect.districtReachBlocks() : 0;
-            double nearest = Math.max(0, Math.min(Math.min(fromX + inner + 1, outer - fromX),
-                    Math.min(fromZ + inner + 1, outer - fromZ)) - reach);
+            double nearest = Math.max(0, Math.min(Math.min(fromX + inner + 1, outer - fromX), Math.min(fromZ + inner + 1, outer - fromZ)) - reach);
             return nearest * nearest;
         }
     }
@@ -228,8 +222,7 @@ public final class SectLocate {
             return start;
         }
 
-        private Optional<Structure.GenerationStub> check(Structure.GenerationContext context, Supplier<Optional<Structure.GenerationStub>> find,
-                                                         Predicate<ChunkPos> alreadyChecked) {
+        private Optional<Structure.GenerationStub> check(Structure.GenerationContext context, Supplier<Optional<Structure.GenerationStub>> find, Predicate<ChunkPos> alreadyChecked) {
             while (this.upcoming.size() < LOOKAHEAD) {
                 Start start = this.candidates.next();
                 if (start == null) break;

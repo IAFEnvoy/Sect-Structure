@@ -327,6 +327,71 @@ final class RoadGameTests {
         }
     }
 
+    static void districtShortcuts(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(96, 24, 96);
+        Structure.GenerationContext context = context(level, ChunkPos.containing(origin), level.getSeed());
+        PoolElementStructurePiece courtyard = piece(level, "forge", origin);
+        PoolElementStructurePiece road = piece(level, "road", origin.offset(14, 0, 22), Rotation.CLOCKWISE_90, 0);
+        List<StructurePiece> frontage = List.of(courtyard, road);
+        SectTerrain.Ground flat = (x, z) -> origin.getY() + 2;
+        List<StructurePiece> alley = SectShortcuts.fit(context, frontage, List.of(), flat);
+        helper.assertTrue(alley.size() == 2 && alley.getFirst() instanceof SectStairway, "A dry gap should connect the court gate to the road curb");
+        BlockPos obstruction = origin.offset(6, 2, 19);
+        helper.assertTrue(SectShortcuts.fit(context, frontage, List.of(BoundingBox.fromCorners(obstruction, obstruction.above(5))), flat).isEmpty(),
+                "The alley must stop at occupied columns");
+        BlockPos edge = obstruction.east(2);
+        List<StructurePiece> shifted = SectShortcuts.fit(context, frontage, List.of(BoundingBox.fromCorners(edge, edge.above(5))), flat);
+        helper.assertTrue(!shifted.isEmpty() && shifted.getFirst() instanceof SectStairway shiftedAlley
+                        && shiftedAlley.covers(obstruction.west()) && !shiftedAlley.covers(edge),
+                "A wide gate should allow the alley to shift within its opening");
+        SectTerrain.Ground wet = new SectTerrain.Ground() {
+            @Override
+            public int at(int x, int z) {
+                return flat.at(x, z);
+            }
+
+            @Override
+            public int solidAt(int x, int z) {
+                return this.at(x, z) - (z == obstruction.getZ() ? 2 : 0);
+            }
+        };
+        helper.assertTrue(SectShortcuts.fit(context, frontage, List.of(), wet).isEmpty(), "A short alley must leave water alone");
+        List<StructurePiece> placed = new ArrayList<>(frontage);
+        placed.addAll(alley);
+        placeTestPieces(level, placed, origin);
+        for (int z = 15; z <= 23; z++)
+            for (int x = 6; x <= 7; x++) {
+                BlockPos deck = origin.offset(x, 2, z);
+                helper.assertTrue(level.getBlockState(deck).is(Blocks.POLISHED_ANDESITE) && level.isEmptyBlock(deck.above()),
+                        "Both lanes must be continuous through the road curb: " + deck);
+            }
+        helper.assertTrue(level.getBlockState(origin.offset(8, 3, 22)).is(Blocks.STONE_BRICK_WALL),
+                "The adjacent curb must remain in place");
+
+        PoolElementStructurePiece terrace = piece(level, "road", origin.offset(14, 8, 44), Rotation.CLOCKWISE_90, 0);
+        int low = origin.getY() + 2;
+        SectTerrain.Ground hillside = (x, z) -> {
+            int across = x - origin.getX();
+            int along = z - origin.getZ();
+            return low + Math.clamp((along - 15) * 8L / 29, 0, 8)
+                    + (along >= 25 && along <= 27 && across >= 1 && across <= 12 ? 16 : 0);
+        };
+        List<StructurePiece> hill = SectShortcuts.fit(context, List.of(courtyard, terrace), List.of(), hillside);
+        helper.assertTrue(hill.getFirst() instanceof SectStairway, "The court should connect to the upper road around the ridge");
+        SectStairway stairs = (SectStairway) hill.getFirst();
+        checkReferences(helper, context.chunkPos(), stairs.getBoundingBox());
+        helper.assertTrue(stairs.covers(origin.offset(6, 2, 16)) && stairs.covers(origin.offset(6, 10, 43)),
+                "The stair must meet both finished decks");
+        BoundingBox bounds = stairs.getBoundingBox();
+        for (int z = 16; z <= 43; z++)
+            for (int x = bounds.minX(); x <= bounds.maxX(); x++)
+                for (int y = low; y <= low + 8; y++)
+                    if (stairs.covers(new BlockPos(x, y, origin.getZ() + z)))
+                        helper.assertTrue(hillside.at(x, origin.getZ() + z) - y <= 3, "The shortcut must skirt the rock rib");
+        helper.succeed();
+    }
+
     static void mountainSwitchback(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos start = helper.absolutePos(BlockPos.ZERO).offset(100, 24, 96);

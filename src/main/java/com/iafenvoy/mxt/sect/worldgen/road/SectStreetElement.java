@@ -39,18 +39,15 @@ import java.util.Map;
 import java.util.Optional;
 
 public final class SectStreetElement extends SinglePoolElement {
-    static final int MAX_SHIFT = 8;
-    static final int FILL = 32;
-    static final int FENCE = 64;
-    static final int SPAN = 128;
-    public static final MapCodec<SectStreetElement> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
+    static final int MAX_SHIFT = 8, FILL = 32, FENCE = 64, SPAN = 128;
+    public static final MapCodec<SectStreetElement> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             templateCodec(),
             processorsCodec(),
             projectionCodec(),
             overrideLiquidSettingsCodec(),
             Codec.BOOL.optionalFieldOf("grade", true).forGetter(element -> element.grade),
             Profile.CODEC.optionalFieldOf("surface").forGetter(element -> element.surface)
-    ).apply(instance, SectStreetElement::new));
+    ).apply(i, SectStreetElement::new));
     final boolean grade;
     private final Optional<Profile> surface;
 
@@ -80,6 +77,10 @@ public final class SectStreetElement extends SinglePoolElement {
 
     boolean isWaterway() {
         return this.surface.map(Profile::waterway).orElse(false);
+    }
+
+    boolean isBridge() {
+        return this.surface.map(profile -> profile.waterway() || profile.bridgeDeck() == BridgeDeck.TEMPLATE).orElse(false);
     }
 
     Optional<BlockPos> railingAt(BlockPos origin, BlockPos position) {
@@ -235,7 +236,7 @@ public final class SectStreetElement extends SinglePoolElement {
 
     private record Profile(int minX, int minZ, int width, ByteBuffer columns, boolean stairs, boolean slabs,
                            BridgeDeck bridgeDeck, boolean waterway, Optional<ByteBuffer> joinedRails) {
-        public static final Codec<Profile> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        public static final Codec<Profile> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("min_x").forGetter(Profile::minX),
                 Codec.INT.fieldOf("min_z").forGetter(Profile::minZ),
                 Codec.intRange(1, 256).fieldOf("width").forGetter(Profile::width),
@@ -245,7 +246,7 @@ public final class SectStreetElement extends SinglePoolElement {
                 BridgeDeck.CODEC.optionalFieldOf("bridge_deck", BridgeDeck.WOOD).forGetter(Profile::bridgeDeck),
                 Codec.BOOL.optionalFieldOf("waterway", false).forGetter(Profile::waterway),
                 Codec.BYTE_BUFFER.optionalFieldOf("joined_rails").forGetter(profile -> profile.joinedRails.map(ByteBuffer::duplicate))
-        ).apply(instance, Profile::new));
+        ).apply(i, Profile::new));
 
         public int index(BlockPos origin, int x, int z) {
             int localX = x - origin.getX() - this.minX;

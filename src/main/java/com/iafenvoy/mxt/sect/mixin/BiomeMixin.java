@@ -8,7 +8,9 @@ import net.minecraft.world.level.biome.Biome;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-/** Prevents new snow layers from forming on Sect paving. */
+/**
+ * Prevents new snow layers from forming on Sect paving.
+ */
 @Mixin(Biome.class)
 public abstract class BiomeMixin {
     @ModifyReturnValue(method = "shouldSnow", at = @At("RETURN"))

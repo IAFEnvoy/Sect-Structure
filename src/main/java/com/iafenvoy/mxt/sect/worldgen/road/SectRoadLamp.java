@@ -16,8 +16,7 @@ import org.jspecify.annotations.NonNull;
 
 public final class SectRoadLamp extends StructurePiece {
     public static final int SPACING = 10;
-    private final boolean wallOnly;
-    private final boolean bridge;
+    private final boolean wallOnly, bridge;
 
     public SectRoadLamp(BlockPos deck) {
         this(deck, false);

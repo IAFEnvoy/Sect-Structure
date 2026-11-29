@@ -21,12 +21,9 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
 import org.jspecify.annotations.NonNull;
 
 public final class SectGroundPiece extends StructurePiece {
-    public static final int FOUNDATION_DEPTH = 2 * SectTerrain.RETAINING_DEPTH;
-    public static final int PIER_SPACING = 7;
-    private final int bottom;
-    private final int deck;
-    private final boolean bridge;
-    private final boolean alongX;
+    public static final int FOUNDATION_DEPTH = 2 * SectTerrain.RETAINING_DEPTH, PIER_SPACING = 7;
+    private final int bottom, deck;
+    private final boolean bridge, alongX;
 
     public SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis) {
         this(template, bridge, axis, SectTerrain.RETAINING_DEPTH);

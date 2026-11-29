@@ -26,33 +26,24 @@ public final class SectLanternSupportProcessor extends StructureProcessor {
     }
 
     @Override
-    public @NonNull List<StructureBlockInfo> finalizeProcessing(@NonNull ServerLevelAccessor level, @NonNull BlockPos origin,
-                                                                @NonNull BlockPos reference, @NonNull List<StructureBlockInfo> original, @NonNull List<StructureBlockInfo> processed,
-                                                                @NonNull StructurePlaceSettings settings) {
+    public @NonNull List<StructureBlockInfo> finalizeProcessing(@NonNull ServerLevelAccessor level, @NonNull BlockPos origin, @NonNull BlockPos reference, @NonNull List<StructureBlockInfo> original, @NonNull List<StructureBlockInfo> processed, @NonNull StructurePlaceSettings settings) {
         Set<BlockPos> supports = new HashSet<>();
-        for (StructureBlockInfo block : processed) {
-            if (block.state().getBlock() instanceof LanternBlock && !block.state().getValue(BlockStateProperties.HANGING)) {
+        for (StructureBlockInfo block : processed)
+            if (block.state().getBlock() instanceof LanternBlock && !block.state().getValue(BlockStateProperties.HANGING))
                 supports.add(block.pos().below());
-            }
-        }
         if (supports.isEmpty()) return processed;
 
         // A standing lantern may sit on a full-block pedestal placed on the paving.
         Set<BlockPos> bases = new HashSet<>();
-        for (StructureBlockInfo block : processed) {
-            if (supports.contains(block.pos()) && !block.state().hasProperty(BlockStateProperties.SLAB_TYPE)
-                    && block.state().isCollisionShapeFullBlock(level, block.pos())) {
+        for (StructureBlockInfo block : processed)
+            if (supports.contains(block.pos()) && !block.state().hasProperty(BlockStateProperties.SLAB_TYPE) && block.state().isCollisionShapeFullBlock(level, block.pos()))
                 bases.add(block.pos().below());
-            }
-        }
         supports.addAll(bases);
         for (int i = 0; i < processed.size(); i++) {
             StructureBlockInfo block = processed.get(i);
             if (supports.contains(block.pos())) {
                 BlockState full = fullSlab(block.state());
-                if (full != block.state()) {
-                    processed.set(i, new StructureBlockInfo(block.pos(), full, block.nbt()));
-                }
+                if (full != block.state()) processed.set(i, new StructureBlockInfo(block.pos(), full, block.nbt()));
             }
         }
         return processed;

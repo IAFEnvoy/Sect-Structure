@@ -23,7 +23,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
     private static final Predicate<BlockState> SURFACE = Heightmap.Types.WORLD_SURFACE_WG.isOpaque();
     private static final Predicate<BlockState> FLOOR = Heightmap.Types.OCEAN_FLOOR_WG.isOpaque();
     private static final Cache<CellKey, Heights[]> SAMPLED_CELLS = CacheBuilder.newBuilder()
-            .maximumWeight(262_144).weigher((CellKey key, Heights[] heights) -> heights.length)
+            .maximumWeight(262_144).weigher((CellKey _, Heights[] heights) -> heights.length)
             .expireAfterAccess(Duration.ofMinutes(2)).build();
 
     private final Structure.GenerationContext context;
@@ -77,11 +77,8 @@ final class SectTerrainColumns implements SectTerrain.Ground {
         private final NoiseSettings noiseSettings;
         private final TerrainKey terrain;
         private final Aquifer.FluidPicker fluids;
-        private final int width;
-        private final int height;
-        private final int minCellY;
-        private final int cellCountY;
-        private final int emptyY;
+        private final int width, height;
+        private final int minCellY, cellCountY, emptyY;
         private final int interpolationWidth;
         private final Long2ObjectOpenHashMap<Cell> cells = new Long2ObjectOpenHashMap<>();
         private final LongOpenHashSet visited = new LongOpenHashSet();

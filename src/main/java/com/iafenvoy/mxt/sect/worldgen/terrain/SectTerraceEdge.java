@@ -28,11 +28,8 @@ import java.util.Comparator;
 import java.util.List;
 
 public final class SectTerraceEdge extends StructurePiece {
-    private static final int WIDTH = 8;
-    private static final int MAX_CUT = 5;
-    private static final int TOPSOIL_DEPTH = 5;
-    private static final int MAX_RELIEF = SectTerrain.RETAINING_DEPTH;
-    private static final int MAX_GROUND_COVER = 4;
+    private static final int WIDTH = 8, MAX_CUT = 5, TOPSOIL_DEPTH = 5;
+    private static final int MAX_RELIEF = SectTerrain.RETAINING_DEPTH, MAX_GROUND_COVER = 4;
     private static final Comparator<SectTerraceEdge> EDGE_ORDER = Comparator
             .comparingInt((SectTerraceEdge edge) -> edge.boundingBox.maxY()).reversed()
             .thenComparingInt(edge -> edge.boundingBox.minX())
@@ -41,8 +38,7 @@ public final class SectTerraceEdge extends StructurePiece {
             .thenComparingInt(edge -> edge.boundingBox.maxZ());
 
     public SectTerraceEdge(BoundingBox terrace, int deck) {
-        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0, new BoundingBox(terrace.minX() - WIDTH, deck - MAX_RELIEF, terrace.minZ() - WIDTH,
-                terrace.maxX() + WIDTH, deck + MAX_RELIEF, terrace.maxZ() + WIDTH));
+        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0, new BoundingBox(terrace.minX() - WIDTH, deck - MAX_RELIEF, terrace.minZ() - WIDTH, terrace.maxX() + WIDTH, deck + MAX_RELIEF, terrace.maxZ() + WIDTH));
     }
 
     public SectTerraceEdge(CompoundTag tag) {

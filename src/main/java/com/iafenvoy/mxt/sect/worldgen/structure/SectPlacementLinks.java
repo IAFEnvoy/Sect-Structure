@@ -22,15 +22,13 @@ import java.util.stream.Stream;
 final class SectPlacementLinks {
     private static final Cache<RegistryAccess, SectPlacementLinks> CACHE = CacheBuilder.newBuilder().weakKeys().build();
     private static final Cache<ChunkGeneratorStructureState, SectPlacementLinks> GENERATOR_CACHE = CacheBuilder.newBuilder().weakKeys().build();
-
     private final Map<Structure, Link> structures = new IdentityHashMap<>();
     private final Map<SectPlacement, Link> placements = new IdentityHashMap<>();
     private final Map<ResourceKey<Structure>, Link> primaries = new HashMap<>();
     private final List<Link> links;
 
     static SectPlacementLinks get(RegistryAccess registries) {
-        return CACHE.asMap().computeIfAbsent(registries,
-                access -> new SectPlacementLinks(access.lookupOrThrow(Registries.STRUCTURE_SET).listElements()));
+        return CACHE.asMap().computeIfAbsent(registries, access -> new SectPlacementLinks(access.lookupOrThrow(Registries.STRUCTURE_SET).listElements()));
     }
 
     static SectPlacementLinks get(ChunkGeneratorStructureState state) {
@@ -57,8 +55,7 @@ final class SectPlacementLinks {
         for (Endpoint core : cores) {
             Endpoint district = districts.get(core.placement().distinctStructure());
             if (district == null) continue;
-            if (this.structures.containsKey(core.structure()) || this.structures.containsKey(district.structure())
-                    || this.placements.containsKey(core.placement()) || this.placements.containsKey(district.placement()))
+            if (this.structures.containsKey(core.structure()) || this.structures.containsKey(district.structure()) || this.placements.containsKey(core.placement()) || this.placements.containsKey(district.placement()))
                 continue;
             Link link = new Link(core.key(), core.structure(), core.placement(), district.placement());
             this.structures.put(core.structure(), link);
