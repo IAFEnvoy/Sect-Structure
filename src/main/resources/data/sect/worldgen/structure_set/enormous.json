@@ -1,0 +1,17 @@
+{
+  "structures": [
+    {
+      "structure": "sect:enormous",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "sect:sect_placement",
+    "distinct": "sect:enormous_district",
+    "spacing": 320,
+    "separation": 288,
+    "salt": 7393712,
+    "spread_type": "linear",
+    "priority": 1
+  }
+}

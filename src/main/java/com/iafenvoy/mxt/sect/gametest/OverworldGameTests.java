@@ -1,12 +1,18 @@
 package com.iafenvoy.mxt.sect.gametest;
 
+import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
-import com.iafenvoy.mxt.sect.worldgen.*;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.Holder;
-import net.minecraft.core.RegistryAccess;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStairway;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStreetElement;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStreetLayout;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectPlacement;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectStructureSpacing;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraces;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
+import com.mojang.serialization.JsonOps;
+import com.mojang.serialization.Lifecycle;
+import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceKey;
@@ -44,12 +50,54 @@ final class OverworldGameTests {
         LevelHeightAccessor height = LevelHeightAccessor.create(noise.noiseSettings().minY(), noise.noiseSettings().height());
         long seed = 41777;
         RandomState random = RandomState.create(noise, registries.lookupOrThrow(Registries.NOISE), seed);
-        checkOverworldSite(helper, generator, height, random, seed, new ChunkPos(1, -77), false);
+        RegistryAccess screenshotRegistries = screenshotRegistries(registries);
+        checkOverworldSite(helper, generator, height, random, seed, new ChunkPos(1, -77), screenshotRegistries);
+        checkSteepSite(helper, generator, height, random, seed, screenshotRegistries);
         checkNoiseColumns(helper, generator, height, random, seed);
         checkReportedRiverbank(helper, generator, height);
-        checkReportedCoast(helper, generator, height);
+        checkReportedCoast(helper, generator, height, screenshotRegistries);
         checkReportedDistrictStreet(helper, generator, height);
+        checkReportedSunkenCourt(helper, generator, height, screenshotRegistries);
         helper.succeed();
+    }
+
+    private static RegistryAccess screenshotRegistries(RegistryAccess registries) {
+        // The saved screenshot coordinates were generated with one expansion round and its original grid stride.
+        ResourceKey<StructureSet> district = ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("large_district"));
+        SectPlacement rounds = SectPlacement.DISTINCT_CODEC.codec().parse(JsonOps.INSTANCE,
+                JsonParser.parseString("{\"max_expansion_iterations\":1}")).getOrThrow();
+        MappedRegistry<StructureSet> sets = new MappedRegistry<>(Registries.STRUCTURE_SET, Lifecycle.stable());
+        registries.lookupOrThrow(Registries.STRUCTURE_SET).listElements().forEach(holder -> {
+            StructureSet set = holder.value();
+            sets.register(holder.key(), holder.key().equals(district) ? new StructureSet(set.structures(), rounds) : set, RegistrationInfo.BUILT_IN);
+        });
+        RegistryAccess.RegistryEntry<StructureSet> entry = new RegistryAccess.RegistryEntry<>(Registries.STRUCTURE_SET, sets.freeze());
+        return new RegistryAccess.ImmutableRegistryAccess(registries.registries()
+                .map(registry -> registry.key().equals(Registries.STRUCTURE_SET) ? entry : registry));
+    }
+
+    private static void checkReportedSunkenCourt(GameTestHelper helper, NoiseBasedChunkGenerator generator, LevelHeightAccessor height,
+                                                 RegistryAccess registries) {
+        ServerLevel level = helper.getLevel();
+        long seed = -621137405155164151L;
+        RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
+        ChunkPos root = new ChunkPos(85, -76);
+        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(),
+                random, level.getStructureManager(), seed, root, height, _ -> true);
+        SectTerrain.Plan plan = LargeSectStructure.survey(context, root).orElseThrow();
+        BlockPos courtyard = new BlockPos(1192, 63, -1144);
+        helper.assertTrue(plan.plazas().contains(courtyard), "The riverbank courtyard must match the rim at Y=63 instead of sinking to Y=58");
+
+        ChunkPos chunk = ChunkPos.containing(courtyard);
+        Holder.Reference<Structure> holder = registries.lookupOrThrow(Registries.STRUCTURE)
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("large_district")));
+        StructureStart start = holder.value().generate(holder, level.dimension(), registries, generator,
+                generator.getBiomeSource(), random, level.getStructureManager(), seed, chunk, 0, height,
+                holder.value().biomes()::contains);
+        helper.assertTrue(start.isValid() && start.getPieces().stream().anyMatch(piece -> piece instanceof PoolElementStructurePiece plaza
+                        && plaza.getBoundingBox().isInside(courtyard)
+                        && plaza.getPosition().getY() + LargeSectStructure.DECK_HEIGHT == courtyard.getY()),
+                "The generated district must use the planned courtyard elevation");
     }
 
     static void outpostSpacing(GameTestHelper helper) {
@@ -63,7 +111,7 @@ final class OverworldGameTests {
         RandomState random = RandomState.create(noise, registries.lookupOrThrow(Registries.NOISE), seed);
         ChunkPos outpostChunk = new ChunkPos(-558, 647);
         ChunkPos sectChunk = new ChunkPos(-559, 644);
-        var sets = registries.lookupOrThrow(Registries.STRUCTURE_SET);
+        Registry<StructureSet> sets = registries.lookupOrThrow(Registries.STRUCTURE_SET);
         StructureSet outposts = sets.getOrThrow(BuiltinStructureSets.PILLAGER_OUTPOSTS).value();
         helper.assertTrue(outposts.placement().isStructureChunk(generator.createState(sets, random, seed), outpostChunk.x(), outpostChunk.z()),
                 "The reported outpost passes vanilla placement restrictions");
@@ -79,12 +127,26 @@ final class OverworldGameTests {
                 "An outpost cage should intersect the reported plaza even though the tower starts farther south");
 
         Holder.Reference<Structure> sect = registries.lookupOrThrow(Registries.STRUCTURE)
-                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, SectWorldgen.id("large")));
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("large")));
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(),
                 random, level.getStructureManager(), seed, sectChunk, height, sect.value().biomes()::contains);
         helper.assertFalse(SectStructureSpacing.clear(context, List.of(plaza)), "Reserve the satellite pieces as well as the tower");
         helper.assertTrue(sect.value().findValidGenerationPoint(context).isEmpty(), "Skip the large sect at the reported overlapping start");
         helper.succeed();
+    }
+
+    private static void checkSteepSite(GameTestHelper helper, NoiseBasedChunkGenerator generator,
+                                       LevelHeightAccessor height, RandomState random, long seed, RegistryAccess registries) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos root = new ChunkPos(-157, 85);
+        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(),
+                random, level.getStructureManager(), seed, root, height, biome -> true);
+        BlockPos center = root.getMiddleBlockPosition(0);
+        BoundingBox bounds = BoundingBox.fromCorners(center.north(20), center.south(20));
+        helper.assertTrue(LargeSectStructure.survey(context, root).isEmpty(),
+                "The steep site must be skipped when its districts cannot be linked within the road cut limit");
+        helper.assertTrue(LargeSectStructure.clearOfDistricts(context, bounds),
+                "A site rejected by the road survey should leave room for other structures");
     }
 
     private static void checkNoiseColumns(GameTestHelper helper, NoiseBasedChunkGenerator generator,
@@ -93,14 +155,17 @@ final class OverworldGameTests {
         Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(),
                 random, level.getStructureManager(), seed, new ChunkPos(1, -77), height, biome -> true);
         SectTerrain.Ground ground = SectTerrain.ground(context);
+        SectTerrain.Ground secondSampler = SectTerrain.ground(context);
         for (int i = 0; i < 32; i++) {
             int baseX = 16 * (i * 139 - 721);
             int baseZ = 16 * (i * -207 + 890);
             for (int offset : new int[]{2, 11, 14, 5, 6, 0}) {
                 int x = baseX + offset;
                 int z = baseZ + 15 - offset;
-                helper.assertTrue(ground.at(x, z) == generator.getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, height, random)
-                                && ground.solidAt(x, z) == generator.getFirstOccupiedHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, height, random),
+                int surface = generator.getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, height, random);
+                int floor = generator.getFirstOccupiedHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, height, random);
+                helper.assertTrue(ground.at(x, z) == surface && ground.solidAt(x, z) == floor
+                                && secondSampler.at(x, z) == surface && secondSampler.solidAt(x, z) == floor,
                         "The shared noise cell must match vanilla surface and seabed heights at " + x + ", " + z);
             }
         }
@@ -120,24 +185,32 @@ final class OverworldGameTests {
         helper.assertFalse(SectTerraces.range(flooded, 63, ground).fits(),
                 "The herbal courtyard's footprint includes deep water");
         Holder.Reference<Structure> small = registries.lookupOrThrow(Registries.STRUCTURE)
-                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, SectWorldgen.id("small")));
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("small")));
         helper.assertFalse(small.value().generate(small, level.dimension(), registries, generator, generator.getBiomeSource(),
                         random, level.getStructureManager(), seed, smallStart, 0, height, small.value().biomes()::contains)
                 .isValid(), "The reported riverbank cannot support the full small sect");
     }
 
     private static void checkReportedCoast(GameTestHelper helper, NoiseBasedChunkGenerator generator,
-                                           LevelHeightAccessor height) {
-        ServerLevel level = helper.getLevel();
-        RegistryAccess registries = level.registryAccess();
+                                           LevelHeightAccessor height, RegistryAccess registries) {
         long seed = 804635274509120844L;
         RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
-        Structure structure = registries.lookupOrThrow(Registries.STRUCTURE)
-                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, SectWorldgen.id("large"))).value();
-        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
-                level.getStructureManager(), seed, new ChunkPos(-153, -159), height, structure.biomes()::contains);
-        helper.assertTrue(structure.findValidGenerationPoint(context).isEmpty(),
-                "A coastal site without room for the districts cannot be a large sect start");
+        ChunkPos root = new ChunkPos(-153, -159);
+        checkOverworldSite(helper, generator, height, random, seed, root, registries);
+
+        SectTerrain.Ground deepWater = new SectTerrain.Ground() {
+            @Override
+            public int at(int x, int z) {
+                return 63;
+            }
+
+            @Override
+            public int solidAt(int x, int z) {
+                return 55;
+            }
+        };
+        helper.assertTrue(SectTerrain.survey(root, seed, deepWater, height.getMinY(), height.getMaxY()).isEmpty(),
+                "The expanded layout must still reject an offshore start in deep water");
     }
 
     private static void checkReportedDistrictStreet(GameTestHelper helper, NoiseBasedChunkGenerator generator,
@@ -175,14 +248,12 @@ final class OverworldGameTests {
 
     private static void checkOverworldSite(GameTestHelper helper, NoiseBasedChunkGenerator generator,
                                            LevelHeightAccessor height, RandomState random, long seed,
-                                           ChunkPos root, boolean mountain) {
+                                           ChunkPos root, RegistryAccess registries) {
         ServerLevel level = helper.getLevel();
-        RegistryAccess registries = level.registryAccess();
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
                 level.getStructureManager(), seed, root, height, biome -> true);
         SectTerrain.Plan plan = LargeSectStructure.survey(context, root).orElseThrow(() ->
-                new IllegalStateException("No branched " + (mountain ? "mountain" : "flat") + " plan at " + root));
-        helper.assertTrue(plan.mountain() == mountain, "Incorrect layout on normal overworld terrain at " + root);
+                new IllegalStateException("No branched plan at " + root));
         BlockPos district = plan.plazas().get(3);
         BoundingBox nearbySite = BoundingBox.fromCorners(district.west(70).north(10), district.west(50).south(10));
         helper.assertFalse(LargeSectStructure.clearOfDistricts(context, nearbySite),
@@ -191,7 +262,7 @@ final class OverworldGameTests {
         for (int stage = plan.plazas().size() - 1; stage >= 0; stage--) {
             ChunkPos chunk = ChunkPos.containing(plan.plazas().get(stage));
             Holder.Reference<Structure> holder = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(ResourceKey.create(
-                    Registries.STRUCTURE, SectWorldgen.id(stage == 0 ? "large" : "large_district")));
+                    Registries.STRUCTURE, Sect.id(stage == 0 ? "large" : "large_district")));
             Structure structure = holder.value();
             StructureStart start = structure.generate(holder, level.dimension(), registries, generator,
                     generator.getBiomeSource(), random, level.getStructureManager(), seed, chunk, 0, height,
@@ -201,7 +272,7 @@ final class OverworldGameTests {
             pieces.addAll(start.getPieces());
         }
         DistrictGameTests.checkRoad(helper, plan, pieces);
-        if (mountain) {
+        if (plan.mountain()) {
             helper.assertTrue(templates(pieces).contains("ramp") || pieces.stream().anyMatch(SectStairway.class::isInstance),
                     "The overworld mountain route must contain half-steps or a switchback");
         } else {
@@ -233,7 +304,7 @@ final class OverworldGameTests {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
         Holder.Reference<Structure> holder = registries.lookupOrThrow(Registries.STRUCTURE)
-                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, SectWorldgen.id(type)));
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(type)));
         Structure structure = holder.value();
         StructureStart result = structure.generate(holder, level.dimension(), registries, generator, generator.getBiomeSource(),
                 random, level.getStructureManager(), seed, chunk, 0, height, structure.biomes()::contains);

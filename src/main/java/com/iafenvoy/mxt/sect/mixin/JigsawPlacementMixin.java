@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.mixin;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.worldgen.SectJigsawStart;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectJigsawStart;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;

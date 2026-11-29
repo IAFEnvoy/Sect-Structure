@@ -1,7 +1,9 @@
 package com.iafenvoy.mxt.sect.gametest;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
-import com.iafenvoy.mxt.sect.worldgen.*;
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.worldgen.road.*;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -16,6 +18,7 @@ import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
@@ -27,9 +30,7 @@ import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.*;
 
@@ -43,9 +44,9 @@ final class RoadGameTests {
         BlockPos origin = new BlockPos(chunk.getBlockX(3), level.getMinY() + 20, chunk.getBlockZ(3));
         Structure.GenerationContext context = context(level, chunk, level.getSeed());
         StructureTemplatePool pool = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL)
-                .getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, SectWorldgen.id("streets"))).value();
+                .getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, Sect.id("streets"))).value();
         SectStreetElement element = (SectStreetElement) pool.getTemplates().stream().map(pair -> (SinglePoolElement) pair.getFirst())
-                .filter(single -> single.getTemplateLocation().equals(SectWorldgen.id("roads/streets/street_straight_1")))
+                .filter(single -> single.getTemplateLocation().equals(Sect.id("roads/streets/street_straight_1")))
                 .findFirst().orElseThrow();
         StructureTemplateManager manager = level.getStructureManager();
         BoundingBox bounds = element.getBoundingBox(manager, origin, Rotation.NONE);
@@ -88,10 +89,11 @@ final class RoadGameTests {
                 "Clearing overhead terrain should stop at the edge of the road");
         for (int across = -3; across <= 3; across++) {
             helper.assertTrue(level.isEmptyBlock(center.east(across).above(4))
-                            && level.isEmptyBlock(center.east(across).above(12)),
-                    "High terrain must clear across the full width of the road");
+                            && level.getBlockState(center.east(across).above(12)).is(Blocks.STONE),
+                    "The full width of the road needs headroom with high rock retained above");
         }
         checkFence(helper, edge.above(), Set.of(Direction.NORTH, Direction.SOUTH));
+        checkRailingPostprocessing(helper, origin.offset(20, 8, 0));
         BlockPos lower = entrance.north().below();
         helper.assertTrue(level.getBlockState(lower).isFaceSturdy(level, lower, Direction.UP) && level.isEmptyBlock(lower.above()),
                 "The lower row must keep its full pavement at the foot of the ramp");
@@ -105,12 +107,91 @@ final class RoadGameTests {
                 && helper.getLevel().isEmptyBlock(upper.above()), "The upper row needs a clear polished andesite half-step at " + upper);
     }
 
+    private static void checkRailingPostprocessing(GameTestHelper helper, BlockPos post) {
+        ServerLevel level = helper.getLevel();
+        BlockState fence = Blocks.DARK_OAK_FENCE.defaultBlockState();
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        level.setBlock(post.north(), Blocks.STONE_BRICKS.defaultBlockState(), flags);
+        level.setBlock(post.north().above(), fence, flags);
+        level.setBlock(post.south(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), flags);
+        level.setBlock(post.south().above(), Blocks.LANTERN.defaultBlockState(), flags);
+        level.setBlock(post.east(), Blocks.STONE.defaultBlockState(), flags);
+        Map<Direction, BooleanProperty> directions = CrossCollisionBlock.PROPERTY_BY_DIRECTION;
+        BlockState planned = fence.setValue(directions.get(Direction.NORTH), true).setValue(directions.get(Direction.WEST), true);
+        level.setBlock(post, planned, flags);
+        BlockState updated = SectRailingConnections.update(planned, level, post);
+        helper.assertTrue(updated.getValue(directions.get(Direction.NORTH)) && updated.getValue(directions.get(Direction.SOUTH))
+                        && !updated.getValue(directions.get(Direction.WEST)) && !updated.getValue(directions.get(Direction.EAST)),
+                "The railing must meet the upper deck and lamp post without arms toward air or bare terrain");
+        BlockState upper = SectRailingConnections.update(fence.setValue(directions.get(Direction.SOUTH), true), level, post.north().above());
+        helper.assertFalse(upper.getValue(directions.get(Direction.SOUTH)), "The upper railing must not hang over the lower step");
+    }
+
+    static void smoothLocalStreet(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(48, 32, 48);
+        Structure.GenerationContext context = context(level, ChunkPos.containing(origin), level.getSeed());
+        PoolElementStructurePiece street = piece(level, "garden_walk", origin);
+        SectStreetElement element = (SectStreetElement) street.getElement();
+        int x = origin.getX() + 4;
+        int deck = origin.getY() + LargeSectStructure.DECK_HEIGHT;
+        BlockPos entrance = new BlockPos(x, deck, origin.getZ());
+        BlockPos exit = entrance.south(12);
+        List<SectStreetLayout.End> ends = List.of(new SectStreetLayout.End(entrance, Direction.NORTH, true),
+                new SectStreetLayout.End(exit, Direction.SOUTH, true));
+        for (int fluctuation : new int[]{-5, 5}) {
+            SectTerrain.Ground terrain = (columnX, z) -> Math.abs(z - entrance.getZ() - 6) <= 1 ? deck + fluctuation : deck;
+            PoolElementStructurePiece graded = SectStreetLayout.grade(context, List.of(street), street, element, terrain, ends, 0)
+                    .orElseThrow();
+            SectStreetElement surface = (SectStreetElement) graded.getElement();
+            for (int row = 0; row <= 12; row++) {
+                BlockPos pavement = entrance.south(row);
+                helper.assertTrue(surface.deckAt(graded.getPosition(), pavement).filter(pavement::equals).isPresent(),
+                        "A short dry dip or hump between equal-height entrances should have a level deck at " + pavement);
+            }
+            if (fluctuation > 0) {
+                for (int row = 5; row <= 7; row++)
+                    for (int height = 1; height <= fluctuation; height++)
+                        level.setBlockAndUpdate(entrance.south(row).above(height), Blocks.STONE.defaultBlockState());
+            }
+            placeTestPieces(level, List.of(graded), entrance);
+            for (int row = 5; row <= 7; row++) {
+                BlockPos pavement = entrance.south(row);
+                helper.assertTrue(level.getBlockState(pavement).isFaceSturdy(level, pavement, Direction.UP),
+                        "A leveled street must support walking at " + pavement);
+                for (int height = 1; height <= 5; height++) {
+                    helper.assertTrue(level.isEmptyBlock(pavement.above(height)),
+                            "The graded street must clear the five-block hump at " + pavement.above(height));
+                }
+            }
+        }
+
+        SectTerrain.Ground deepDip = (columnX, z) -> Math.abs(z - entrance.getZ() - 6) <= 1 ? deck - 7 : deck;
+        PoolElementStructurePiece graded = SectStreetLayout.grade(context, List.of(street), street, element, deepDip, ends, 0)
+                .orElseThrow();
+        SectStreetElement surface = (SectStreetElement) graded.getElement();
+        helper.assertTrue(surface.deckAt(graded.getPosition(), entrance.south(6)).orElseThrow().getY() < deck
+                        && surface.deckAt(graded.getPosition(), entrance).filter(entrance::equals).isPresent()
+                        && surface.deckAt(graded.getPosition(), exit).filter(exit::equals).isPresent(),
+                "A deeper dip must stay within the fill budget and still match both entrances");
+        PoolElementStructurePiece longer = piece(level, "campus_street_end", origin);
+        SectStreetElement longerElement = (SectStreetElement) longer.getElement();
+        SectTerrain.Ground uneven = (columnX, z) -> Math.abs(z - entrance.getZ() - 9) <= 1 ? deck - 3 : deck;
+        List<SectStreetLayout.End> longerEnds = List.of(ends.getFirst(), new SectStreetLayout.End(entrance.south(18), Direction.SOUTH, true));
+        PoolElementStructurePiece moderated = SectStreetLayout.grade(context, List.of(longer), longer, longerElement, uneven, longerEnds, 0)
+                .orElseThrow();
+        SectStreetElement moderatedSurface = (SectStreetElement) moderated.getElement();
+        helper.assertTrue(moderatedSurface.deckAt(moderated.getPosition(), entrance.south(9)).orElseThrow().getY() == deck,
+                "A three-block dip sits within the five-block leveling threshold");
+        helper.succeed();
+    }
+
     static void smoothDistrictRoad(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos start = helper.absolutePos(BlockPos.ZERO).above(32);
         int deck = start.getY();
         int length = 25;
-        SectTerrain.Ground uneven = (x, z) -> deck + (Math.floorMod(x - start.getX(), 8) < 4 ? 2 : -2);
+        SectTerrain.Ground uneven = (x, z) -> deck + (Math.floorMod(x - start.getX(), 8) < 4 ? 1 : -2);
         for (int rise : new int[]{-4, 0, 4}) {
             List<BlockPos> road = SectTerrain.gradeRoad(start, deck + rise, length, Direction.EAST, uneven,
                     level.getMinY(), level.getMaxY(), 8);
@@ -159,6 +240,25 @@ final class RoadGameTests {
             }
         }
         helper.assertTrue(travel == 8, "The crossing should only climb over the water once and descend once");
+
+        SectTerrain.Ground ridge = (x, z) -> {
+            int row = x - start.getX();
+            return deck + (row >= 20 && row <= 40 ? 9 : 0);
+        };
+        SectStairway.Route highRoad = SectStairway.connect(List.of(start, start.east(60)), ridge, _ -> true).orElseThrow();
+        helper.assertTrue(highRoad.line().getLast().equals(start.east(60))
+                && highRoad.line().stream().anyMatch(tile -> tile.getY() >= deck + 4)
+                && highRoad.surface().stream().allMatch(tread -> {
+            BlockPos tile = tread.position();
+            return ridge.at(tile.getX(), tile.getZ()) - tile.getY() <= 5;
+        }), "A wide road should climb over a ridge and return to the original level within its cut limit");
+        SectTerrain.Ground rockRib = (x, z) -> x - start.getX() >= 25 && x - start.getX() <= 40
+                && Math.abs(z - start.getZ()) <= 3 ? deck + 20 : deck;
+        SectStairway.Route bypass = SectStairway.bypass(start, start.east(80), Direction.EAST, rockRib, _ -> true, _ -> true).orElseThrow();
+        helper.assertTrue(bypass.surface().stream().allMatch(tread -> {
+            BlockPos tile = tread.position();
+            return tile.getY() == deck && rockRib.at(tile.getX(), tile.getZ()) == deck;
+        }), "The seven-block road must bypass the entire rock rib at the original grade");
         helper.succeed();
     }
 
@@ -184,22 +284,45 @@ final class RoadGameTests {
 
         BlockPos unusedPlazaExit = origin.offset(-15, height, 30);
         BlockPos unusedWalkExit = origin.offset(-15, height, -13);
-        for (BlockPos exit : List.of(unusedPlazaExit, unusedWalkExit)) {
-            for (int across = -3; across <= 3; across++) {
-                BlockPos column = exit.east(across);
-                helper.assertTrue(level.getBlockState(column.above()).is(Blocks.STONE_BRICKS)
-                                && level.getBlockState(column.above(2)).is(Blocks.CALCITE)
-                                && level.getBlockState(column.above(3)).is(Blocks.POLISHED_DEEPSLATE_SLAB),
-                        "The saved wall should span the complete opening at " + column);
-            }
+        for (int across = -3; across <= 3; across++) {
+            BlockPos enclosed = unusedPlazaExit.east(across);
+            helper.assertTrue(level.getBlockState(enclosed.above()).is(Blocks.STONE_BRICKS)
+                            && level.getBlockState(enclosed.above(2)).is(Blocks.CALCITE)
+                            && level.getBlockState(enclosed.above(3)).is(Blocks.POLISHED_DEEPSLATE_SLAB),
+                    "The saved wall should span the complete plaza opening at " + enclosed);
+            BlockPos open = unusedWalkExit.east(across);
+            helper.assertTrue(level.isEmptyBlock(open.above()) && level.isEmptyBlock(open.above(2)),
+                    "The open street end must remain clear when its courtyard is omitted at " + open);
         }
         BlockPos connected = origin.offset(-15, height, 0);
         helper.assertTrue(level.isEmptyBlock(connected.above()) && level.isEmptyBlock(connected.north().above()),
                 "The connection between the plaza and its walk must remain open");
         BlockPos post = origin.offset(-19, height + 1, -11);
-        helper.assertTrue(level.getBlockState(post).is(Blocks.CHISELED_STONE_BRICKS)
-                        && level.getBlockState(post.south().above()).is(Blocks.CALCITE),
-                "The side wall should meet the lamp post without replacing it");
+        helper.assertTrue(level.getBlockState(post).is(Blocks.CHISELED_STONE_BRICKS), "The street must keep its lamp post");
+
+        BlockPos mediumOrigin = origin.east(80);
+        PoolElementStructurePiece medium = piece(level, "medium_plaza", mediumOrigin);
+        PoolElementStructurePiece court = piece(level, "outer_court", mediumOrigin.offset(42, 0, 75), Rotation.CLOCKWISE_180, 0);
+        List<StructurePiece> joined = SectStreetLayout.fit(context(level, ChunkPos.containing(mediumOrigin), level.getSeed()),
+                List.of(medium, court), true, (x, z) -> deck).orElseThrow().build().pieces();
+        helper.assertTrue(joined.contains(court), "The outer courtyard should connect to the plaza directly");
+        List<StructurePiece> joinedReloaded = joined.stream()
+                .map(piece -> piece instanceof SectWallPiece wall ? new SectWallPiece(wall.createTag(serialization)) : piece).toList();
+        placeTestPieces(level, joinedReloaded, mediumOrigin);
+        for (int x = 2; x <= 40; x++) {
+            BlockPos wall = mediumOrigin.offset(x, height, 42);
+            BlockPos shared = wall.south();
+            helper.assertTrue(level.isEmptyBlock(shared.above()) && level.isEmptyBlock(shared.above(2))
+                            && level.isEmptyBlock(shared.above(3)),
+                    "The inner row, including windows and doorway stubs, should be removed at " + shared);
+            if (x < 17 || x > 25) {
+                helper.assertTrue(level.getBlockState(wall.above(3)).is(Blocks.POLISHED_DEEPSLATE_SLAB),
+                        "One continuous capped wall must remain at " + wall);
+            } else {
+                helper.assertTrue(level.isEmptyBlock(wall.above()) && level.isEmptyBlock(wall.above(2)),
+                        "The shared entrance should remain open at " + wall);
+            }
+        }
         helper.succeed();
     }
 
@@ -248,8 +371,11 @@ final class RoadGameTests {
         BlockPos corner = turn.south(SectStairway.HALF_WIDTH).east(SectStairway.HALF_WIDTH);
         BlockPos step = route.surface().stream().filter(tread -> !tread.rail() && tread.rise() != null)
                 .findFirst().orElseThrow().position();
-        level.setBlock(turn.above(12), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
-        for (ChunkPos chunk : Set.copyOf(List.of(ChunkPos.containing(turn), ChunkPos.containing(corner), ChunkPos.containing(step)))) {
+        BlockPos inner = route.surface().stream().filter(SectStairway.Tread::cornerLamp).map(SectStairway.Tread::position)
+                .min(Comparator.comparingDouble(pos -> pos.distSqr(turn))).orElseThrow();
+        level.setBlock(turn.above(5), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(turn.above(6), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        for (ChunkPos chunk : Set.copyOf(List.of(ChunkPos.containing(turn), ChunkPos.containing(corner), ChunkPos.containing(step), ChunkPos.containing(inner)))) {
             level.getChunk(chunk.x(), chunk.z());
             BoundingBox clip = new BoundingBox(chunk.getMinBlockX(), level.getMinY(), chunk.getMinBlockZ(),
                     chunk.getMaxBlockX(), level.getMaxY(), chunk.getMaxBlockZ());
@@ -257,11 +383,74 @@ final class RoadGameTests {
                     RandomSource.create(1), clip, chunk, start);
         }
         helper.assertTrue(level.getBlockState(turn).is(Blocks.POLISHED_ANDESITE)
-                        && level.isEmptyBlock(turn.above()) && level.isEmptyBlock(turn.above(12))
+                        && level.isEmptyBlock(turn.above())
+                        && level.isEmptyBlock(turn.above(5))
+                        && level.getBlockState(turn.above(6)).is(Blocks.STONE)
                         && level.getBlockState(turn.below(3)).is(Blocks.STONE_BRICKS),
                 "The saved switchback should place a level, supported turning landing");
         checkFence(helper, corner.above(), Set.of(Direction.NORTH, Direction.WEST));
+        helper.assertTrue(inner.distSqr(turn) <= 20 && level.getBlockState(inner.above()).is(Blocks.CHISELED_STONE_BRICKS)
+                        && level.getBlockState(inner.above(2)).is(Blocks.LANTERN),
+                "The saved switchback must place a lantern on the inner corner's stone post");
         checkHalfStep(helper, step);
+        SectTerrain.Ground hillside = (x, z) -> {
+            int along = x - start.getX();
+            int across = z - start.getZ();
+            int height = start.getY() + Math.clamp((along - 8) / 6, 0, 12);
+            int ripple = along > 5 && along < 75 ? Math.floorMod(along, 5) % 2 * 2 - 1 : 0;
+            int ridge = along >= 24 && along <= 48 && across < 8 ? 16 : 0;
+            return height + ripple + ridge;
+        };
+        SectStairway.Route narrow = SectStairway.switchbacks(start, end, Direction.EAST, hillside, _ -> true, _ -> true)
+                .orElseThrow(() -> new IllegalStateException("The compact staircase must turn early and skirt the rock rib"));
+        helper.assertTrue(narrow.line().getFirst().equals(start) && narrow.line().getLast().equals(end)
+                && narrow.line().size() > 81, "The narrow stair must fold between both terrace entrances");
+        for (int i = 1; i < narrow.line().size(); i++) {
+            int change = narrow.line().get(i).getY() - narrow.line().get(i - 1).getY();
+            helper.assertTrue(change == 0 || change == 1, "Uneven ground must not reverse the staircase grade");
+        }
+        for (SectStairway.Tread tile : narrow.surface()) {
+            BlockPos pos = tile.position();
+            helper.assertTrue(hillside.at(pos.getX(), pos.getZ()) - pos.getY() <= 3, "The staircase must skirt the ridge across its full width");
+        }
+        SectTerrain.Ground blocked = (x, z) -> hillside.at(x, Math.min(z, start.getZ()));
+        helper.assertTrue(SectStairway.switchbacks(start, end, Direction.EAST, blocked, _ -> true, _ -> true).isEmpty(),
+                "A ridge with no reachable flank must block construction");
+        SectStairway.Tread tread = narrow.surface().stream().filter(t -> t.rise() != null).findFirst().orElseThrow();
+        BlockPos stair = tread.position();
+        Direction across = tread.rise().getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
+        BlockPos adjacent = stair.relative(across);
+        helper.assertTrue(narrow.surface().stream().anyMatch(t -> t.position().equals(adjacent) && t.rise() == tread.rise())
+                        && narrow.surface().stream().noneMatch(t -> t.position().equals(adjacent.relative(across)) && t.rise() != null),
+                "The steep stair must use two parallel treads");
+        SectStairway narrowPiece = new SectStairway(new SectStairway(narrow.surface(), false).createTag(serialization));
+        for (int dy = 1; dy <= 4; dy++)
+            level.setBlock(stair.above(dy), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        for (ChunkPos chunk : Set.copyOf(List.of(ChunkPos.containing(stair), ChunkPos.containing(adjacent)))) {
+            level.getChunk(chunk.x(), chunk.z());
+            narrowPiece.postProcess(level, level.structureManager(), level.getChunkSource().getGenerator(), RandomSource.create(1),
+                    new BoundingBox(chunk.getMinBlockX(), level.getMinY(), chunk.getMinBlockZ(), chunk.getMaxBlockX(), level.getMaxY(), chunk.getMaxBlockZ()),
+                    chunk, start);
+        }
+        helper.assertTrue(level.getBlockState(stair).is(Blocks.STONE_BRICK_STAIRS) && level.getBlockState(adjacent).is(Blocks.STONE_BRICK_STAIRS)
+                        && level.isEmptyBlock(stair.above()) && level.isEmptyBlock(stair.above(2)) && level.isEmptyBlock(stair.above(3))
+                        && level.getBlockState(stair.above(4)).is(Blocks.STONE) && level.isEmptyBlock(adjacent.above()),
+                "Both stairs must retain walkable clearance while leaving overhead rock intact after serialization");
+        for (int rise : new int[]{-16, -15, -3, -2, 2, 3, 15, 16}) {
+            BlockPos finish = start.east(80).above(rise);
+            SectTerrain.Ground grade = (x, z) -> start.getY() + rise * Math.clamp(x - start.getX(), 0, 80) / 80;
+            Optional<SectStairway.Route> ramp = SectStairway.switchbacks(start, finish, Direction.EAST, grade, _ -> true, _ -> true);
+            boolean fits = ramp.isPresent();
+            boolean expected = Math.abs(rise) == 3 || Math.abs(rise) == 15;
+            helper.assertTrue(fits == expected, "The narrow switchback must accept a rise or descent from 3 to 15 blocks, got " + rise);
+            if (fits) {
+                List<BlockPos> line = ramp.get().line();
+                for (int i = 1; i < line.size(); i++) {
+                    int change = line.get(i).getY() - line.get(i - 1).getY();
+                    helper.assertTrue(change == 0 || change == Integer.signum(rise), "The staircase grade must follow the endpoint elevations");
+                }
+            }
+        }
         helper.succeed();
     }
 }

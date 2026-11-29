@@ -1,8 +1,7 @@
 package com.iafenvoy.mxt.sect.gametest;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
-import com.iafenvoy.mxt.sect.worldgen.SectStructureSpacing;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectStructureSpacing;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -22,7 +21,7 @@ import java.util.*;
 import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.*;
 
 final class JigsawGameTests {
-    private static final Identifier PLAZA_DETAIL = SectWorldgen.id("plaza_detail");
+    private static final Identifier PLAZA_DETAIL = Sect.id("plaza_detail");
 
     private JigsawGameTests() {
     }
@@ -115,7 +114,7 @@ final class JigsawGameTests {
                 }
                 if (type.equals("gate") || type.equals("grand_gate")) {
                     Direction front = jigsaw.getRotation().rotate(Direction.SOUTH);
-                    Direction expected = connector.name().equals(SectWorldgen.id("entry")) ? front.getOpposite() : front;
+                    Direction expected = connector.name().equals(Sect.id("entry")) ? front.getOpposite() : front;
                     helper.assertTrue(JigsawBlock.getFrontFacing(connector.info().state()) == expected,
                             "Gate must connect to the sect from its back for seed " + seed);
                 }

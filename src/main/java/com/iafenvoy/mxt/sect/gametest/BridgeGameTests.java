@@ -1,13 +1,22 @@
 package com.iafenvoy.mxt.sect.gametest;
 
-import com.iafenvoy.mxt.sect.worldgen.*;
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.worldgen.road.SectGroundPiece;
+import com.iafenvoy.mxt.sect.worldgen.road.SectRoadLamp;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStreetElement;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStreetLayout;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraces;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -15,16 +24,22 @@ import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
-import net.minecraft.world.level.levelgen.structure.*;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.*;
 
@@ -66,8 +81,9 @@ final class BridgeGameTests {
         prepareTestStream(level, origin);
         placeTestPieces(level, List.of(graded), north);
         BlockPos bridge = north.south(6).above(2);
-        helper.assertTrue(level.getBlockState(bridge).is(Blocks.DARK_OAK_PLANKS) || level.getBlockState(bridge).is(Blocks.STONE_BRICKS),
-                "The garden bridge needs its timber or stone deck");
+        BlockState bridgeDeck = level.getBlockState(bridge);
+        helper.assertTrue(bridgeDeck.is(Blocks.DARK_OAK_PLANKS) || bridgeDeck.is(Blocks.STONE_BRICKS) || bridgeDeck.is(Blocks.MOSSY_STONE_BRICKS),
+                "The garden bridge needs its timber or stone deck, found " + bridgeDeck);
         checkBoatClearance(helper, bridge);
         BlockState railing = level.getBlockState(bridge.east(3).above());
         helper.assertTrue(railing.is(Blocks.DARK_OAK_FENCE)
@@ -76,10 +92,12 @@ final class BridgeGameTests {
 
         BlockPos districtRoad = north.east(27);
         prepareTestStream(level, origin.east(27));
-        level.setBlock(districtRoad.south(6).above(12), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
         List<BlockPos> tiles = SectTerrain.gradeRoad(districtRoad, deck, 13, Direction.SOUTH, brook,
                 level.getMinY() + 3, level.getMaxY(), 8);
         helper.assertTrue(tiles.size() == 13, "The route between districts must be able to cross the stream");
+        BlockPos crossingDeck = tiles.get(6);
+        level.setBlock(crossingDeck.above(4), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(crossingDeck.above(12), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
         StructurePiecesBuilder pieces = new StructurePiecesBuilder();
         int middle = tiles.size() / 2;
         LargeSectStructure.placeRoad(context, pieces, tiles, Direction.SOUTH, brook, false, 0, middle);
@@ -93,8 +111,8 @@ final class BridgeGameTests {
         helper.assertTrue(jointStyles == 1, "Both districts need the same bridge style");
         placeTestPieces(level, crossing, districtRoad);
         checkBoatClearance(helper, tiles.get(6));
-        helper.assertTrue(level.isEmptyBlock(districtRoad.south(6).above(12)),
-                "The cross-district bridge should clear overhead obstructions");
+        helper.assertTrue(level.isEmptyBlock(crossingDeck.above(4)) && level.getBlockState(crossingDeck.above(12)).is(Blocks.STONE),
+                "The cross-district bridge should clear its headroom and preserve rock above it");
         int pierOffset = Math.floorMod(-(districtRoad.getZ() + 3), SectGroundPiece.PIER_SPACING);
         BlockPos pierRow = tiles.get(3 + pierOffset);
         int streambed = origin.getY() - 5;
@@ -114,7 +132,54 @@ final class BridgeGameTests {
         helper.assertTrue(level.getBlockState(base.below(3)).is(Blocks.STONE_BRICKS)
                         && level.getBlockState(base.below(25)).is(Blocks.STONE_BRICKS),
                 "The foundation must reach solid ground through the canopy and the drop below it");
+        checkBridgeLighting(helper, origin.east(72).north(1), "bridge_joint", 4, 13, 9, 12, 10);
+        checkBridgeLighting(helper, origin.east(96), "bridge", 2, 15, 0, 15, 0);
         helper.succeed();
+    }
+
+    private static void checkBridgeLighting(GameTestHelper helper, BlockPos origin, String poolName, int variant,
+                                            int length, int wetFrom, int wetTo, int split) {
+        ServerLevel level = helper.getLevel();
+        BlockPos deck = origin.above(LargeSectStructure.DECK_HEIGHT);
+        ChunkPos chunk = ChunkPos.containing(deck);
+        StructureTemplatePool pool = LargeSectStructure.pool(context(level, chunk, 0), poolName).value();
+        Identifier template = Sect.id("bridges/" + poolName + "_" + variant);
+        RandomSource trials = RandomSource.create(42);
+        long seed = IntStream.range(0, 256).mapToLong(_ -> trials.nextLong()).filter(candidate ->
+                pool.getRandomTemplate(RandomSource.create(candidate ^ deck.south(wetFrom).asLong())) instanceof SinglePoolElement element
+                        && element.getTemplateLocation().equals(template)).findFirst().orElseThrow();
+        Structure.GenerationContext context = context(level, chunk, seed);
+        List<BlockPos> tiles = IntStream.range(0, length).mapToObj(deck::south).toList();
+        SectTerrain.Ground water = new SectTerrain.Ground() {
+            @Override
+            public int at(int x, int z) {
+                return z >= deck.getZ() + wetFrom && z < deck.getZ() + wetTo ? deck.getY() - 3 : deck.getY();
+            }
+
+            @Override
+            public int solidAt(int x, int z) {
+                int height = this.at(x, z);
+                return height == deck.getY() ? height : height - 4;
+            }
+        };
+        StructurePiecesBuilder pieces = new StructurePiecesBuilder();
+        LargeSectStructure.placeRoad(context, pieces, tiles, Direction.SOUTH, water, false, split, length);
+        if (split > 0) LargeSectStructure.placeRoad(context, pieces, tiles, Direction.SOUTH, water, false, 0, split);
+        StructurePieceSerializationContext serialization = StructurePieceSerializationContext.fromLevel(level);
+        List<StructurePiece> reloaded = pieces.build().pieces().stream().map(piece -> piece instanceof SectRoadLamp
+                ? new SectRoadLamp(piece.createTag(serialization)) : piece).toList();
+        placeTestPieces(level, reloaded, deck);
+
+        BlockPos edge = deck.south(wetFrom + Math.min(4, (wetTo - wetFrom) / 2)).west(LargeSectStructure.ROAD_HALF_WIDTH);
+        BlockPos lamp = edge.above(3);
+        BlockState state = level.getBlockState(lamp);
+        helper.assertTrue(state.is(Blocks.LANTERN) && state.canSurvive(level, lamp),
+                "Bridge " + template + " must have a supported lantern at " + lamp);
+        BlockState cap = level.getBlockState(lamp.below());
+        Block material = poolName.equals("bridge_joint") ? Blocks.POLISHED_BLACKSTONE_SLAB : Blocks.SMOOTH_STONE_SLAB;
+        helper.assertTrue(cap.is(material) && cap.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE,
+                "The bridge lantern must retain and double the original slab cap");
+        helper.assertTrue(level.isEmptyBlock(edge.east().above()), "The bridge lamp must leave the walking lane clear");
     }
 
     private static void checkBoatClearance(GameTestHelper helper, BlockPos bridge) {

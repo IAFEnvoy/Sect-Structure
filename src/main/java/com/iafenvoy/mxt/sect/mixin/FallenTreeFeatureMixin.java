@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.mixin;
 
-import com.iafenvoy.mxt.sect.worldgen.SectPaving;
+import com.iafenvoy.mxt.sect.worldgen.road.SectPaving;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;

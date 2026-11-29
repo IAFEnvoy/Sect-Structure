@@ -9,11 +9,14 @@
     "FoliagePlacerMixin",
     "JigsawPlacementMixin",
     "LakeFeatureMixin",
+    "LevelChunkMixin",
     "NoiseBasedChunkGeneratorAccessor",
     "NoiseChunkAccessor",
     "OreFeatureMixin",
     "SnowLayerBlockMixin",
+    "SpringFeatureMixin",
     "StructureCheckMixin",
+    "StructureTemplateAccessor",
     "TreeFeatureMixin"
   ],
   "injectors": {

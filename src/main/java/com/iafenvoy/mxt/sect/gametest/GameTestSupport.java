@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.gametest;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.Sect;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -53,7 +53,7 @@ final class GameTestSupport {
     static PoolElementStructurePiece piece(ServerLevel level, String pool, BlockPos origin, Rotation rotation,
                                            int variant) {
         Registry<StructureTemplatePool> registry = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
-        StructurePoolElement element = registry.getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, SectWorldgen.id(pool)))
+        StructurePoolElement element = registry.getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, Sect.id(pool)))
                 .value().getTemplates().get(variant).getFirst();
         StructureTemplateManager manager = level.getStructureManager();
         return new PoolElementStructurePiece(manager, element, origin, element.getGroundLevelDelta(), rotation,
@@ -82,7 +82,7 @@ final class GameTestSupport {
     }
 
     static StructureStart generate(ServerLevel level, String id, ChunkPos chunk, long seed) {
-        return generate(level, SectWorldgen.id(id), chunk, seed);
+        return generate(level, Sect.id(id), chunk, seed);
     }
 
     static StructureStart generate(ServerLevel level, Identifier id, ChunkPos chunk, long seed) {

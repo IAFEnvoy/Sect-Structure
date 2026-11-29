@@ -1,7 +1,10 @@
-package com.iafenvoy.mxt.sect.worldgen;
+package com.iafenvoy.mxt.sect.worldgen.road;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraceEdge;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraces;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
@@ -25,26 +28,21 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import java.util.*;
 
 public final class SectStreetLayout {
-    private static final int MAX_ROAD_CUT = SectTerraces.MAX_CUT + 1;
     private static final int DROP_FOR_FENCE = 3;
+    private static final int MAX_LEVELING = 5;
     private static final int HALF_WIDTH = 3;
     private static final int MAX_JOINT_HALF_WIDTH = 4;
-    private static final Identifier PLAZA_DETAIL = SectWorldgen.id("plaza_detail");
+    private static final Identifier PLAZA_DETAIL = Sect.id("plaza_detail");
 
     private SectStreetLayout() {
     }
 
-    public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout,
-                                                       boolean district, SectTerrain.Ground terrain) {
+    public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain) {
         return fit(context, layout, district, terrain, List.of(), Set.of());
     }
 
-    static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout,
-                                                boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved,
-                                                Set<Direction> throughRoads) {
-        if (layout.isEmpty() || !(layout.getFirst() instanceof PoolElementStructurePiece root)) {
-            return Optional.empty();
-        }
+    public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved, Set<Direction> throughRoads) {
+        if (layout.isEmpty() || !(layout.getFirst() instanceof PoolElementStructurePiece root)) return Optional.empty();
         Map<PoolElementStructurePiece, List<Port>> ports = new LinkedHashMap<>();
         Map<BlockPos, Port> byPosition = new HashMap<>();
         for (StructurePiece piece : layout) {
@@ -52,36 +50,28 @@ public final class SectStreetLayout {
                 StructureTemplate template = context.structureTemplateManager().getOrCreate(element.getTemplateLocation());
                 List<Port> list = template.getJigsaws(pool.getPosition(), pool.getRotation()).stream()
                         .map(socket -> new Port(pool, socket, JigsawBlock.getFrontFacing(socket.info().state())))
-                        .filter(port -> port.facing().getAxis().isHorizontal()
-                                || port.socket().name().equals(PLAZA_DETAIL) || port.socket().target().equals(PLAZA_DETAIL))
+                        .filter(port -> port.facing().getAxis().isHorizontal() || port.socket().name().equals(PLAZA_DETAIL) || port.socket().target().equals(PLAZA_DETAIL))
                         .toList();
                 ports.put(pool, list);
                 list.forEach(port -> byPosition.put(port.position(), port));
-            } else {
-                return Optional.empty();
-            }
+            } else return Optional.empty();
         }
 
         Map<PoolElementStructurePiece, Integer> shifts = new HashMap<>();
         Set<PoolElementStructurePiece> omitted = new HashSet<>();
         for (PoolElementStructurePiece piece : ports.keySet()) {
             BoundingBox box = piece.getBoundingBox();
-            if (piece != root && reserved.stream().anyMatch(bounds ->
-                    bounds.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))) {
+            if (piece != root && reserved.stream().anyMatch(bounds -> bounds.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ())))
                 omitted.add(piece);
-            }
         }
         for (PoolElementStructurePiece piece : ports.keySet()) {
-            if (isOpenStreet(piece) || shifts.containsKey(piece) || omitted.contains(piece)) {
-                continue;
-            }
+            if (isOpenStreet(piece) || shifts.containsKey(piece) || omitted.contains(piece)) continue;
             List<PoolElementStructurePiece> group = List.copyOf(connected(piece, ports, byPosition, omitted, true));
             if (district && group.contains(root)) {
                 group.forEach(member -> shifts.put(member, 0));
                 continue;
             }
-            OptionalInt streetShift = district && group.size() == 1
-                    ? campusStreetShift(ports.get(piece), byPosition, omitted, terrain) : OptionalInt.empty();
+            OptionalInt streetShift = district && group.size() == 1 ? campusStreetShift(ports.get(piece), byPosition, omitted, terrain) : OptionalInt.empty();
             OptionalInt shift = terraceShift(context, group, terrain, streetShift);
             if (shift.isEmpty()) {
                 if (district || group.stream().allMatch(SectStreetLayout::isSideLot)) {
@@ -93,22 +83,24 @@ public final class SectStreetLayout {
             group.forEach(member -> shifts.put(member, shift.getAsInt()));
         }
 
+        List<PoolElementStructurePiece> required = district ? List.of() : ports.keySet().stream()
+                .filter(SectStreetLayout::isMainBuilding).toList();
+        Map<PoolElementStructurePiece, Roadbed> roadbeds = new HashMap<>();
         Map<PoolElementStructurePiece, StructurePiece> fittedStreets;
         int removed;
         int openPorts;
         do {
             Set<PoolElementStructurePiece> reachable = connected(root, ports, byPosition, omitted, false);
+            if (!reachable.containsAll(required)) return Optional.empty();
             for (PoolElementStructurePiece piece : ports.keySet()) {
-                if (!reachable.contains(piece)) {
-                    if (!district && isMainBuilding(piece)) {
-                        return Optional.empty();
-                    }
-                    omitted.add(piece);
-                }
+                if (!reachable.contains(piece)) omitted.add(piece);
             }
             removed = omitted.size();
             openPorts = byPosition.size();
-            fittedStreets = fitStreets(context, layout, terrain, ports, byPosition, shifts, omitted, reserved);
+            Optional<Map<PoolElementStructurePiece, StructurePiece>> fitted = fitStreets(context, layout, terrain, ports,
+                    byPosition, shifts, omitted, reserved, roadbeds, root, required);
+            if (fitted.isEmpty()) return Optional.empty();
+            fittedStreets = fitted.get();
         } while (omitted.size() > removed || byPosition.size() < openPorts);
 
         if (!district && ports.get(root).stream().map(port -> port.neighbor(byPosition)).flatMap(Optional::stream)
@@ -118,18 +110,17 @@ public final class SectStreetLayout {
         }
 
         StructurePiecesBuilder result = new StructurePiecesBuilder();
-        List<SectWallPiece> walls = new ArrayList<>();
+        List<StructurePiece> placed = new ArrayList<>();
+        List<SectEnclosure.Opening> openings = new ArrayList<>();
         for (StructurePiece piece : layout) {
-            if (omitted.contains(piece)) {
-                continue;
-            }
-            PoolElementStructurePiece template = (PoolElementStructurePiece) piece;
+            if (!(piece instanceof PoolElementStructurePiece template) || omitted.contains(template)) continue;
             int originalY = template.getPosition().getY();
             StructurePiece street = fittedStreets.get(piece);
             if (street != null) {
                 if (!(street instanceof PoolElementStructurePiece graded)) {
                     // A switchback has its own landings instead of the replaced template's side outlets.
                     result.addPiece(street);
+                    placed.add(street);
                     continue;
                 }
                 template = joinBridgeRailings(context, graded, ports.get(piece), byPosition, fittedStreets);
@@ -145,85 +136,66 @@ public final class SectStreetLayout {
                 BoundingBox bounds = piece.getBoundingBox();
                 result.addPiece(new SectGroundPiece(bounds, false, Direction.Axis.Z));
                 result.addPiece(piece);
-                if (district) {
+                if (district)
                     result.addPiece(new SectTerraceEdge(bounds, bounds.minY() + LargeSectStructure.DECK_HEIGHT));
-                }
             }
+            placed.add(template);
+            if (template.getElement() instanceof SectStreetElement) continue;
             for (Port port : ports.get(piece)) {
                 if (piece == root && throughRoads.contains(port.facing())) {
                     continue;
                 }
                 if (port.isOptionalExit() && port.neighbor(byPosition).filter(peer -> !omitted.contains(peer.owner())).isEmpty()) {
-                    if (template.getElement() instanceof SectStreetElement graded && graded.isWaterway()) {
-                        continue;
-                    }
                     BlockPos opening = port.position().above(template.getPosition().getY() - originalY);
-                    SectWallPiece.close(context.structureTemplateManager(), template, opening, port.facing()).ifPresent(walls::add);
+                    openings.add(new SectEnclosure.Opening(template, opening, port.facing()));
                 }
             }
         }
-        walls.forEach(result::addPiece);
+        SectEnclosure.fit(context.structureTemplateManager(), placed, openings, reserved).forEach(result::addPiece);
         return Optional.of(result);
     }
 
-    private static PoolElementStructurePiece joinBridgeRailings(Structure.GenerationContext context, PoolElementStructurePiece piece,
-                                                                List<Port> ports, Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, StructurePiece> fittedStreets) {
+    private static PoolElementStructurePiece joinBridgeRailings(Structure.GenerationContext context, PoolElementStructurePiece piece, List<Port> ports, Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, StructurePiece> fittedStreets) {
         SectStreetElement street = (SectStreetElement) piece.getElement();
         BlockPos origin = piece.getPosition();
         Map<BlockPos, Integer> connections = new HashMap<>();
         for (Port port : ports) {
             Port neighbor = port.neighbor(byPosition).orElse(null);
-            if (neighbor == null || !(fittedStreets.get(neighbor.owner()) instanceof PoolElementStructurePiece other)
-                    || !(other.getElement() instanceof SectStreetElement peer) || !(street.isWaterway() || peer.isWaterway())) {
+            if (neighbor == null || !(fittedStreets.get(neighbor.owner()) instanceof PoolElementStructurePiece other) || !(other.getElement() instanceof SectStreetElement peer) || !(street.isWaterway() || peer.isWaterway()))
                 continue;
-            }
             Direction facing = port.facing();
             Direction across = facing.getClockWise();
             for (int offset = -MAX_JOINT_HALF_WIDTH; offset <= MAX_JOINT_HALF_WIDTH; offset++) {
                 BlockPos column = port.position().relative(across, offset);
                 Optional<BlockPos> post = street.railingAt(origin, column);
-                if (post.isPresent() && peer.railingAt(other.getPosition(), column.relative(facing))
-                        .filter(post.get().relative(facing)::equals).isPresent()) {
+                if (post.isPresent() && peer.railingAt(other.getPosition(), column.relative(facing)).filter(post.get().relative(facing)::equals).isPresent())
                     connections.merge(post.get(), SectRailings.connection(facing), (a, b) -> a | b);
-                }
             }
         }
-        if (connections.isEmpty()) {
-            return piece;
-        }
+        if (connections.isEmpty()) return piece;
         SectStreetElement joined = street.withRailingConnections(origin, connections);
         return gradedPiece(context, piece, joined, origin);
     }
 
-    static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group,
-                                    SectTerrain.Ground terrain) {
+    public static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group, SectTerrain.Ground terrain) {
         return terraceShift(context, group, terrain, OptionalInt.empty());
     }
 
-    private static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group,
-                                            SectTerrain.Ground terrain, OptionalInt preferredShift) {
+    private static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group, SectTerrain.Ground terrain, OptionalInt preferredShift) {
         SectTerraces.Range range = SectTerraces.groupRange(group.stream().filter(piece -> !isPlazaDetail(piece)).toList(), terrain);
-        int minimum = group.stream().mapToInt(member ->
-                context.heightAccessor().getMinY() - member.getBoundingBox().minY()).max().orElseThrow();
-        int maximum = group.stream().mapToInt(member ->
-                context.heightAccessor().getMaxY() - member.getBoundingBox().maxY()).min().orElseThrow();
+        int minimum = group.stream().mapToInt(member -> context.heightAccessor().getMinY() - member.getBoundingBox().minY()).max().orElseThrow();
+        int maximum = group.stream().mapToInt(member -> context.heightAccessor().getMaxY() - member.getBoundingBox().maxY()).min().orElseThrow();
         int low = Math.max(range.min(), minimum);
         int high = Math.min(range.max(), maximum);
-        return low > high ? OptionalInt.empty() : OptionalInt.of(Math.clamp(
-                preferredShift.orElseGet(range::preferredHeight), low, high));
+        return low > high ? OptionalInt.empty() : OptionalInt.of(Math.clamp(preferredShift.orElseGet(range::preferredHeight), low, high));
     }
 
-    private static OptionalInt campusStreetShift(List<Port> ports, Map<BlockPos, Port> byPosition,
-                                                 Set<PoolElementStructurePiece> omitted, SectTerrain.Ground terrain) {
+    private static OptionalInt campusStreetShift(List<Port> ports, Map<BlockPos, Port> byPosition, Set<PoolElementStructurePiece> omitted, SectTerrain.Ground terrain) {
         for (Port port : ports) {
             Port street = port.neighbor(byPosition).orElse(null);
-            if (street == null || omitted.contains(street.owner()) || !isCampusStreet(street.owner())) {
-                continue;
-            }
+            if (street == null || omitted.contains(street.owner()) || !isCampusStreet(street.owner())) continue;
             Direction facing = street.facing();
-            if (facing.getAxis() == street.owner().getRotation().rotate(Direction.NORTH).getAxis()) {
-                continue;
-            }
+            if (facing.getAxis() == street.owner().getRotation().rotate(Direction.NORTH).getAxis()) continue;
             BoundingBox bounds = street.owner().getBoundingBox();
             int width = facing.getAxis() == Direction.Axis.X ? bounds.getXSpan() : bounds.getZSpan();
             BlockPos intersection = street.position().relative(facing.getOpposite(), width / 2);
@@ -232,21 +204,21 @@ public final class SectStreetLayout {
         return OptionalInt.empty();
     }
 
-    private static Map<PoolElementStructurePiece, StructurePiece> fitStreets(Structure.GenerationContext context,
-                                                                             List<StructurePiece> layout, SectTerrain.Ground terrain, Map<PoolElementStructurePiece, List<Port>> ports,
-                                                                             Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, Integer> shifts,
-                                                                             Set<PoolElementStructurePiece> omitted, List<BoundingBox> reserved) {
+    private static Optional<Map<PoolElementStructurePiece, StructurePiece>> fitStreets(Structure.GenerationContext context,
+                                                                                       List<StructurePiece> layout, SectTerrain.Ground terrain, Map<PoolElementStructurePiece, List<Port>> ports,
+                                                                                       Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, Integer> shifts, Set<PoolElementStructurePiece> omitted,
+                                                                                       List<BoundingBox> reserved, Map<PoolElementStructurePiece, Roadbed> roadbeds, PoolElementStructurePiece root,
+                                                                                       List<PoolElementStructurePiece> required) {
         Map<PoolElementStructurePiece, StructurePiece> streets = new LinkedHashMap<>();
         List<StructurePiece> occupied = layout.stream().filter(piece -> !omitted.contains(piece)).toList();
         for (Map.Entry<PoolElementStructurePiece, List<Port>> entry : ports.entrySet()) {
             PoolElementStructurePiece piece = entry.getKey();
-            if (!(piece.getElement() instanceof SectStreetElement street) || omitted.contains(piece)) {
-                continue;
-            }
+            if (!(piece.getElement() instanceof SectStreetElement street) || omitted.contains(piece)) continue;
             List<End> ends = ends(piece, entry.getValue(), byPosition, shifts, omitted, terrain);
-            Roadbed bed = roadbed(context, piece, street, terrain);
+            Roadbed bed = roadbeds.computeIfAbsent(piece, key -> roadbed(context, key, street, terrain));
             Optional<BridgeRun> bridge = planBridge(context, bed, terrain, ends);
-            if (bridge.isPresent()) {
+            int openPorts = byPosition.size();
+            if (bridge.isPresent())
                 // The crossing has already been fitted. Keep side exits only on level, dry landings.
                 for (int i = 0; i < entry.getValue().size(); i++) {
                     End end = ends.get(i);
@@ -255,50 +227,44 @@ public final class SectStreetLayout {
                         ends.set(i, new End(end.position(), end.facing(), false));
                     }
                 }
-            }
             List<End> gradeEnds = ends;
             if (bridge.isEmpty() && isCampusStreet(piece)) {
                 // A closed side doorway has no landing height to match.
                 gradeEnds = new ArrayList<>();
                 for (int i = 0; i < ends.size(); i++) {
                     End end = ends.get(i);
-                    if (end.connected() || !entry.getValue().get(i).isOptionalExit()) {
-                        gradeEnds.add(end);
-                    }
+                    if (end.connected() || !entry.getValue().get(i).isOptionalExit()) gradeEnds.add(end);
                 }
             }
-            Optional<StructurePiece> fitted = grade(context, occupied, piece, street, terrain, gradeEnds,
-                    shifts.getOrDefault(piece, 0), bed, bridge).map(StructurePiece.class::cast);
+            Optional<StructurePiece> fitted = grade(context, occupied, piece, street, terrain, gradeEnds, shifts.getOrDefault(piece, 0), bed, bridge).map(StructurePiece.class::cast);
             if (fitted.isEmpty() && street.grade) {
                 ArrayList<BoundingBox> obstacles = new ArrayList<>(reserved);
                 occupied.stream().filter(other -> other != piece).map(StructurePiece::getBoundingBox).forEach(obstacles::add);
                 streets.values().stream().map(StructurePiece::getBoundingBox).forEach(obstacles::add);
                 fitted = SectStairway.detour(context, obstacles, ends, terrain).map(StructurePiece.class::cast);
             }
-            if (fitted.isPresent()) {
-                streets.put(piece, fitted.get());
-            } else {
-                omitted.add(piece);
+            if (fitted.isPresent()) streets.put(piece, fitted.get());
+            else omitted.add(piece);
+            // Later roads can only remove connections. Bail out once a required building is cut off.
+            if (!required.isEmpty() && (fitted.isEmpty() || byPosition.size() < openPorts)
+                    && !connected(root, ports, byPosition, omitted, false).containsAll(required)) {
+                return Optional.empty();
             }
         }
-        return streets;
+        return Optional.of(streets);
     }
 
-    private static Set<PoolElementStructurePiece> connected(PoolElementStructurePiece first,
-                                                            Map<PoolElementStructurePiece, List<Port>> ports, Map<BlockPos, Port> byPosition,
-                                                            Set<PoolElementStructurePiece> omitted, boolean terraceOnly) {
+    private static Set<PoolElementStructurePiece> connected(PoolElementStructurePiece first, Map<PoolElementStructurePiece, List<Port>> ports, Map<BlockPos, Port> byPosition, Set<PoolElementStructurePiece> omitted, boolean terraceOnly) {
         ArrayDeque<PoolElementStructurePiece> queue = new ArrayDeque<>();
         Set<PoolElementStructurePiece> visited = new HashSet<>();
         queue.add(first);
         visited.add(first);
-        while (!queue.isEmpty()) {
+        while (!queue.isEmpty())
             for (Port port : ports.get(queue.removeFirst())) {
                 PoolElementStructurePiece next = port.neighbor(byPosition).map(Port::owner).orElse(null);
-                if (next != null && !omitted.contains(next) && (!terraceOnly || !isOpenStreet(next)) && visited.add(next)) {
+                if (next != null && !omitted.contains(next) && (!terraceOnly || !isOpenStreet(next)) && visited.add(next))
                     queue.add(next);
-                }
             }
-        }
         return visited;
     }
 
@@ -331,9 +297,7 @@ public final class SectStreetLayout {
         return id.getNamespace().equals(Sect.MOD_ID) && id.getPath().startsWith("plazas/details/");
     }
 
-    private static List<End> ends(PoolElementStructurePiece piece, List<Port> ports, Map<BlockPos, Port> byPosition,
-                                  Map<PoolElementStructurePiece, Integer> shifts, Set<PoolElementStructurePiece> omitted,
-                                  SectTerrain.Ground terrain) {
+    private static List<End> ends(PoolElementStructurePiece piece, List<Port> ports, Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, Integer> shifts, Set<PoolElementStructurePiece> omitted, SectTerrain.Ground terrain) {
         List<End> ends = new ArrayList<>();
         for (Port port : ports) {
             BlockPos pos = port.position();
@@ -358,32 +322,21 @@ public final class SectStreetLayout {
 
     private static int jointHeight(BlockPos here, BlockPos next, Direction facing, SectTerrain.Ground terrain) {
         Direction across = facing.getClockWise();
-        int water = Math.max(SectTerrain.waterSurface(here, across, HALF_WIDTH, terrain),
-                SectTerrain.waterSurface(next, across, HALF_WIDTH, terrain));
+        int water = Math.max(SectTerrain.waterSurface(here, across, HALF_WIDTH, terrain), SectTerrain.waterSurface(next, across, HALF_WIDTH, terrain));
         int land = Math.floorDiv(terrain.at(here.getX(), here.getZ()) + terrain.at(next.getX(), next.getZ()), 2);
         return water == Integer.MIN_VALUE ? land : Math.max(land, water + 1 + SectTerrain.BOAT_HEADROOM);
     }
 
-    public static Optional<PoolElementStructurePiece> grade(Structure.GenerationContext context, List<StructurePiece> layout,
-                                                            PoolElementStructurePiece piece, SectStreetElement street, SectTerrain.Ground terrain,
-                                                            List<End> ends, int fixedShift) {
+    public static Optional<PoolElementStructurePiece> grade(Structure.GenerationContext context, List<StructurePiece> layout, PoolElementStructurePiece piece, SectStreetElement street, SectTerrain.Ground terrain, List<End> ends, int fixedShift) {
         Roadbed bed = roadbed(context, piece, street, terrain);
         Optional<BridgeRun> bridge = planBridge(context, bed, terrain, ends);
-        if (bridge.isPresent() && ends.stream().anyMatch(end -> !bridge.get().permits(end))) {
-            return Optional.empty();
-        }
+        if (bridge.isPresent() && ends.stream().anyMatch(end -> !bridge.get().permits(end))) return Optional.empty();
         return grade(context, layout, piece, street, terrain, ends, fixedShift, bed, bridge);
     }
 
-    private static Optional<PoolElementStructurePiece> grade(Structure.GenerationContext context, List<StructurePiece> layout,
-                                                             PoolElementStructurePiece piece, SectStreetElement street, SectTerrain.Ground terrain,
-                                                             List<End> ends, int fixedShift, Roadbed bed, Optional<BridgeRun> bridge) {
-        if (bed.crossing() && bridge.isEmpty()) {
-            return Optional.empty();
-        }
-        if (bridge.isPresent()) {
-            bed = bridge.get().bed();
-        }
+    private static Optional<PoolElementStructurePiece> grade(Structure.GenerationContext context, List<StructurePiece> layout, PoolElementStructurePiece piece, SectStreetElement street, SectTerrain.Ground terrain, List<End> ends, int fixedShift, Roadbed bed, Optional<BridgeRun> bridge) {
+        if (bed.crossing() && bridge.isEmpty()) return Optional.empty();
+        if (bridge.isPresent()) bed = bridge.get().bed();
         BlockPos original = piece.getPosition();
         BoundingBox bounds = bed.bounds();
         int width = bounds.getXSpan();
@@ -392,10 +345,8 @@ public final class SectStreetLayout {
         BlockPos center = bounds.getCenter();
 
         // A road intersection is the crossing of its actual connector axes.
-        int x = ends.stream().filter(end -> end.facing().getAxis() == Direction.Axis.Z)
-                .mapToInt(end -> end.position().getX()).findFirst().orElse(center.getX());
-        int z = ends.stream().filter(end -> end.facing().getAxis() == Direction.Axis.X)
-                .mapToInt(end -> end.position().getZ()).findFirst().orElse(center.getZ());
+        int x = ends.stream().filter(end -> end.facing().getAxis() == Direction.Axis.Z).mapToInt(end -> end.position().getX()).findFirst().orElse(center.getX());
+        int z = ends.stream().filter(end -> end.facing().getAxis() == Direction.Axis.X).mapToInt(end -> end.position().getZ()).findFirst().orElse(center.getZ());
         center = new BlockPos(x, deck, z);
         List<Arm> arms = new ArrayList<>();
         if (bridge.isPresent()) {
@@ -411,10 +362,9 @@ public final class SectStreetLayout {
                 maximum = Math.min(maximum, end.position().getY() + rise);
                 arms.add(arm);
             }
-            if (minimum > maximum) {
-                return Optional.empty();
-            }
-            deck = Math.clamp(terrain.roadHeight(x, z), minimum, maximum);
+            if (minimum > maximum) return Optional.empty();
+            int naturalDeck = Math.clamp(terrain.roadHeight(x, z), minimum, maximum);
+            deck = preferConnectedDeck(bed, arms, center.atY(naturalDeck), minimum, maximum, terrain);
             center = center.atY(deck);
         }
 
@@ -425,30 +375,19 @@ public final class SectStreetLayout {
             int columnZ = bounds.minZ() + i / width;
             int row = bed.row(columnX, columnZ);
             int height = bridge.isPresent() ? bridge.get().heights()[row] : roadHeight(arms, center, columnX, columnZ);
-            if (Math.abs(height - deck) > SectStreetElement.MAX_SHIFT) {
-                return Optional.empty();
-            }
+            if (Math.abs(height - deck) > SectStreetElement.MAX_SHIFT) return Optional.empty();
             int column = height - deck + SectStreetElement.MAX_SHIFT;
             if (bed.foundation()[i]) {
                 int relief = height - terrain.at(columnX, columnZ);
                 boolean span = bed.wet(row);
-                if (relief > SectTerraces.MAX_FILL + 1 || relief < -MAX_ROAD_CUT) {
-                    return Optional.empty();
-                }
-                if (span && height < bed.waterLevels()[row] + 1 + SectTerrain.BOAT_HEADROOM) {
-                    return Optional.empty();
-                }
+                if (relief > SectTerraces.MAX_FILL + 1 || relief < -SectTerrain.MAX_ROAD_CUT) return Optional.empty();
+                if (span && height < bed.waterLevels()[row] + 1 + SectTerrain.BOAT_HEADROOM) return Optional.empty();
                 column |= SectStreetElement.FILL;
-                if (span) {
-                    column |= SectStreetElement.SPAN;
-                }
+                if (span) column |= SectStreetElement.SPAN;
                 boolean bridgeEdge = (span || waterway && bed.nearWater(row)) && bed.sideEdge(columnX, columnZ);
-                boolean fencedEnd = waterway && ends.stream().anyMatch(end -> !end.connected()
-                        && end.covers(columnX, columnZ, MAX_JOINT_HALF_WIDTH));
-                if (fencedEnd || (span && bridgeEdge) || (!atOpening(ends, columnX, columnZ)
-                        && (bridgeEdge || hasDrop(bounds, bed.foundation(), layout, terrain, columnX, columnZ, height)))) {
+                boolean fencedEnd = waterway && ends.stream().anyMatch(end -> !end.connected() && end.covers(columnX, columnZ, MAX_JOINT_HALF_WIDTH));
+                if (fencedEnd || (span && bridgeEdge) || (!atOpening(ends, columnX, columnZ) && (bridgeEdge || hasDrop(bounds, bed.foundation(), layout, terrain, columnX, columnZ, height))))
                     column |= SectStreetElement.FENCE;
-                }
             }
             profile[i] = (byte) column;
         }
@@ -463,18 +402,47 @@ public final class SectStreetLayout {
         return Optional.of(gradedPiece(context, piece, graded, origin));
     }
 
-    private static PoolElementStructurePiece gradedPiece(Structure.GenerationContext context, PoolElementStructurePiece original,
-                                                         SectStreetElement graded, BlockPos origin) {
+    private static int preferConnectedDeck(Roadbed bed, List<Arm> arms, BlockPos natural, int minimum, int maximum,
+                                           SectTerrain.Ground terrain) {
+        IntSummaryStatistics entrances = arms.stream().map(Arm::end).filter(End::connected)
+                .mapToInt(end -> end.position().getY()).summaryStatistics();
+        if (entrances.getCount() < 2) return natural.getY();
+
+        // Fill a short dip or cut a hump when the connected entrances allow a smoother grade.
+        int target = Math.clamp(Math.clamp(natural.getY(), entrances.getMin(), entrances.getMax()), minimum, maximum);
+        target = Math.clamp(target, natural.getY() - MAX_LEVELING, natural.getY() + MAX_LEVELING);
+        int step = Integer.compare(natural.getY(), target);
+        for (int deck = target; deck != natural.getY(); deck += step) {
+            if (fitsDryDeck(bed, arms, natural.atY(deck), terrain)) return deck;
+        }
+        return natural.getY();
+    }
+
+    private static boolean fitsDryDeck(Roadbed bed, List<Arm> arms, BlockPos center, SectTerrain.Ground terrain) {
+        BoundingBox bounds = bed.bounds();
+        int width = bounds.getXSpan();
+        for (int i = 0; i < bed.foundation().length; i++) {
+            int x = bounds.minX() + i % width;
+            int z = bounds.minZ() + i / width;
+            int height = roadHeight(arms, center, x, z);
+            if (Math.abs(height - center.getY()) > SectStreetElement.MAX_SHIFT) return false;
+            if (bed.foundation()[i]) {
+                int relief = height - terrain.at(x, z);
+                if (relief > SectTerraces.MAX_FILL + 1 || relief < -SectTerrain.MAX_ROAD_CUT) return false;
+            }
+        }
+        return true;
+    }
+
+    private static PoolElementStructurePiece gradedPiece(Structure.GenerationContext context, PoolElementStructurePiece original, SectStreetElement graded, BlockPos origin) {
         StructureTemplateManager manager = context.structureTemplateManager();
-        PoolElementStructurePiece result = new PoolElementStructurePiece(manager, graded, origin, original.getGroundLevelDelta(),
-                original.getRotation(), graded.getBoundingBox(manager, origin, original.getRotation()), JigsawStructure.DEFAULT_LIQUID_SETTINGS);
+        PoolElementStructurePiece result = new PoolElementStructurePiece(manager, graded, origin, original.getGroundLevelDelta(), original.getRotation(), graded.getBoundingBox(manager, origin, original.getRotation()), JigsawStructure.DEFAULT_LIQUID_SETTINGS);
         result.setGenDepth(original.getGenDepth());
         original.getJunctions().forEach(result::addJunction);
         return result;
     }
 
-    private static Roadbed roadbed(Structure.GenerationContext context, PoolElementStructurePiece piece,
-                                   SectStreetElement street, SectTerrain.Ground terrain) {
+    private static Roadbed roadbed(Structure.GenerationContext context, PoolElementStructurePiece piece, SectStreetElement street, SectTerrain.Ground terrain) {
         BoundingBox bounds = piece.getBoundingBox();
         int width = bounds.getXSpan();
         Direction.Axis axis = piece.getRotation().rotate(Direction.NORTH).getAxis();
@@ -485,7 +453,7 @@ public final class SectStreetLayout {
         BlockPos original = piece.getPosition();
         StructureTemplate template = context.structureTemplateManager().getOrCreate(street.getTemplateLocation());
         StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(piece.getRotation());
-        for (Block material : List.of(Blocks.ANDESITE, Blocks.STONE_BRICKS, Blocks.MOSSY_STONE_BRICKS)) {
+        for (Block material : List.of(Blocks.ANDESITE, Blocks.STONE_BRICKS, Blocks.MOSSY_STONE_BRICKS))
             for (StructureTemplate.StructureBlockInfo block : template.filterBlocks(original, settings, material)) {
                 BlockPos pos = block.pos();
                 if (pos.getY() == original.getY()) {
@@ -496,29 +464,20 @@ public final class SectStreetLayout {
                     }
                 }
             }
-        }
         return bed;
     }
 
-    private static Optional<BridgeRun> planBridge(Structure.GenerationContext context, Roadbed bed,
-                                                  SectTerrain.Ground terrain, List<End> ends) {
-        if (!bed.crossing()) {
-            return Optional.empty();
-        }
+    private static Optional<BridgeRun> planBridge(Structure.GenerationContext context, Roadbed bed, SectTerrain.Ground terrain, List<End> ends) {
+        if (!bed.crossing()) return Optional.empty();
+
         int length = bed.waterLevels().length;
-        End first = ends.stream().filter(end -> end.facing().getAxis() == bed.axis()
-                && bed.row(end.position().getX(), end.position().getZ()) == 0).findFirst().orElse(null);
-        End last = ends.stream().filter(end -> end.facing().getAxis() == bed.axis()
-                && bed.row(end.position().getX(), end.position().getZ()) == length - 1).findFirst().orElse(null);
-        if (first == null || last == null || first.facing() != last.facing().getOpposite()
-                || !first.position().relative(last.facing(), length - 1).atY(0).equals(last.position().atY(0))) {
+        End first = ends.stream().filter(end -> end.facing().getAxis() == bed.axis() && bed.row(end.position().getX(), end.position().getZ()) == 0).findFirst().orElse(null);
+        End last = ends.stream().filter(end -> end.facing().getAxis() == bed.axis() && bed.row(end.position().getX(), end.position().getZ()) == length - 1).findFirst().orElse(null);
+        if (first == null || last == null || first.facing() != last.facing().getOpposite() || !first.position().relative(last.facing(), length - 1).atY(0).equals(last.position().atY(0)))
             return Optional.empty();
-        }
         for (int row = 0; row < length; row++) {
             BlockPos center = first.position().relative(last.facing(), row);
-            if (!bed.supports(center.getX(), center.getZ())) {
-                return Optional.empty();
-            }
+            if (!bed.supports(center.getX(), center.getZ())) return Optional.empty();
         }
         Roadbed bridgeBed = bed.narrowBridge(first.position(), ends);
 
@@ -533,16 +492,15 @@ public final class SectStreetLayout {
             lower[row] = wet[row] ? Math.max(minY, bed.waterLevels()[row] + 1 + SectTerrain.BOAT_HEADROOM) : minY;
         }
         int width = bridgeBed.bounds().getXSpan();
-        for (int i = 0; i < bridgeBed.foundation().length; i++) {
+        for (int i = 0; i < bridgeBed.foundation().length; i++)
             if (bridgeBed.foundation()[i]) {
                 int x = bridgeBed.bounds().minX() + i % width;
                 int z = bridgeBed.bounds().minZ() + i / width;
                 int row = bridgeBed.row(x, z);
                 int surface = terrain.at(x, z);
-                lower[row] = Math.max(lower[row], surface - MAX_ROAD_CUT);
+                lower[row] = Math.max(lower[row], surface - SectTerrain.MAX_ROAD_CUT);
                 upper[row] = Math.min(upper[row], surface + SectTerraces.MAX_FILL + 1);
             }
-        }
         int[] heights = SectTerrain.gradeDecks(lower, upper, wet, first.position().getY(), last.position().getY(), minY, maxY);
         return heights.length == 0 ? Optional.empty() : Optional.of(new BridgeRun(bridgeBed, heights));
     }
@@ -557,9 +515,7 @@ public final class SectStreetLayout {
                 range = distance;
             }
         }
-        if (nearest == null) {
-            return center.getY();
-        }
+        if (nearest == null) return center.getY();
         return nearest.height(center, x, z);
     }
 
@@ -567,23 +523,17 @@ public final class SectStreetLayout {
         return ends.stream().anyMatch(end -> end.connected() && end.covers(x, z, HALF_WIDTH));
     }
 
-    private static boolean hasDrop(BoundingBox bounds, boolean[] foundation, List<StructurePiece> layout,
-                                   SectTerrain.Ground terrain, int x, int z, int height) {
+    private static boolean hasDrop(BoundingBox bounds, boolean[] foundation, List<StructurePiece> layout, SectTerrain.Ground terrain, int x, int z, int height) {
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             int outsideX = x + direction.getStepX();
             int outsideZ = z + direction.getStepZ();
             if (bounds.intersects(outsideX, outsideZ, outsideX, outsideZ)) {
                 int neighbor = (outsideZ - bounds.minZ()) * bounds.getXSpan() + outsideX - bounds.minX();
-                if (foundation[neighbor]) {
-                    continue;
-                }
-            } else if (layout.stream().anyMatch(piece -> piece.getBoundingBox().intersects(outsideX, outsideZ, outsideX, outsideZ))) {
+                if (foundation[neighbor]) continue;
+            } else if (layout.stream().anyMatch(piece -> piece.getBoundingBox().intersects(outsideX, outsideZ, outsideX, outsideZ)))
                 continue;
-            }
-            if (height - terrain.at(outsideX, outsideZ) >= DROP_FOR_FENCE
-                    || terrain.waterDepth(outsideX, outsideZ) > 0) {
+            if (height - terrain.at(outsideX, outsideZ) >= DROP_FOR_FENCE || terrain.waterDepth(outsideX, outsideZ) > 0)
                 return true;
-            }
         }
         return false;
     }
@@ -614,13 +564,11 @@ public final class SectStreetLayout {
         }
 
         boolean supports(int x, int z) {
-            return this.bounds.intersects(x, z, x, z)
-                    && this.foundation[(z - this.bounds.minZ()) * this.bounds.getXSpan() + x - this.bounds.minX()];
+            return this.bounds.intersects(x, z, x, z) && this.foundation[(z - this.bounds.minZ()) * this.bounds.getXSpan() + x - this.bounds.minX()];
         }
 
         boolean sideEdge(int x, int z) {
-            return this.axis == Direction.Axis.X ? !this.supports(x, z - 1) || !this.supports(x, z + 1)
-                    : !this.supports(x - 1, z) || !this.supports(x + 1, z);
+            return this.axis == Direction.Axis.X ? !this.supports(x, z - 1) || !this.supports(x, z + 1) : !this.supports(x - 1, z) || !this.supports(x + 1, z);
         }
 
         Roadbed narrowBridge(BlockPos center, List<End> ends) {
@@ -644,15 +592,11 @@ public final class SectStreetLayout {
 
     private record BridgeRun(Roadbed bed, int[] heights) {
         boolean permits(End end) {
-            if (!end.connected() || end.facing().getAxis() == this.bed.axis()) {
-                return true;
-            }
+            if (!end.connected() || end.facing().getAxis() == this.bed.axis()) return true;
             int row = this.bed.row(end.position().getX(), end.position().getZ());
-            for (int i = Math.max(0, row - HALF_WIDTH); i <= Math.min(this.heights.length - 1, row + HALF_WIDTH); i++) {
-                if (this.bed.wet(i) || this.heights[i] != end.position().getY()) {
+            for (int i = Math.max(0, row - HALF_WIDTH); i <= Math.min(this.heights.length - 1, row + HALF_WIDTH); i++)
+                if (this.bed.wet(i) || this.heights[i] != end.position().getY())
                     return false;
-                }
-            }
             return true;
         }
     }
@@ -685,10 +629,9 @@ public final class SectStreetLayout {
 
         boolean isOptionalExit() {
             Identifier pool = this.socket.pool().identifier();
-            if (!pool.getNamespace().equals(Sect.MOD_ID)) {
-                return false;
-            }
+            if (!pool.getNamespace().equals(Sect.MOD_ID)) return false;
             return switch (pool.getPath()) {
+                //FIXME::?
                 case "streets", "garden_walk", "wing_walk", "wing", "district_streets", "district_wing",
                      "campus_streets", "campus_street_end", "steward_office", "dining_hall",
                      "terminators" -> true;
@@ -697,12 +640,9 @@ public final class SectStreetLayout {
         }
 
         Optional<Port> neighbor(Map<BlockPos, Port> ports) {
-            if (ports.get(this.position()) != this) {
-                return Optional.empty();
-            }
+            if (ports.get(this.position()) != this) return Optional.empty();
             Port peer = ports.get(this.position().relative(this.facing));
-            return Optional.ofNullable(peer).filter(port ->
-                    JigsawBlock.canAttach(this.socket, port.socket()) || JigsawBlock.canAttach(port.socket(), this.socket));
+            return Optional.ofNullable(peer).filter(port -> JigsawBlock.canAttach(this.socket, port.socket()) || JigsawBlock.canAttach(port.socket(), this.socket));
         }
     }
 }

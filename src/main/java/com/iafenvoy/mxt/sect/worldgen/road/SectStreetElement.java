@@ -1,6 +1,8 @@
-package com.iafenvoy.mxt.sect.worldgen;
+package com.iafenvoy.mxt.sect.worldgen.road;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.registry.SectStructurePoolElementTypes;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
@@ -49,34 +51,28 @@ public final class SectStreetElement extends SinglePoolElement {
             Codec.BOOL.optionalFieldOf("grade", true).forGetter(element -> element.grade),
             Profile.CODEC.optionalFieldOf("surface").forGetter(element -> element.surface)
     ).apply(instance, SectStreetElement::new));
-
     final boolean grade;
     private final Optional<Profile> surface;
 
-    private SectStreetElement(Either<Identifier, StructureTemplate> template, Holder<StructureProcessorList> processors,
-                              StructureTemplatePool.Projection projection, Optional<LiquidSettings> liquidSettings,
-                              boolean grade, Optional<Profile> surface) {
+    private SectStreetElement(Either<Identifier, StructureTemplate> template, Holder<StructureProcessorList> processors, StructureTemplatePool.Projection projection, Optional<LiquidSettings> liquidSettings, boolean grade, Optional<Profile> surface) {
         super(template, processors, projection, liquidSettings);
         this.grade = grade;
         this.surface = surface;
     }
 
     SectStreetElement withSurface(BoundingBox box, BlockPos origin, byte[] columns, BridgeDeck bridgeDeck, boolean waterway) {
-        Profile profile = new Profile(box.minX() - origin.getX(), box.minZ() - origin.getZ(), box.getXSpan(),
-                ByteBuffer.wrap(columns), this.grade, true, bridgeDeck, waterway, Optional.empty());
+        Profile profile = new Profile(box.minX() - origin.getX(), box.minZ() - origin.getZ(), box.getXSpan(), ByteBuffer.wrap(columns), this.grade, true, bridgeDeck, waterway, Optional.empty());
         return new SectStreetElement(this.template, this.processors, this.getProjection(), this.overrideLiquidSettings, this.grade, Optional.of(profile));
     }
 
-    SectStreetElement asBridge(BoundingBox box, BlockPos origin, boolean waterway) {
+    public SectStreetElement asBridge(BoundingBox box, BlockPos origin, boolean waterway) {
         byte[] columns = new byte[box.getXSpan() * box.getZSpan()];
         Arrays.fill(columns, (byte) (MAX_SHIFT | FILL | SPAN));
         return this.withSurface(box, origin, columns, BridgeDeck.TEMPLATE, waterway);
     }
 
     public Optional<BlockPos> deckAt(BlockPos origin, BlockPos position) {
-        if (this.surface.isEmpty()) {
-            return Optional.empty();
-        }
+        if (this.surface.isEmpty()) return Optional.empty();
         int column = this.surface.get().column(origin, position.getX(), position.getZ());
         int height = origin.getY() + LargeSectStructure.DECK_HEIGHT + offset(column);
         return (column & FILL) != 0 ? Optional.of(position.atY(height)) : Optional.empty();
@@ -87,31 +83,26 @@ public final class SectStreetElement extends SinglePoolElement {
     }
 
     Optional<BlockPos> railingAt(BlockPos origin, BlockPos position) {
-        if (this.surface.isEmpty()) {
-            return Optional.empty();
-        }
+        if (this.surface.isEmpty()) return Optional.empty();
         int column = this.surface.get().column(origin, position.getX(), position.getZ());
-        return (column & FENCE) == 0 ? Optional.empty()
-                : Optional.of(position.atY(origin.getY() + LargeSectStructure.DECK_HEIGHT + offset(column) + 1));
+        return (column & FENCE) == 0 ? Optional.empty() : Optional.of(position.atY(origin.getY() + LargeSectStructure.DECK_HEIGHT + offset(column) + 1));
     }
 
     SectStreetElement withRailingConnections(BlockPos origin, Map<BlockPos, Integer> connections) {
         Profile profile = this.surface.orElseThrow();
         byte[] joined = new byte[profile.columns().limit()];
         connections.forEach((post, mask) -> joined[profile.index(origin, post.getX(), post.getZ())] = mask.byteValue());
-        Profile updated = new Profile(profile.minX(), profile.minZ(), profile.width(), profile.columns(),
-                profile.stairs(), profile.slabs(), profile.bridgeDeck(), profile.waterway(), Optional.of(ByteBuffer.wrap(joined)));
+        Profile updated = new Profile(profile.minX(), profile.minZ(), profile.width(), profile.columns(), profile.stairs(), profile.slabs(), profile.bridgeDeck(), profile.waterway(), Optional.of(ByteBuffer.wrap(joined)));
         return new SectStreetElement(this.template, this.processors, this.getProjection(), this.overrideLiquidSettings, this.grade, Optional.of(updated));
     }
 
     @Override
     public @NonNull StructurePoolElementType<?> getType() {
-        return SectWorldgen.STREET.get();
+        return SectStructurePoolElementTypes.STREET.get();
     }
 
     @Override
-    public @NonNull List<StructureTemplate.JigsawBlockInfo> getShuffledJigsawBlocks(@NonNull StructureTemplateManager manager,
-                                                                                    @NonNull BlockPos origin, @NonNull Rotation rotation, @NonNull RandomSource random) {
+    public @NonNull List<StructureTemplate.JigsawBlockInfo> getShuffledJigsawBlocks(@NonNull StructureTemplateManager manager, @NonNull BlockPos origin, @NonNull Rotation rotation, @NonNull RandomSource random) {
         List<StructureTemplate.JigsawBlockInfo> sockets = super.getShuffledJigsawBlocks(manager, origin, rotation, random);
         return this.surface.map(profile -> sockets.stream().filter(socket -> {
             BlockPos pos = socket.info().pos();
@@ -121,71 +112,52 @@ public final class SectStreetElement extends SinglePoolElement {
             BlockPos pos = info.pos();
             int shift = offset(profile.column(origin, pos.getX(), pos.getZ()));
             StructureTemplate.StructureBlockInfo moved = new StructureTemplate.StructureBlockInfo(pos.offset(0, shift, 0), info.state(), info.nbt());
-            return new StructureTemplate.JigsawBlockInfo(moved, socket.jointType(), socket.name(), socket.pool(),
-                    socket.target(), socket.placementPriority(), socket.selectionPriority());
+            return new StructureTemplate.JigsawBlockInfo(moved, socket.jointType(), socket.name(), socket.pool(), socket.target(), socket.placementPriority(), socket.selectionPriority());
         }).toList()).orElse(sockets);
     }
 
     @Override
     public @NonNull BoundingBox getBoundingBox(@NonNull StructureTemplateManager manager, @NonNull BlockPos position, @NonNull Rotation rotation) {
         BoundingBox bounds = super.getBoundingBox(manager, position, rotation);
-        if (this.surface.isEmpty()) {
-            return bounds;
-        }
-        int top = Math.max(bounds.maxY(), position.getY() + LargeSectStructure.DECK_HEIGHT + SectTerrain.ROAD_CLEARANCE);
-        return new BoundingBox(bounds.minX(), bounds.minY() - MAX_SHIFT - SectGroundPiece.FOUNDATION_DEPTH, bounds.minZ(),
-                bounds.maxX(), top + MAX_SHIFT, bounds.maxZ());
+        if (this.surface.isEmpty()) return bounds;
+        int top = Math.max(bounds.maxY(), position.getY() + LargeSectStructure.DECK_HEIGHT + SectTerrain.MAX_ROAD_CUT);
+        return new BoundingBox(bounds.minX(), bounds.minY() - MAX_SHIFT - SectGroundPiece.FOUNDATION_DEPTH, bounds.minZ(), bounds.maxX(), top + MAX_SHIFT, bounds.maxZ());
     }
 
     @Override
-    protected @NonNull StructurePlaceSettings getSettings(@NonNull Rotation rotation, @NonNull BoundingBox chunkBounds, @NonNull LiquidSettings liquid,
-                                                          boolean keepJigsaws) {
+    protected @NonNull StructurePlaceSettings getSettings(@NonNull Rotation rotation, @NonNull BoundingBox chunkBounds, @NonNull LiquidSettings liquid, boolean keepJigsaws) {
         StructurePlaceSettings settings = super.getSettings(rotation, chunkBounds, liquid, keepJigsaws);
-        this.surface.ifPresent(profile -> {
-            if (profile.waterway()) {
-                // The bridge replaces template walls with fences whose links follow the graded deck.
-                settings.popProcessor(SectWallConnectionsProcessor.INSTANCE);
-            }
-            settings.addProcessor(new StreetGradeProcessor(profile));
-        });
+        this.surface.ifPresent(profile -> settings.addProcessor(new StreetGradeProcessor(profile)));
         return settings;
     }
 
     @Override
-    public boolean place(@NonNull StructureTemplateManager manager, @NonNull WorldGenLevel level, @NonNull StructureManager structures,
-                         @NonNull ChunkGenerator generator, @NonNull BlockPos origin, @NonNull BlockPos reference, @NonNull Rotation rotation,
-                         @NonNull BoundingBox chunk, @NonNull RandomSource random, @NonNull LiquidSettings liquid, boolean keepJigsaws) {
-        if (this.surface.isEmpty()) {
+    public boolean place(@NonNull StructureTemplateManager manager, @NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkGenerator generator, @NonNull BlockPos origin, @NonNull BlockPos reference, @NonNull Rotation rotation, @NonNull BoundingBox chunk, @NonNull RandomSource random, @NonNull LiquidSettings liquid, boolean keepJigsaws) {
+        if (this.surface.isEmpty())
             return super.place(manager, level, structures, generator, origin, reference, rotation, chunk, random, liquid, keepJigsaws);
-        }
         Profile profile = this.surface.get();
         BoundingBox bounds = super.getBoundingBox(manager, origin, rotation);
         Direction.Axis bridgeAxis = rotation.rotate(Direction.NORTH).getAxis();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         Block pierShaft = null;
-        for (int z = Math.max(bounds.minZ(), chunk.minZ()); z <= Math.min(bounds.maxZ(), chunk.maxZ()); z++) {
+        for (int z = Math.max(bounds.minZ(), chunk.minZ()); z <= Math.min(bounds.maxZ(), chunk.maxZ()); z++)
             for (int x = Math.max(bounds.minX(), chunk.minX()); x <= Math.min(bounds.maxX(), chunk.maxX()); x++) {
                 int column = profile.column(origin, x, z);
                 if ((column & FILL) != 0) {
                     int bottom = origin.getY() + offset(column);
                     int deck = bottom + LargeSectStructure.DECK_HEIGHT;
                     boolean span = (column & SPAN) != 0;
-                    if (span && (this.grade ? profile.isPier(origin, bridgeAxis, x, z)
-                            : SectGroundPiece.isPier(bounds, bridgeAxis, x, z))) {
-                        if (pierShaft == null) {
-                            pierShaft = this.pierShaft(manager, profile.bridgeDeck());
-                        }
+                    if (span && (this.grade ? profile.isPier(origin, bridgeAxis, x, z) : SectGroundPiece.isPier(bounds, bridgeAxis, x, z))) {
+                        if (pierShaft == null) pierShaft = this.pierShaft(manager, profile.bridgeDeck());
                         SectGroundPiece.placePier(level, pos, x, z, deck, pierShaft);
                     }
-                    int top = Math.max(deck + SectTerrain.ROAD_CLEARANCE, bounds.maxY() + offset(column));
+                    int top = Math.max(deck + SectTerrain.MAX_ROAD_CUT, bounds.maxY() + offset(column));
                     SectGroundPiece.prepareColumn(level, pos, x, z, bottom, deck, top, !span);
                 }
             }
-        }
-        if (!super.place(manager, level, structures, generator, origin, reference, rotation, chunk, random, liquid, keepJigsaws)) {
+        if (!super.place(manager, level, structures, generator, origin, reference, rotation, chunk, random, liquid, keepJigsaws))
             return false;
-        }
-        for (int z = Math.max(bounds.minZ(), chunk.minZ()); z <= Math.min(bounds.maxZ(), chunk.maxZ()); z++) {
+        for (int z = Math.max(bounds.minZ(), chunk.minZ()); z <= Math.min(bounds.maxZ(), chunk.maxZ()); z++)
             for (int x = Math.max(bounds.minX(), chunk.minX()); x <= Math.min(bounds.maxX(), chunk.maxX()); x++) {
                 int column = profile.column(origin, x, z);
                 if ((column & FENCE) != 0) {
@@ -193,7 +165,6 @@ public final class SectStreetElement extends SinglePoolElement {
                     placeFence(level, profile, origin, pos.set(x, deck + 1, z));
                 }
             }
-        }
         return true;
     }
 
@@ -205,12 +176,9 @@ public final class SectStreetElement extends SinglePoolElement {
                 StructureTemplate model = this.template.map(manager::getOrCreate, inline -> inline);
                 int center = model.getSize().getX() / 2;
                 StructurePlaceSettings settings = new StructurePlaceSettings();
-                for (Block planks : List.of(Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_PLANKS)) {
-                    if (model.filterBlocks(BlockPos.ZERO, settings, planks).stream().anyMatch(info ->
-                            info.pos().getX() == center && info.pos().getY() == LargeSectStructure.DECK_HEIGHT)) {
+                for (Block planks : List.of(Blocks.SPRUCE_PLANKS, Blocks.DARK_OAK_PLANKS))
+                    if (model.filterBlocks(BlockPos.ZERO, settings, planks).stream().anyMatch(info -> info.pos().getX() == center && info.pos().getY() == LargeSectStructure.DECK_HEIGHT))
                         yield planks == Blocks.SPRUCE_PLANKS ? Blocks.SPRUCE_LOG : Blocks.DARK_OAK_LOG;
-                    }
-                }
                 yield Blocks.STONE_BRICKS;
             }
         };
@@ -219,17 +187,13 @@ public final class SectStreetElement extends SinglePoolElement {
     private static void placeFence(WorldGenLevel level, Profile profile, BlockPos origin, BlockPos pos) {
         BlockPos below = pos.below();
         BlockState current = level.getBlockState(pos);
-        if (!current.isAir() && !(profile.waterway() && (current.is(BlockTags.WALLS) || current.is(BlockTags.FENCES)))) {
+        if (!current.isAir() && !(profile.waterway() && (current.is(BlockTags.WALLS) || current.is(BlockTags.FENCES))))
             return;
-        }
         BlockState paving = level.getBlockState(below);
         if (!paving.isFaceSturdy(level, below, Direction.UP)) {
-            if (paving.getOptionalValue(BlockStateProperties.SLAB_TYPE).orElse(null) != SlabType.BOTTOM) {
-                return;
-            }
+            if (paving.getOptionalValue(BlockStateProperties.SLAB_TYPE).orElse(null) != SlabType.BOTTOM) return;
             // Railing posts need a full-height top, including on half-step bridge approaches.
-            level.setBlock(below, paving.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE),
-                    Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            level.setBlock(below, paving.setValue(BlockStateProperties.SLAB_TYPE, SlabType.DOUBLE), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         }
         int shift = offset(profile.column(origin, pos.getX(), pos.getZ()));
         int connections = profile.railingConnections(origin, pos) | SectRailings.connections(pos,
@@ -265,7 +229,7 @@ public final class SectStreetElement extends SinglePoolElement {
 
     private record Profile(int minX, int minZ, int width, ByteBuffer columns, boolean stairs, boolean slabs,
                            BridgeDeck bridgeDeck, boolean waterway, Optional<ByteBuffer> joinedRails) {
-        private static final Codec<Profile> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+        public static final Codec<Profile> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.INT.fieldOf("min_x").forGetter(Profile::minX),
                 Codec.INT.fieldOf("min_z").forGetter(Profile::minZ),
                 Codec.intRange(1, 256).fieldOf("width").forGetter(Profile::width),
@@ -277,7 +241,7 @@ public final class SectStreetElement extends SinglePoolElement {
                 Codec.BYTE_BUFFER.optionalFieldOf("joined_rails").forGetter(profile -> profile.joinedRails.map(ByteBuffer::duplicate))
         ).apply(instance, Profile::new));
 
-        int index(BlockPos origin, int x, int z) {
+        public int index(BlockPos origin, int x, int z) {
             int localX = x - origin.getX() - this.minX;
             int localZ = z - origin.getZ() - this.minZ;
             int index = localZ * this.width + localX;
@@ -285,12 +249,12 @@ public final class SectStreetElement extends SinglePoolElement {
                     ? index : -1;
         }
 
-        int column(BlockPos origin, int x, int z) {
+        public int column(BlockPos origin, int x, int z) {
             int index = this.index(origin, x, z);
             return index < 0 ? MAX_SHIFT : this.columns.get(index);
         }
 
-        int railingConnections(BlockPos origin, BlockPos pos) {
+        public int railingConnections(BlockPos origin, BlockPos pos) {
             int index = this.index(origin, pos.getX(), pos.getZ());
             ByteBuffer rails = this.joinedRails.orElse(null);
             return rails != null && index >= 0 && index < rails.limit() ? rails.get(index) : 0;
@@ -317,29 +281,23 @@ public final class SectStreetElement extends SinglePoolElement {
         }
 
         @Override
-        public StructureTemplate.StructureBlockInfo processBlock(@NonNull LevelReader level, @NonNull BlockPos origin, @NonNull BlockPos reference,
-                                                                 StructureTemplate.@NonNull StructureBlockInfo original, StructureTemplate.StructureBlockInfo transformed,
-                                                                 @NonNull StructurePlaceSettings settings) {
+        public StructureTemplate.StructureBlockInfo processBlock(@NonNull LevelReader level, @NonNull BlockPos origin, @NonNull BlockPos reference, StructureTemplate.@NonNull StructureBlockInfo original, StructureTemplate.StructureBlockInfo transformed, @NonNull StructurePlaceSettings settings) {
             BlockPos pos = transformed.pos();
             int column = this.surface.column(origin, pos.getX(), pos.getZ());
             // An existing structure start may have graded a narrower roadbed than the current template.
-            if ((column & FILL) == 0) {
-                return null;
-            }
+            if ((column & FILL) == 0) return null;
             boolean span = (column & SPAN) != 0;
             int y = original.pos().getY();
-            if (span && y < LargeSectStructure.DECK_HEIGHT) {
-                return null;
-            }
+            if (span && y < LargeSectStructure.DECK_HEIGHT) return null;
             int shift = offset(column);
             BlockState state = transformed.state();
-            if (y == LargeSectStructure.DECK_HEIGHT && isPaving(state)
-                    && (!span || this.surface.bridgeDeck() != BridgeDeck.TEMPLATE)) {
+            if (y == LargeSectStructure.DECK_HEIGHT && isPaving(state) && (!span || this.surface.bridgeDeck() != BridgeDeck.TEMPLATE)) {
                 boolean timber = span && this.surface.bridgeDeck() == BridgeDeck.WOOD;
                 if (this.surface.stairs() && (column & (FILL | FENCE)) == FILL) {
                     if (this.surface.slabs() && this.hasLowerNeighbor(origin, pos, shift)) {
-                        Block bridgeSlab = timber ? Blocks.DARK_OAK_SLAB : Blocks.STONE_BRICK_SLAB;
-                        state = (span ? bridgeSlab : Blocks.POLISHED_ANDESITE_SLAB).defaultBlockState();
+                        state = span
+                                ? (timber ? Blocks.DARK_OAK_SLAB : Blocks.STONE_BRICK_SLAB).defaultBlockState()
+                                : matchingSlab(state).defaultBlockState();
                     } else if (!this.surface.slabs() && !original.state().is(Blocks.JIGSAW)) {
                         Direction ascent = this.legacyAscent(origin, pos, shift);
                         if (ascent != null) {
@@ -353,11 +311,19 @@ public final class SectStreetElement extends SinglePoolElement {
                         }
                     }
                 }
-                if (span && isPaving(state)) {
+                if (span && isPaving(state))
                     state = (timber ? Blocks.DARK_OAK_PLANKS : Blocks.STONE_BRICKS).defaultBlockState();
-                }
             }
             return new StructureTemplate.StructureBlockInfo(pos.offset(0, shift, 0), state, transformed.nbt());
+        }
+
+        private static Block matchingSlab(BlockState state) {
+            if (state.is(Blocks.SMOOTH_STONE)) return Blocks.SMOOTH_STONE_SLAB;
+            if (state.is(Blocks.ANDESITE)) return Blocks.ANDESITE_SLAB;
+            if (state.is(Blocks.STONE_BRICKS)) return Blocks.STONE_BRICK_SLAB;
+            if (state.is(Blocks.MOSSY_STONE_BRICKS)) return Blocks.MOSSY_STONE_BRICK_SLAB;
+            if (state.is(Blocks.POLISHED_DEEPSLATE)) return Blocks.POLISHED_DEEPSLATE_SLAB;
+            return Blocks.POLISHED_ANDESITE_SLAB;
         }
 
         private static boolean isPaving(BlockState state) {
@@ -370,9 +336,8 @@ public final class SectStreetElement extends SinglePoolElement {
             for (Direction direction : Direction.Plane.HORIZONTAL) {
                 BlockPos next = pos.relative(direction);
                 int neighbor = this.surface.column(origin, next.getX(), next.getZ());
-                if ((neighbor & FILL) != 0 && offset(neighbor) == shift - 1) {
+                if ((neighbor & FILL) != 0 && offset(neighbor) == shift - 1)
                     return true;
-                }
             }
             return false;
         }
@@ -383,9 +348,7 @@ public final class SectStreetElement extends SinglePoolElement {
                 BlockPos next = pos.relative(direction);
                 int neighbor = this.surface.column(origin, next.getX(), next.getZ());
                 if ((neighbor & FILL) != 0 && offset(neighbor) == shift + 1) {
-                    if (rise != null) {
-                        return null;
-                    }
+                    if (rise != null) return null;
                     rise = direction;
                 }
             }

@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.mixin;
 
-import com.iafenvoy.mxt.sect.worldgen.SectPaving;
+import com.iafenvoy.mxt.sect.worldgen.road.SectPaving;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LevelReader;

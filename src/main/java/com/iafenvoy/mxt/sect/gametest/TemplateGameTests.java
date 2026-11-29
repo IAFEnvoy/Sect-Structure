@@ -1,22 +1,26 @@
 package com.iafenvoy.mxt.sect.gametest;
 
+import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.gametest.SectGameTests.Test;
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
-import com.iafenvoy.mxt.sect.worldgen.LargeSectStructure;
-import com.iafenvoy.mxt.sect.worldgen.SectRoadLamp;
+import com.iafenvoy.mxt.sect.worldgen.road.SectRoadLamp;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
+import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -28,6 +32,7 @@ import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorList;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
@@ -73,7 +78,7 @@ final class TemplateGameTests {
             helper.assertTrue(windows.stream().noneMatch(position -> windows.contains(position.above())),
                     "A two-block window overlaps another window in " + id);
             if (id.getPath().startsWith("plazas/details/")) {
-                var settings = new StructurePlaceSettings();
+                StructurePlaceSettings settings = new StructurePlaceSettings();
                 Set<BlockPos> water = new HashSet<>();
                 model.filterBlocks(BlockPos.ZERO, settings, Blocks.WATER).forEach(block -> water.add(block.pos()));
                 helper.assertTrue(model.filterBlocks(BlockPos.ZERO, settings, Blocks.LILY_PAD).stream()
@@ -82,9 +87,9 @@ final class TemplateGameTests {
             }
         }
         for (int variant = 1; variant <= 4; variant++) {
-            StructureTemplate library = manager.get(SectWorldgen.id("halls/library_" + variant)).orElseThrow();
-            StructureTemplate alchemy = manager.get(SectWorldgen.id("halls/alchemy_house_" + variant)).orElseThrow();
-            StructureTemplate hall = manager.get(SectWorldgen.id("halls/hall_" + variant)).orElseThrow();
+            StructureTemplate library = manager.get(Sect.id("halls/library_" + variant)).orElseThrow();
+            StructureTemplate alchemy = manager.get(Sect.id("halls/alchemy_house_" + variant)).orElseThrow();
+            StructureTemplate hall = manager.get(Sect.id("halls/hall_" + variant)).orElseThrow();
             helper.assertTrue(!library.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), Blocks.BOOKSHELF).isEmpty(),
                     "Library furniture is missing in variant " + variant);
             helper.assertTrue(!alchemy.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), Blocks.BREWING_STAND).isEmpty(),
@@ -93,7 +98,7 @@ final class TemplateGameTests {
             helper.assertTrue(roofTiles != Blocks.AIR && !hall.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), roofTiles).isEmpty(),
                     "Ultramarine roof tiles are missing in hall " + variant);
             for (Map.Entry<String, Block> facility : facilities.entrySet()) {
-                Identifier id = SectWorldgen.id("facilities/" + facility.getKey() + "_" + variant);
+                Identifier id = Sect.id("facilities/" + facility.getKey() + "_" + variant);
                 StructureTemplate model = manager.get(id).orElseThrow();
                 List<StructureTemplate.JigsawBlockInfo> doors = model.getJigsaws(BlockPos.ZERO, Rotation.NONE);
                 helper.assertTrue(model.getSize().getX() == 13 && model.getSize().getZ() == 16 && doors.size() == 1
@@ -118,7 +123,7 @@ final class TemplateGameTests {
         StructureTemplateManager manager = level.getStructureManager();
         SinglePoolElement training = LargeSectStructure.pool(context(level, ChunkPos.containing(origin), level.getSeed()), "wing")
                 .value().getTemplates().stream().map(entry -> (SinglePoolElement) entry.getFirst())
-                .filter(element -> element.getTemplateLocation().equals(SectWorldgen.id("courtyards/training_yard_1")))
+                .filter(element -> element.getTemplateLocation().equals(Sect.id("courtyards/training_yard_1")))
                 .findFirst().orElseThrow();
         for (Rotation rotation : List.of(Rotation.NONE, Rotation.CLOCKWISE_90)) {
             BlockPos start = origin.east(48 * rotation.ordinal());
@@ -181,6 +186,58 @@ final class TemplateGameTests {
         BlockPos lamp = road.south(4).west(3).above(2);
         helper.assertTrue(level.getBlockState(lamp).is(Blocks.LANTERN) && level.getBlockState(lamp).canSurvive(level, lamp),
                 "Short road segments need a supported roadside lantern");
+        helper.succeed();
+    }
+
+    static void lanternSlabSupports(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos source = helper.absolutePos(BlockPos.ZERO).offset(64, 32, 64);
+        BlockPos target = source.south(16);
+        BlockState slab = Blocks.SMOOTH_STONE_SLAB.defaultBlockState();
+        BlockState lantern = Blocks.LANTERN.defaultBlockState();
+        int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+        level.setBlock(source, slab.setValue(BlockStateProperties.WATERLOGGED, true), flags);
+        level.setBlock(source.above(), lantern, flags);
+        level.setBlock(source.east(2), slab, flags);
+        level.setBlock(source.east(2).above(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), flags);
+        level.setBlock(source.east(2).above(2), lantern, flags);
+        level.setBlock(source.east(4), slab, flags);
+        level.setBlock(source.east(4).above(2), Blocks.STONE_BRICKS.defaultBlockState(), flags);
+        level.setBlock(source.east(4).above(), lantern.setValue(BlockStateProperties.HANGING, true), flags);
+
+        StructureTemplate template = new StructureTemplate();
+        template.fillFromWorld(level, source, new Vec3i(5, 3, 1), false, List.of());
+        StructureProcessorList processors = level.registryAccess().lookupOrThrow(Registries.PROCESSOR_LIST)
+                .getOrThrow(ResourceKey.create(Registries.PROCESSOR_LIST, Sect.id("weathered_paving"))).value();
+        StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(Rotation.CLOCKWISE_90).setKnownShape(true);
+        processors.list().forEach(settings::addProcessor);
+        helper.assertTrue(template.placeInWorld(level, target, target, settings, RandomSource.create(1), flags),
+                "The lantern fixture should place as a rotated template");
+
+        for (int offset : new int[]{0, 2}) {
+            BlockState full = level.getBlockState(target.south(offset));
+            helper.assertTrue(full.is(slab.getBlock()) && full.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE
+                            && !full.getValue(BlockStateProperties.WATERLOGGED),
+                    "A template lantern or its pedestal needs a full dry slab of the original material");
+        }
+        BlockPos hanging = target.south(4).above();
+        helper.assertTrue(level.getBlockState(hanging).is(Blocks.LANTERN)
+                        && level.getBlockState(hanging).getValue(BlockStateProperties.HANGING)
+                        && level.getBlockState(hanging.below()).getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM,
+                "A hanging lantern does not need a full slab on the floor");
+        helper.assertTrue(level.getBlockState(target.above()).canSurvive(level, target.above())
+                        && level.getBlockState(target.south(2).above(2)).canSurvive(level, target.south(2).above(2)),
+                "Standing lanterns should survive placement");
+
+        BlockPos programmatic = source.east(12);
+        for (SlabType type : List.of(SlabType.BOTTOM, SlabType.TOP)) {
+            BlockPos deck = type == SlabType.BOTTOM ? programmatic : programmatic.east(2);
+            level.setBlock(deck, slab.setValue(BlockStateProperties.SLAB_TYPE, type), flags);
+            placeTestPieces(level, List.of(new SectRoadLamp(deck)), deck);
+            helper.assertTrue(level.getBlockState(deck).getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE
+                            && level.getBlockState(deck.above(2)).is(Blocks.LANTERN),
+                    "A generated street lamp must stand on a double slab even on a half-step");
+        }
         helper.succeed();
     }
 

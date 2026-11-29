@@ -7,6 +7,11 @@
   ],
   "placement": {
     "type": "sect:sect_placement",
-    "district": false
+    "distinct": "sect:large_district",
+    "spacing": 80,
+    "separation": 72,
+    "salt": 7393711,
+    "spread_type": "linear",
+    "priority": 0
   }
 }

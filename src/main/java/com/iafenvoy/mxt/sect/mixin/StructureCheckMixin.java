@@ -1,10 +1,13 @@
 package com.iafenvoy.mxt.sect.mixin;
 
-import com.iafenvoy.mxt.sect.worldgen.SectLocate;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectLocate;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import it.unimi.dsi.fastutil.longs.Long2BooleanMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -20,6 +23,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
+import java.util.Map;
 import java.util.Optional;
 
 @Mixin(StructureCheck.class)
@@ -27,12 +31,20 @@ public abstract class StructureCheckMixin {
     @Shadow
     @Final
     private LevelHeightAccessor heightAccessor;
+    @Shadow
+    @Final
+    private Map<Structure, Long2BooleanMap> featureChecks;
+    @Shadow
+    @Final
+    private Long2ObjectMap<Object2IntMap<Structure>> loadedChunks;
 
     @WrapOperation(method = "canCreateStructure", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/levelgen/structure/Structure;"
             + "findValidGenerationPoint(Lnet/minecraft/world/level/levelgen/structure/Structure$GenerationContext;)Ljava/util/Optional;"))
     private Optional<Structure.GenerationStub> sect$verifyJigsawLayout(Structure structure, Structure.GenerationContext context,
                                                                        Operation<Optional<Structure.GenerationStub>> find) {
-        return SectLocate.verify(structure, context, () -> find.call(structure, context));
+        Long2BooleanMap known = this.featureChecks.get(structure);
+        return SectLocate.verify(structure, context, () -> find.call(structure, context),
+                chunk -> this.loadedChunks.containsKey(chunk.pack()) || known != null && known.containsKey(chunk.pack()));
     }
 
     @ModifyExpressionValue(method = "checkStart", at = @At(value = "FIELD", opcode = Opcodes.GETSTATIC,

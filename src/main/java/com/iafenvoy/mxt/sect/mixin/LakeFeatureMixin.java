@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.mixin;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectLakeProtection;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.WorldGenRegion;
@@ -26,7 +26,7 @@ public abstract class LakeFeatureMixin {
             BlockPos origin = context.origin();
             // The lake's carving and stone rim can extend into the chunks next to its origin.
             BoundingBox lake = BoundingBox.fromCorners(origin.offset(-8, -4, -8), origin.offset(7, 3, 7));
-            if (SectWorldgen.intersectsLake(region, lake)) {
+            if (SectLakeProtection.intersectsLake(region, lake)) {
                 callback.setReturnValue(false);
             }
         }

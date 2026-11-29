@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.mixin;
 
-import com.iafenvoy.mxt.sect.worldgen.SectPaving;
+import com.iafenvoy.mxt.sect.worldgen.road.SectPaving;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.RandomSource;

@@ -1,18 +1,20 @@
-package com.iafenvoy.mxt.sect.worldgen;
+package com.iafenvoy.mxt.sect.worldgen.road;
 
+import com.iafenvoy.mxt.sect.worldgen.processor.SectLanternSupportProcessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 import java.util.function.Predicate;
 
 final class SectRailings {
-    static final int LAMP_SPACING = 10;
     private static final int EAST_WEST = connection(Direction.EAST) | connection(Direction.WEST);
     private static final int NORTH_SOUTH = connection(Direction.NORTH) | connection(Direction.SOUTH);
 
@@ -29,9 +31,8 @@ final class SectRailings {
             BlockPos neighbor = column.relative(direction);
             if (hasRail.test(neighbor)
                     && (sameEdge(column, neighbor, direction.getClockWise(), hasDeck)
-                    || sameEdge(column, neighbor, direction.getCounterClockWise(), hasDeck))) {
+                    || sameEdge(column, neighbor, direction.getCounterClockWise(), hasDeck)))
                 connections |= connection(direction);
-            }
         }
         return connections;
     }
@@ -43,12 +44,11 @@ final class SectRailings {
 
     static void placeFence(WorldGenLevel level, BlockPos position, int connections) {
         BlockState state = Blocks.DARK_OAK_FENCE.defaultBlockState();
-        for (Direction direction : Direction.Plane.HORIZONTAL) {
-            if ((connections & connection(direction)) != 0) {
+        for (Direction direction : Direction.Plane.HORIZONTAL)
+            if ((connections & connection(direction)) != 0)
                 state = state.setValue(CrossCollisionBlock.PROPERTY_BY_DIRECTION.get(direction), true);
-            }
-        }
-        level.setBlock(position, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        if (level.setBlock(position, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE)
+                && level instanceof WorldGenRegion region) SectRailingConnections.mark(region, position);
     }
 
     static void placeLamp(WorldGenLevel level, BlockPos deck) {
@@ -56,16 +56,38 @@ final class SectRailings {
         BlockPos lamp = post.above();
         BlockState rail = level.getBlockState(post);
         if (level.isOutsideBuildHeight(lamp) || !level.isEmptyBlock(lamp)
-                || !(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS))
-                || !level.getBlockState(deck).isFaceSturdy(level, deck, Direction.UP)) {
+                || !(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS)))
             return;
-        }
+
+        if (!prepareLampSupport(level, deck)) return;
         level.setBlock(post, Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), Block.UPDATE_CLIENTS);
         level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
     }
 
+    static void placeBridgeLamp(WorldGenLevel level, BlockPos deck) {
+        BlockPos post = deck.above();
+        BlockState railing = level.getBlockState(post);
+        if (railing.isAir() || railing.is(BlockTags.FENCES) || railing.is(BlockTags.WALLS)) {
+            placeLamp(level, deck);
+            return;
+        }
+        BlockPos cap = post.above();
+        // The stone bridges have their own masonry posts and slab caps.
+        BlockPos support = level.getBlockState(cap).hasProperty(BlockStateProperties.SLAB_TYPE) ? cap : post;
+        BlockPos lamp = support.above();
+        if (!level.isOutsideBuildHeight(lamp) && level.isEmptyBlock(lamp) && prepareLampSupport(level, support))
+            level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
+    }
+
+    private static boolean prepareLampSupport(WorldGenLevel level, BlockPos position) {
+        BlockState existing = level.getBlockState(position);
+        BlockState support = SectLanternSupportProcessor.fullSlab(existing);
+        return support.isFaceSturdy(level, position, Direction.UP)
+                && (support == existing || level.setBlock(position, support, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
+    }
+
     static boolean isLampPosition(BlockPos pos, int connections) {
-        return (connections == EAST_WEST && Math.floorMod(pos.getX(), LAMP_SPACING) == 4)
-                || (connections == NORTH_SOUTH && Math.floorMod(pos.getZ(), LAMP_SPACING) == 4);
+        return (connections == EAST_WEST && Math.floorMod(pos.getX(), SectRoadLamp.SPACING) == 4) ||
+                (connections == NORTH_SOUTH && Math.floorMod(pos.getZ(), SectRoadLamp.SPACING) == 4);
     }
 }

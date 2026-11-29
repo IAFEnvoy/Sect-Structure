@@ -1,9 +1,14 @@
-package com.iafenvoy.mxt.sect.worldgen;
+package com.iafenvoy.mxt.sect.worldgen.structure;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStreetLayout;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.MapCodec;
-import net.minecraft.world.level.levelgen.structure.*;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureType;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import org.jspecify.annotations.NonNull;
@@ -29,19 +34,13 @@ public final class SectJigsawStructure extends Structure {
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         for (int attempt = 0; attempt < 3; attempt++) {
             Optional<GenerationStub> candidate = this.jigsaw.findValidGenerationPoint(context);
-            if (candidate.isEmpty()) {
-                return Optional.empty();
-            }
+            if (candidate.isEmpty()) return Optional.empty();
             GenerationStub stub = candidate.get();
-            if (!(stub.generator().left().orElse(null) instanceof SectJigsawStart start)) {
-                return fit(context, terrain, spacing, stub)
-                        .map(pieces -> new GenerationStub(stub.position(), Either.right(pieces)));
-            }
+            if (!(stub.generator().left().orElse(null) instanceof SectJigsawStart start))
+                return fit(context, terrain, spacing, stub).map(pieces -> new GenerationStub(stub.position(), Either.right(pieces)));
             PoolElementStructurePiece center = start.center();
             OptionalInt shift = SectStreetLayout.terraceShift(context, List.of(center), terrain);
-            if (shift.isEmpty()) {
-                continue;
-            }
+            if (shift.isEmpty()) continue;
             BoundingBox coreBounds = center.getBoundingBox().moved(0, shift.getAsInt(), 0);
             if (spacing.clear(List.of(coreBounds)) && LargeSectStructure.clearOfCores(context, coreBounds)) {
                 int remaining = 3 - attempt;
@@ -51,37 +50,27 @@ public final class SectJigsawStructure extends Structure {
         return Optional.empty();
     }
 
-    private void build(GenerationContext context, SectTerrain.Ground terrain, SectStructureSpacing spacing,
-                       GenerationStub first, int attempts, StructurePiecesBuilder builder) {
+    private void build(GenerationContext context, SectTerrain.Ground terrain, SectStructureSpacing spacing, GenerationStub first, int attempts, StructurePiecesBuilder builder) {
         Optional<GenerationStub> candidate = Optional.of(first);
         for (int attempt = 0; attempt < attempts && candidate.isPresent(); attempt++) {
-            List<StructurePiece> layout = candidate.get().getPiecesBuilder().build().pieces();
-            Optional<StructurePiecesBuilder> fitted = SectStreetLayout.fit(context, layout, false, terrain);
+            Optional<StructurePiecesBuilder> fitted = fit(context, terrain, spacing, candidate.get());
             if (fitted.isPresent()) {
-                StructurePiecesBuilder pieces = fitted.get();
-                BoundingBox bounds = pieces.getBoundingBox();
-                if (spacing.clear(List.of(bounds)) && LargeSectStructure.clearOfDistricts(context, bounds)) {
-                    pieces.build().pieces().forEach(builder::addPiece);
-                }
+                fitted.get().build().pieces().forEach(builder::addPiece);
                 return;
             }
-            if (attempt + 1 < attempts) {
-                candidate = this.jigsaw.findValidGenerationPoint(context);
-            }
+            if (attempt + 1 < attempts) candidate = this.jigsaw.findValidGenerationPoint(context);
         }
     }
 
-    private static Optional<StructurePiecesBuilder> fit(GenerationContext context, SectTerrain.Ground terrain,
-                                                        SectStructureSpacing spacing, GenerationStub stub) {
-        return SectStreetLayout.fit(context, stub.getPiecesBuilder().build().pieces(), false, terrain)
-                .filter(pieces -> {
-                    BoundingBox bounds = pieces.getBoundingBox();
-                    return spacing.clear(List.of(bounds)) && LargeSectStructure.clearOfDistricts(context, bounds);
-                });
+    private static Optional<StructurePiecesBuilder> fit(GenerationContext context, SectTerrain.Ground terrain, SectStructureSpacing spacing, GenerationStub stub) {
+        return SectStreetLayout.fit(context, stub.getPiecesBuilder().build().pieces(), false, terrain).filter(pieces -> {
+            BoundingBox bounds = pieces.getBoundingBox();
+            return spacing.clear(List.of(bounds)) && LargeSectStructure.clearOfDistricts(context, bounds);
+        });
     }
 
     @Override
     public @NonNull StructureType<?> type() {
-        return SectWorldgen.JIGSAW.get();
+        return SectStructureTypes.JIGSAW.get();
     }
 }

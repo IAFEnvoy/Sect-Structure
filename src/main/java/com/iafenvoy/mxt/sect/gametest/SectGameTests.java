@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.gametest;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.Sect;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
@@ -22,6 +22,7 @@ public final class SectGameTests {
     private static final List<Test> TESTS = List.of(
             new Test("template_assets", TemplateGameTests::templateAssets),
             new Test("building_clearance_and_lighting", TemplateGameTests::buildingClearanceAndLighting),
+            new Test("lantern_slab_supports", TemplateGameTests::lanternSlabSupports),
             new Test("ornaments_and_junctions", TemplateGameTests::ornamentsAndJunctions),
             new Test("enchanting_pavilions", TemplateGameTests::enchantingPavilions),
             new Test("small_variants", JigsawGameTests::smallVariants),
@@ -32,6 +33,7 @@ public final class SectGameTests {
             TemplateGameTests.hallRoof(4, 9, 6, 10),
             new Test("graded_road_support_and_fence", RoadGameTests::gradedRoad),
             new Test("smooth_district_road", RoadGameTests::smoothDistrictRoad),
+            new Test("smooth_local_street", RoadGameTests::smoothLocalStreet),
             new Test("sealed_side_exits", RoadGameTests::sealedSideExits),
             new Test("bridge_and_foundations", BridgeGameTests::bridgeAndFoundations),
             new Test("bridges_before_junctions", BridgeGameTests::bridgesBeforeJunctions),
@@ -44,6 +46,7 @@ public final class SectGameTests {
             new Test("outpost_spacing", OverworldGameTests::outpostSpacing),
             new Test("snow_on_paving", TerrainGameTests::snowOnPaving),
             new Test("flat_districts", DistrictGameTests::flatDistricts),
+            new Test("enormous_districts", DistrictGameTests::enormousDistricts),
             new Test("mountain_districts", DistrictGameTests::mountainDistricts),
             new Test("overworld_candidates", OverworldGameTests::overworldCandidates)
     );
@@ -60,10 +63,10 @@ public final class SectGameTests {
     }
 
     private static void registerTests(RegisterGameTestsEvent event) {
-        Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(SectWorldgen.id("worldgen"));
+        Holder<TestEnvironmentDefinition<?>> environment = event.registerEnvironment(Sect.id("worldgen"));
         for (Test test : TESTS) {
-            Identifier name = SectWorldgen.id(test.name());
-            TestData<Holder<TestEnvironmentDefinition<?>>> info = new TestData<>(environment, SectWorldgen.id(test.structure()), 100, 0, true);
+            Identifier name = Sect.id(test.name());
+            TestData<Holder<TestEnvironmentDefinition<?>>> info = new TestData<>(environment, Sect.id(test.structure()), 100, 0, true);
             event.registerTest(name, new FunctionGameTestInstance(ResourceKey.create(Registries.TEST_FUNCTION, name), info));
         }
     }

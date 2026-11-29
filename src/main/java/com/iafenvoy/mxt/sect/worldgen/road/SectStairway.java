@@ -1,0 +1,494 @@
+package com.iafenvoy.mxt.sect.worldgen.road;
+
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraces;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+
+import java.util.*;
+import java.util.function.Predicate;
+
+public final class SectStairway extends StructurePiece {
+    public static final int HALF_WIDTH = 3;
+    private static final int MIN_SWITCHBACK_RISE = 3;
+    private static final int MAX_SWITCHBACK_RISE = 15;
+    private static final int SWITCHBACK_CUT = 3;
+    private static final int SWITCHBACK_FILL = 8;
+    private static final int HEADROOM = 3;
+    private static final int RAIL = 8;
+    private static final int RAIL_CONNECTION_SHIFT = 4;
+    private static final int RAIL_CONNECTION_MASK = 15;
+    private static final int CORNER_LAMP = 1 << 8;
+    private final int[] treads;
+    private final boolean slabs;
+
+    public SectStairway(List<Tread> surface) {
+        this(surface, true);
+    }
+
+    public SectStairway(List<Tread> surface, boolean slabs) {
+        super(SectStructurePieceTypes.STAIRWAY.get(), 0, bounds(surface));
+        this.slabs = slabs;
+        this.treads = new int[surface.size() * 4];
+        for (int i = 0; i < surface.size(); i++) {
+            Tread tread = surface.get(i);
+            BlockPos pos = tread.position();
+            this.treads[i * 4] = pos.getX();
+            this.treads[i * 4 + 1] = pos.getY();
+            this.treads[i * 4 + 2] = pos.getZ();
+            int rise = tread.rise() == null ? 0 : tread.rise().get3DDataValue() + 1;
+            int rail = tread.rail() ? RAIL | tread.railConnections() << RAIL_CONNECTION_SHIFT : 0;
+            this.treads[i * 4 + 3] = rise | rail | (tread.cornerLamp() ? CORNER_LAMP : 0);
+        }
+    }
+
+    public SectStairway(CompoundTag tag) {
+        super(SectStructurePieceTypes.STAIRWAY.get(), tag);
+        this.treads = tag.getIntArray("treads").orElseThrow();
+        this.slabs = tag.getBooleanOr("slabs", false);
+        if (!tag.getBooleanOr("rail_shapes", false)) this.restoreRailShapes();
+    }
+
+    @Override
+    protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, CompoundTag tag) {
+        tag.putIntArray("treads", this.treads);
+        tag.putBoolean("rail_shapes", true);
+        tag.putBoolean("slabs", this.slabs);
+    }
+
+    private void restoreRailShapes() {
+        Map<BlockPos, Tread> floor = new HashMap<>();
+        for (int i = 0; i < this.treads.length; i += 4) {
+            BlockPos position = new BlockPos(this.treads[i], this.treads[i + 1], this.treads[i + 2]);
+            floor.put(position.atY(0), new Tread(position, null, (this.treads[i + 3] & RAIL) != 0 ? 0 : -1));
+        }
+        for (int i = 0; i < this.treads.length; i += 4)
+            if ((this.treads[i + 3] & RAIL) != 0) {
+                BlockPos position = new BlockPos(this.treads[i], this.treads[i + 1], this.treads[i + 2]);
+                this.treads[i + 3] |= railConnections(position, floor) << RAIL_CONNECTION_SHIFT;
+            }
+    }
+
+    @Override
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunk, @NonNull ChunkPos position, @NonNull BlockPos pivot) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < this.treads.length; i += 4) {
+            int x = this.treads[i], y = this.treads[i + 1], z = this.treads[i + 2], flags = this.treads[i + 3];
+            if (!chunk.intersects(x, z, x, z)) continue;
+            SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y,
+                    y + (this.slabs ? SectTerrain.MAX_ROAD_CUT : HEADROOM), true);
+            BlockPos.MutableBlockPos floor = cursor.set(x, y, z);
+            level.setBlock(floor.below(2), Blocks.ANDESITE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(floor.below(), Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_CLIENTS);
+            int rise = flags & 7;
+            BlockState surface = Blocks.POLISHED_ANDESITE.defaultBlockState();
+            if (rise != 0)
+                surface = this.slabs ? Blocks.POLISHED_ANDESITE_SLAB.defaultBlockState() : Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.from3DDataValue(rise - 1));
+            level.setBlock(floor, surface, Block.UPDATE_CLIENTS);
+        }
+        for (int i = 0; i < this.treads.length; i += 4) {
+            int x = this.treads[i], z = this.treads[i + 2], flags = this.treads[i + 3];
+            if ((flags & RAIL) != 0 && chunk.intersects(x, z, x, z)) {
+                int connections = flags >>> RAIL_CONNECTION_SHIFT & RAIL_CONNECTION_MASK;
+                BlockPos.MutableBlockPos post = cursor.set(x, this.treads[i + 1] + 1, z);
+                SectRailings.placeFence(level, post, connections);
+                if ((flags & CORNER_LAMP) != 0 || SectRailings.isLampPosition(post, connections))
+                    SectRailings.placeLamp(level, post.below());
+            }
+        }
+    }
+
+    public boolean covers(BlockPos pos) {
+        for (int i = 0; i < this.treads.length; i += 4)
+            if (this.treads[i] == pos.getX() && this.treads[i + 1] == pos.getY() && this.treads[i + 2] == pos.getZ())
+                return true;
+        return false;
+    }
+
+    static Optional<SectStairway> detour(Structure.GenerationContext context, List<BoundingBox> obstacles, List<SectStreetLayout.End> ends, SectTerrain.Ground terrain) {
+        for (SectStreetLayout.End start : ends) {
+            for (SectStreetLayout.End end : ends) {
+                if (start.facing().getOpposite() != end.facing() || ends.stream().anyMatch(other -> other != start && other != end && other.connected()))
+                    continue;
+                Optional<Route> route = plan(start.position(), end.position(), end.facing(), terrain, pos ->
+                        canReach(context.chunkPos(), pos) && obstacles.stream().noneMatch(box ->
+                                box.intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ())));
+                if (route.isPresent()) return Optional.of(new SectStairway(route.get().surface()));
+            }
+        }
+        return Optional.empty();
+    }
+
+    public static boolean canReach(ChunkPos source, BlockPos pos) {
+        return Math.abs(Math.floorDiv(pos.getX(), 16) - source.x()) <= 8 && Math.abs(Math.floorDiv(pos.getZ(), 16) - source.z()) <= 8;
+    }
+
+    public static Optional<Route> plan(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
+        int distance = (end.getX() - start.getX()) * forward.getStepX() + (end.getZ() - start.getZ()) * forward.getStepZ();
+        if (distance < 25 || Math.abs(end.getY() - start.getY()) < 5 || !start.atY(0).relative(forward, distance).equals(end.atY(0)))
+            return Optional.empty();
+        int firstTurn = distance / 2;
+        int backtrack = Math.clamp(distance / 8, 8, 16);
+        int returnTurn = firstTurn - backtrack;
+        int lastTurn = firstTurn + backtrack;
+        for (int separation : new int[]{9, 12, 15}) {
+            for (Direction side : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
+                BlockPos origin = start.atY(0);
+                List<BlockPos> waypoints = List.of(origin, origin.relative(forward, firstTurn),
+                        origin.relative(forward, firstTurn).relative(side, separation),
+                        origin.relative(forward, returnTurn).relative(side, separation),
+                        origin.relative(forward, returnTurn).relative(side, separation * 2),
+                        origin.relative(forward, lastTurn).relative(side, separation * 2),
+                        origin.relative(forward, lastTurn), end.atY(0));
+                Optional<Route> route = fit(waypoints, start.getY(), end.getY(), terrain, allowed, 0);
+                if (route.isPresent()) return route;
+            }
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<Route> bend(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain) {
+        int forwardDistance = (end.getX() - start.getX()) * forward.getStepX() + (end.getZ() - start.getZ()) * forward.getStepZ();
+        BlockPos origin = start.atY(0);
+        BlockPos finish = end.atY(0);
+        for (int offset : new int[]{0, -8, 8, -16, 16, -24, 24}) {
+            int middle = forwardDistance / 2 + offset;
+            if (middle < 2 * HALF_WIDTH + 1 || forwardDistance - middle < 2 * HALF_WIDTH + 1) continue;
+            BlockPos firstTurn = origin.relative(forward, middle);
+            BlockPos secondTurn = finish.relative(forward.getOpposite(), forwardDistance - middle);
+            Optional<Route> route = fit(List.of(origin, firstTurn, secondTurn, finish), start.getY(), end.getY(), terrain,
+                    _ -> true, 2);
+            if (route.isPresent()) return route;
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<Route> bypass(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain,
+                                         Predicate<BlockPos> allowed, Predicate<Route> splittable) {
+        int distance = (end.getX() - start.getX()) * forward.getStepX() + (end.getZ() - start.getZ()) * forward.getStepZ();
+        if (distance < 32) return Optional.empty();
+        int fold = Math.clamp(distance / 8, 7, 15);
+        for (int separation : new int[]{8, 16, 24}) {
+            for (Direction side : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
+                for (int shift : new int[]{0, -fold, fold}) {
+                    List<BlockPos> waypoints = switchbackTurns(start.atY(0), end.atY(0), forward, side, distance,
+                            distance / 2 + shift, fold, separation, false);
+                    Optional<Route> route = fit(waypoints, start.getY(), end.getY(), terrain, allowed, 2).filter(splittable);
+                    if (route.isPresent()) return route;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    public static Optional<Route> connect(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
+        return fit(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(), waypoints.getLast().getY(),
+                terrain, allowed, SectTerraces.DISTRICT_MAX_FILL - SectTerraces.MAX_FILL);
+    }
+
+    public static Optional<Route> switchbacks(BlockPos start, BlockPos end, Direction forward, SectTerrain.Ground terrain,
+                                              Predicate<BlockPos> allowed, Predicate<Route> splittable) {
+        int rise = Math.abs(end.getY() - start.getY());
+        if (rise < MIN_SWITCHBACK_RISE || rise > MAX_SWITCHBACK_RISE) return Optional.empty();
+        int distance = (end.getX() - start.getX()) * forward.getStepX() + (end.getZ() - start.getZ()) * forward.getStepZ();
+        if (distance < 32) return Optional.empty();
+        BlockPos origin = start.atY(0);
+        BlockPos finish = end.atY(0);
+        int middle = distance / 2;
+        int fold = Math.clamp(distance / 8, 7, 15);
+        Route best = null;
+        int bestCost = Integer.MAX_VALUE;
+        for (int separation : new int[]{6, 9, 12}) {
+            for (Direction side : List.of(forward.getClockWise(), forward.getCounterClockWise())) {
+                for (int shift : new int[]{0, -fold, fold}) {
+                    for (boolean folded : new boolean[]{true, false}) {
+                        List<BlockPos> waypoints = switchbackTurns(origin, finish, forward, side, distance,
+                                middle + shift, fold, separation, folded);
+                        GradedPath path = grade(waypoints, start.getY(), end.getY(), terrain, allowed, 0, true);
+                        if (path == null) continue;
+                        int cost = path.cost() + 2 * path.rows().size();
+                        if (cost >= bestCost) continue;
+                        Optional<Route> route = rasterize(path.rows(), path.heights(), terrain, true).filter(splittable);
+                        if (route.isPresent()) {
+                            best = route.get();
+                            bestCost = cost;
+                        }
+                    }
+                }
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static List<BlockPos> switchbackTurns(BlockPos origin, BlockPos finish, Direction forward, Direction side,
+                                                  int distance, int middle, int fold, int separation, boolean folded) {
+        int entryRow = Math.clamp(middle - (folded ? 0 : fold), folded ? fold + 4 : 5, distance - 12);
+        int exitRow = Math.clamp(middle + (folded ? fold : 2L * fold), entryRow + 5, distance - 5);
+        BlockPos entry = origin.relative(forward, entryRow);
+        BlockPos exit = finish.relative(forward.getOpposite(), distance - exitRow);
+        BlockPos firstTurn = entry.relative(side, separation);
+        List<BlockPos> turns = new ArrayList<>(8);
+        Collections.addAll(turns, origin, entry, firstTurn);
+        BlockPos lastTurn = firstTurn.relative(forward, exitRow - entryRow);
+        if (folded) {
+            BlockPos returnTurn = firstTurn.relative(forward.getOpposite(), fold);
+            Collections.addAll(turns, returnTurn, returnTurn.relative(side, separation));
+            lastTurn = lastTurn.relative(side, separation);
+        }
+        if (!lastTurn.equals(exit)) Collections.addAll(turns, lastTurn, exit);
+        turns.add(finish);
+        return turns;
+    }
+
+    private static Optional<Route> fit(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain,
+                                       Predicate<BlockPos> allowed, int terrainAllowance) {
+        GradedPath path = grade(waypoints, startY, endY, terrain, allowed, terrainAllowance, false);
+        return path == null ? Optional.empty() : rasterize(path.rows(), path.heights(), terrain, false);
+    }
+
+    private static @Nullable GradedPath grade(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain,
+                                              Predicate<BlockPos> allowed, int terrainAllowance, boolean narrow) {
+        List<BlockPos> line = new ArrayList<>();
+        List<Integer> bends = new ArrayList<>();
+        for (int i = 0; i < waypoints.size() - 1; i++) {
+            BlockPos from = waypoints.get(i), to = waypoints.get(i + 1);
+            Direction heading = direction(from, to);
+            if (i > 0) bends.add(line.size());
+            for (BlockPos tile = from; !tile.equals(to); tile = tile.relative(heading)) line.add(tile);
+        }
+        line.add(waypoints.getLast());
+
+        int sign = endY >= startY ? 1 : -1;
+        List<Row> rows = new ArrayList<>(line.size());
+        int[] lower = new int[line.size()];
+        int[] upper = new int[line.size()];
+        int[] rise = new int[line.size()];
+        int cut = narrow ? SWITCHBACK_CUT : SectTerrain.MAX_ROAD_CUT;
+        int fill = narrow ? SWITCHBACK_FILL : SectTerraces.MAX_FILL + terrainAllowance;
+        for (int i = 0; i < line.size(); i++) {
+            BlockPos center = line.get(i);
+            Direction heading = direction(center, i + 1 == line.size() ? line.get(i - 1) : line.get(i + 1));
+            List<BlockPos> floor = row(center, heading, bends.contains(i), narrow);
+            Land land = sample(floor, terrain, allowed);
+            if (land == null) return null;
+            rows.add(new Row(center, heading, floor, land));
+            int minDeck = land.high() - cut;
+            int maxDeck = land.low() + fill;
+            lower[i] = sign > 0 ? minDeck : -maxDeck;
+            upper[i] = sign > 0 ? maxDeck : -minDeck;
+            if (lower[i] > upper[i]) return null;
+            int landing = narrow ? 3 : HALF_WIDTH + 1;
+            if (i > 0 && i < line.size() - 1 && (narrow || i % 2 == 0) && canRise(i, bends, landing)) rise[i] = 1;
+        }
+        int length = rows.size();
+        if (!narrow) {
+            int[] land = rows.stream().mapToInt(row -> row.land().mean() * sign).toArray();
+            int[] heights = SectTerrain.gradeDryRoad(lower, upper, rise, land, startY * sign, endY * sign);
+            if (heights.length == 0) return null;
+            for (int i = 0; i < heights.length; i++) heights[i] *= sign;
+            return new GradedPath(rows, heights, 0);
+        }
+        if (!pin(lower, upper, 0, startY * sign) || !pin(lower, upper, length - 1, endY * sign)) return null;
+        for (int i = length - 2; i >= 0; i--) {
+            lower[i] = Math.max(lower[i], lower[i + 1] - rise[i + 1]);
+            upper[i] = Math.min(upper[i], upper[i + 1]);
+            if (lower[i] > upper[i]) return null;
+        }
+        return smoothSwitchback(rows, lower, upper, rise, startY, endY, sign);
+    }
+
+    private static boolean canRise(int index, List<Integer> bends, int landing) {
+        return bends.stream().noneMatch(bend -> Math.abs(bend - index) <= landing);
+    }
+
+    private static List<BlockPos> row(BlockPos center, Direction heading, boolean bend, boolean narrow) {
+        ArrayList<BlockPos> result = new ArrayList<>();
+        int min = narrow ? -1 : -HALF_WIDTH;
+        int max = narrow ? 2 : HALF_WIDTH;
+        if (bend)
+            for (int dx = min; dx <= max; dx++)
+                for (int dz = min; dz <= max; dz++)
+                    result.add(center.offset(dx, 0, dz));
+        else {
+            Direction across = narrow ? (heading.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST) : heading.getClockWise();
+            for (int width = min; width <= max; width++) result.add(center.relative(across, width));
+        }
+        return result;
+    }
+
+    private static @Nullable Land sample(List<BlockPos> floor, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
+        int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE, sum = 0;
+        for (BlockPos cell : floor) {
+            if (!allowed.test(cell) || terrain.waterDepth(cell.getX(), cell.getZ()) > 0) return null;
+            int ground = terrain.at(cell.getX(), cell.getZ());
+            low = Math.min(low, ground);
+            high = Math.max(high, ground);
+            sum += ground;
+        }
+        return new Land(low, high, Math.floorDiv(sum, floor.size()));
+    }
+
+    private static GradedPath smoothSwitchback(List<Row> rows, int[] lower, int[] upper, int[] rise,
+                                               int startY, int endY, int sign) {
+        // Each row chooses a level tread or a single step towards the destination. Charge more
+        // for consecutive steps, while leaving them available where the hillside needs them.
+        int length = rows.size();
+        int maxCost = Integer.MAX_VALUE / 2;
+        byte[][] steps = new byte[length - 1][];
+        int[] nextCosts = new int[2];
+        for (int i = length - 2; i >= 0; i--) {
+            int[] costs = new int[2 * (upper[i] - lower[i] + 1)];
+            steps[i] = new byte[costs.length];
+            Land land = rows.get(i).land();
+            int ideal = startY + (int) Math.round((endY - startY) * (double) i / (length - 1));
+            for (int height = lower[i]; height <= upper[i]; height++) {
+                int y = height * sign;
+                int cut = Math.max(0, land.high() - y);
+                int rowCost = 3 * cut * cut + 3 * Math.abs(land.mean() - y) + Math.abs(ideal - y);
+                int index = 2 * (height - lower[i]);
+                for (int previous = 0; previous <= 1; previous++) {
+                    int best = maxCost;
+                    for (int change = 0; change <= rise[i + 1]; change++) {
+                        int next = height + change;
+                        if (next < lower[i + 1] || next > upper[i + 1]) continue;
+                        int cost = nextCosts[2 * (next - lower[i + 1]) + change] + 4 * previous * change;
+                        if (cost < best) {
+                            best = cost;
+                            steps[i][index + previous] = (byte) change;
+                        }
+                    }
+                    costs[index + previous] = best + rowCost;
+                }
+            }
+            nextCosts = costs;
+        }
+        int[] heights = new int[length];
+        int height = startY * sign;
+        int previous = 0;
+        for (int i = 0; i < steps.length; i++) {
+            heights[i] = height * sign;
+            previous = steps[i][2 * (height - lower[i]) + previous];
+            height += previous;
+        }
+        heights[length - 1] = endY;
+        return new GradedPath(rows, heights, nextCosts[0]);
+    }
+
+    private static boolean pin(int[] lower, int[] upper, int at, int y) {
+        if (y < lower[at] || y > upper[at]) return false;
+        lower[at] = upper[at] = y;
+        return true;
+    }
+
+    private static Optional<Route> rasterize(List<Row> rows, int[] heights, SectTerrain.Ground terrain, boolean narrow) {
+        Map<BlockPos, Tread> floor = new HashMap<>();
+        List<BlockPos> line = new ArrayList<>(rows.size());
+        Set<BlockPos> openings = new HashSet<>();
+        openings.addAll(rows.getFirst().floor());
+        openings.addAll(rows.getLast().floor());
+        for (int i = 0; i < rows.size(); i++) {
+            Row row = rows.get(i);
+            int y = heights[i];
+            line.add(row.center().atY(y));
+            Direction rise = null;
+            if (i > 0 && heights[i - 1] < y)
+                rise = direction(rows.get(i - 1).center(), row.center());
+            else if (i + 1 < rows.size() && heights[i + 1] < y)
+                rise = direction(rows.get(i + 1).center(), row.center());
+            for (BlockPos tile : row.floor()) {
+                int dx = tile.getX() - row.center().getX();
+                int dz = tile.getZ() - row.center().getZ();
+                int across = row.heading().getAxis() == Direction.Axis.X ? dz : dx;
+                boolean border = narrow ? across == -1 || across == 2 : Math.abs(dx) == HALF_WIDTH || Math.abs(dz) == HALF_WIDTH;
+                Tread tread = new Tread(tile.atY(y), border ? null : rise, -1);
+                Tread previous = floor.putIfAbsent(tile, tread);
+                if (previous != null && previous.position().getY() != y) return Optional.empty();
+            }
+        }
+        floor.replaceAll((column, tread) -> {
+            if (openings.contains(column)) return tread;
+            if (tread.rise() == null && innerCorner(column, tread.position().getY(), floor))
+                return new Tread(tread.position(), null, 0, true);
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                BlockPos outside = column.relative(direction);
+                if (!floor.containsKey(outside) && (narrow || tread.position().getY() - terrain.at(outside.getX(), outside.getZ()) >= 3))
+                    return new Tread(tread.position(), tread.rise(), 0);
+            }
+            return tread;
+        });
+        List<Tread> surface = floor.values().stream()
+                .map(tread -> tread.rail() ? new Tread(tread.position(), tread.rise(), railConnections(tread.position(), floor), tread.cornerLamp()) : tread)
+                .sorted(Comparator.comparing(Tread::position))
+                .toList();
+        return Optional.of(new Route(List.copyOf(line), surface));
+    }
+
+    private static boolean innerCorner(BlockPos column, int height, Map<BlockPos, Tread> floor) {
+        int missingDiagonals = 0;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            Tread adjacent = floor.get(column.relative(side));
+            if (adjacent == null || adjacent.position().getY() != height) return false;
+            if (!floor.containsKey(column.relative(side).relative(side.getClockWise()))) missingDiagonals++;
+        }
+        return missingDiagonals == 1;
+    }
+
+    private static int railConnections(BlockPos position, Map<BlockPos, Tread> floor) {
+        return SectRailings.connections(position.atY(0), floor::containsKey, neighbor -> {
+            Tread other = floor.get(neighbor);
+            return other != null && other.rail() && Math.abs(other.position().getY() - position.getY()) <= 1;
+        });
+    }
+
+    static Direction direction(BlockPos from, BlockPos to) {
+        if (from.getX() != to.getX()) return to.getX() > from.getX() ? Direction.EAST : Direction.WEST;
+        return to.getZ() > from.getZ() ? Direction.SOUTH : Direction.NORTH;
+    }
+
+    private static BoundingBox bounds(List<Tread> surface) {
+        return BoundingBox.encapsulatingPositions(surface.stream().map(Tread::position).toList()).orElseThrow()
+                .inflatedBy(0, SectGroundPiece.FOUNDATION_DEPTH + 2, 0);
+    }
+
+    private record Land(int low, int high, int mean) {
+    }
+
+    private record Row(BlockPos center, Direction heading, List<BlockPos> floor, Land land) {
+    }
+
+    private record GradedPath(List<Row> rows, int[] heights, int cost) {
+    }
+
+    public record Tread(BlockPos position, Direction rise, int railConnections, boolean cornerLamp) {
+        public Tread(BlockPos position, Direction rise, int railConnections) {
+            this(position, rise, railConnections, false);
+        }
+
+        public boolean rail() {
+            return this.railConnections >= 0;
+        }
+    }
+
+    public record Route(List<BlockPos> line, List<Tread> surface) {
+        public BoundingBox bounds() {
+            return SectStairway.bounds(this.surface);
+        }
+    }
+}

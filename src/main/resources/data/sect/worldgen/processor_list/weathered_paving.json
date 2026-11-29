@@ -24,6 +24,9 @@
     },
     {
       "processor_type": "sect:wall_connections"
+    },
+    {
+      "processor_type": "sect:lantern_support"
     }
   ]
 }

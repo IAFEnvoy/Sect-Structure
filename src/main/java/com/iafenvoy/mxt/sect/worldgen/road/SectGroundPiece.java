@@ -1,6 +1,8 @@
-package com.iafenvoy.mxt.sect.worldgen;
+package com.iafenvoy.mxt.sect.worldgen.road;
 
-import com.iafenvoy.mxt.sect.registry.SectWorldgen;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -27,9 +29,15 @@ public final class SectGroundPiece extends StructurePiece {
     private final boolean alongX;
 
     public SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis) {
-        super(SectWorldgen.GROUND.get(), 0, new BoundingBox(template.minX(), template.minY() - FOUNDATION_DEPTH,
-                template.minZ(), template.maxX(), Math.max(template.maxY(), template.minY() + SectTerrain.RETAINING_DEPTH),
-                template.maxZ()));
+        this(template, bridge, axis, SectTerrain.RETAINING_DEPTH);
+    }
+
+    public static SectGroundPiece road(BoundingBox template, boolean bridge, Direction.Axis axis) {
+        return new SectGroundPiece(template, bridge, axis, LargeSectStructure.DECK_HEIGHT + SectTerrain.MAX_ROAD_CUT);
+    }
+
+    private SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis, int clearanceFromBase) {
+        super(SectStructurePieceTypes.GROUND.get(), 0, new BoundingBox(template.minX(), template.minY() - FOUNDATION_DEPTH, template.minZ(), template.maxX(), Math.max(template.maxY(), template.minY() + clearanceFromBase), template.maxZ()));
         this.bottom = template.minY();
         this.deck = template.minY() + LargeSectStructure.DECK_HEIGHT;
         this.bridge = bridge;
@@ -37,7 +45,7 @@ public final class SectGroundPiece extends StructurePiece {
     }
 
     public SectGroundPiece(CompoundTag tag) {
-        super(SectWorldgen.GROUND.get(), tag);
+        super(SectStructurePieceTypes.GROUND.get(), tag);
         this.bottom = tag.getIntOr("bottom", this.boundingBox.minY() + SectTerrain.RETAINING_DEPTH);
         this.deck = tag.getIntOr("deck", this.bottom + 1);
         this.bridge = tag.getBooleanOr("bridge", false);
@@ -57,27 +65,20 @@ public final class SectGroundPiece extends StructurePiece {
     }
 
     @Override
-    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
-                            BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        for (int x = Math.max(this.boundingBox.minX(), chunkBounds.minX()); x <= Math.min(this.boundingBox.maxX(), chunkBounds.maxX()); x++) {
+        for (int x = Math.max(this.boundingBox.minX(), chunkBounds.minX()); x <= Math.min(this.boundingBox.maxX(), chunkBounds.maxX()); x++)
             for (int z = Math.max(this.boundingBox.minZ(), chunkBounds.minZ()); z <= Math.min(this.boundingBox.maxZ(), chunkBounds.maxZ()); z++) {
                 boolean support = !this.bridge || isPier(this.boundingBox, this.alongX ? Direction.Axis.X : Direction.Axis.Z, x, z);
                 prepareColumn(level, pos, x, z, this.bottom, this.deck, this.boundingBox.maxY(), support);
             }
-        }
     }
 
-    static void prepareColumn(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z,
-                              int bottom, int deck, int top, boolean support) {
-        if (support) {
-            fillDown(level, pos, x, z, bottom, Blocks.STONE_BRICKS, Blocks.STONE_BRICKS);
-        }
-        for (int y = Math.max(deck + 1, level.getMinY()); y <= Math.min(top, level.getMaxY()); y++) {
-            if (!level.isEmptyBlock(pos.set(x, y, z))) {
+    static void prepareColumn(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int bottom, int deck, int top, boolean support) {
+        if (support) fillDown(level, pos, x, z, bottom, Blocks.STONE_BRICKS, Blocks.STONE_BRICKS);
+        for (int y = Math.max(deck + 1, level.getMinY()); y <= Math.min(top, level.getMaxY()); y++)
+            if (!level.isEmptyBlock(pos.set(x, y, z)))
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-            }
-        }
     }
 
     static void placePier(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int deck, Block shaft) {
@@ -85,18 +86,13 @@ public final class SectGroundPiece extends StructurePiece {
         fillDown(level, pos, x, z, deck, cap, shaft);
     }
 
-    private static void fillDown(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int bottom,
-                                 Block cap, Block shaft) {
+    private static void fillDown(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int bottom, Block cap, Block shaft) {
         for (int y = Math.min(bottom - 1, level.getMaxY()); y >= Math.max(level.getMinY(), bottom - FOUNDATION_DEPTH); y--) {
             BlockState state = level.getBlockState(pos.set(x, y, z));
             Block material = y == bottom - 1 ? cap : shaft;
-            if (state.is(material)) {
-                continue;
-            }
-            if (state.isFaceSturdy(level, pos, Direction.UP) && state.getFluidState().isEmpty()
-                    && !state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS)) {
+            if (state.is(material)) continue;
+            if (state.isFaceSturdy(level, pos, Direction.UP) && state.getFluidState().isEmpty() && !state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS))
                 break;
-            }
             level.setBlock(pos, material.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
     }

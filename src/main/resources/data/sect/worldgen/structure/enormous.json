@@ -1,0 +1,8 @@
+{
+  "type": "sect:large_sect",
+  "biomes": "#sect:has_structure/large",
+  "step": "surface_structures",
+  "spawn_overrides": {},
+  "terrain_adaptation": "none",
+  "district": false
+}
