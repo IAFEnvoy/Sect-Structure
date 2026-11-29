@@ -231,8 +231,7 @@ public final class SectShortcuts {
                     && !state.is(Blocks.CHISELED_STONE_BRICKS)
                     && !(state.is(Blocks.JIGSAW) && block.nbt() != null
                     && block.nbt().getStringOr("final_state", "").equals("minecraft:polished_andesite"))) return null;
-            return this.street == null ? pos.atY(this.owner.getPosition().getY() + DECK)
-                    : this.street.deckAt(this.owner.getPosition(), pos).orElse(null);
+            return this.street == null ? pos.atY(this.owner.getPosition().getY() + DECK) : this.street.deckAt(this.owner.getPosition(), pos).orElse(null);
         }
 
         private int clearance(BlockPos deck, boolean mayOpenCurb) {

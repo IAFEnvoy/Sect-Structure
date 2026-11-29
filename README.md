@@ -4,6 +4,8 @@ Follow a lantern-lit stone path through a mountain gate and into a cultivation s
 compounds to Minecraft's Overworld, from quiet garden courtyards to sprawling settlements with bridges, temple halls,
 and winding mountain stairs.
 
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/1.webp)
+
 ## What you'll find
 
 - **Four sizes of sect.** Small sects group a few buildings around a garden. Medium sects link courtyards with branching
@@ -17,14 +19,20 @@ and winding mountain stairs.
 
 ## How to play
 
-Use **Minecraft 26.1.2** with **NeoForge 26.1.2.99 or newer**. Install Sect and make sure a compatible NeoForge build of
-Ultramarine is installed, if your download or launcher hasn't already supplied it. Ultramarine provides the
-architectural blocks used by the structures. For multiplayer, both the server and players need the
-mods. [Ultramarine project](https://github.com/LocusAzzurro/Ultramarine)
-
 Start an Overworld with **Generate Structures** enabled. In an existing world, explore newly generated chunks. Look for
 sects in biomes such as plains, meadows, and cherry groves. Larger ones can also appear in forests and mountain biomes.
 
 If you have permission to use commands, try `/locate structure sect:large` for a large sect's entrance or
 `/locate structure sect:enormous` for the biggest size. `/locate structure #sect:all` searches all Sect structures,
 including outer districts.
+
+**Note: Since Ultramarine don't publish 26.1.2 version, this mod Jar-in-Jar own compiled version. This will be removed
+once they release official version.**
+
+## Gallery
+
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/2.webp)
+
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/3.webp)
+
+![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/main/img/4.webp)
