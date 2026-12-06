@@ -1,6 +1,6 @@
 {
   "type": "sect:large_sect",
-  "biomes": "#minecraft:is_overworld",
+  "biomes": "#sect:has_structure/district",
   "step": "surface_structures",
   "spawn_overrides": {},
   "terrain_adaptation": "none",

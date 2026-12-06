@@ -136,6 +136,10 @@ final class DistrictGameTests {
         helper.assertTrue(coreCodec.parse(JsonOps.INSTANCE, invalidGrid).error().isPresent(), "Separation must be smaller than spacing");
         helper.assertTrue(coreCodec.parse(JsonOps.INSTANCE, JsonParser.parseString("{\"size\":\"enormous\"}")).error().isPresent(),
                 "A named size is insufficient to define a placement");
+        JsonObject invalidCultivation = encoded.deepCopy();
+        invalidCultivation.addProperty("cultivation_spacing", core.separation());
+        helper.assertTrue(coreCodec.parse(JsonOps.INSTANCE, invalidCultivation).error().isPresent(),
+                "The cultivation grid must also leave room for separation");
         Codec<SectPlacement> codec = SectPlacement.DISTINCT_CODEC.codec();
         int previousDepth = -1;
         for (int iterations : new int[]{0, 2, 16}) {

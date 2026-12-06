@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    "sect:frostpine_valley",
+    "sect:frozen_river",
+    "sect:ochre_dunes",
+    "sect:sunbaked_mesa",
+    "#minecraft:is_overworld",
+    "#minecraft:is_nether",
+    "sect:bamboo_valley",
+    "sect:cloud_pine_highlands",
+    "sect:froststone_peaks",
+    "sect:green_river",
+    "sect:tidal_shore",
+    "sect:shallow_sea",
+    "sect:endless_sea",
+    "sect:blazing_forbidden_land"
+  ]
+}

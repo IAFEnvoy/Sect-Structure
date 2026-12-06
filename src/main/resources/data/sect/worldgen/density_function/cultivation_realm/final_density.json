@@ -1,0 +1,50 @@
+{
+  "type": "minecraft:min",
+  "argument1": {
+    "type": "minecraft:squeeze",
+    "argument": {
+      "type": "minecraft:mul",
+      "argument1": 0.64,
+      "argument2": {
+        "type": "minecraft:interpolated",
+        "argument": {
+          "type": "minecraft:blend_density",
+          "argument": {
+            "type": "minecraft:add",
+            "argument1": 0.1171875,
+            "argument2": {
+              "type": "minecraft:mul",
+              "argument1": {
+                "type": "minecraft:y_clamped_gradient",
+                "from_y": -64,
+                "to_y": -40,
+                "from_value": 0.0,
+                "to_value": 1.0
+              },
+              "argument2": {
+                "type": "minecraft:add",
+                "argument1": -0.1171875,
+                "argument2": "sect:cultivation_realm/caves"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "argument2": {
+    "type": "minecraft:range_choice",
+    "input": "sect:cultivation_realm/depth",
+    "min_inclusive": -1000000.0,
+    "max_exclusive": 1.375,
+    "when_in_range": {
+      "type": "minecraft:range_choice",
+      "input": "sect:cultivation_realm/surface_height",
+      "min_inclusive": -1000000.0,
+      "max_exclusive": 90.0,
+      "when_in_range": 64.0,
+      "when_out_of_range": "minecraft:overworld/caves/noodle"
+    },
+    "when_out_of_range": "minecraft:overworld/caves/noodle"
+  }
+}

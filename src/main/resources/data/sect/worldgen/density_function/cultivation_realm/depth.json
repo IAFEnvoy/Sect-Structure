@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:cache_once",
+  "argument": {
+    "type": "minecraft:add",
+    "argument1": {
+      "type": "minecraft:mul",
+      "argument1": 0.0625,
+      "argument2": "sect:cultivation_realm/surface_height"
+    },
+    "argument2": {
+      "type": "minecraft:y_clamped_gradient",
+      "from_y": -64,
+      "to_y": 320,
+      "from_value": 4.03125,
+      "to_value": -19.96875
+    }
+  }
+}

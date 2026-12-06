@@ -20,6 +20,19 @@ public final class SectGameTests {
     private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(
             Registries.TEST_FUNCTION, "sect");
     private static final List<Test> TESTS = List.of(
+            new Test("cultivation_realm_geography", CultivationRealmGameTests::geography),
+            new Test("cultivation_realm_settings", CultivationRealmGameTests::settings),
+            new Test("cultivation_realm_plate_scaling", CultivationRealmGameTests::plateScaling),
+            new Test("cultivation_realm_domain_limits", CultivationRealmGameTests::domainLimits),
+            new Test("cultivation_realm_salt", CultivationRealmGameTests::salt),
+            new Test("cultivation_realm_relief", CultivationRealmGameTests::relief),
+            new Test("cultivation_realm_sect_forecast", CultivationRealmGameTests::sectForecast),
+            new Test("cultivation_realm_sect_retreat", CultivationRealmGameTests::sectRetreat),
+            new Test("cultivation_realm_compass", CultivationRealmGameTests::compass),
+            new Test("cultivation_realm_atlas", CultivationRealmGameTests::atlas),
+            new Test("cultivation_realm_names", CultivationRealmGameTests::names),
+            new Test("cultivation_realm_exclusive_names", CultivationRealmGameTests::exclusiveNames),
+            new Test("cultivation_realm_grotto", "halls/hall_1", CultivationRealmGameTests::grotto),
             new Test("template_assets", TemplateGameTests::templateAssets),
             new Test("building_clearance_and_lighting", TemplateGameTests::buildingClearanceAndLighting),
             new Test("lantern_slab_supports", TemplateGameTests::lanternSlabSupports),

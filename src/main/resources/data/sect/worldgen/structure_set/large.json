@@ -9,6 +9,7 @@
     "type": "sect:sect_placement",
     "distinct": "sect:large_district",
     "spacing": 80,
+    "cultivation_spacing": 120,
     "separation": 72,
     "salt": 7393711,
     "spread_type": "linear",

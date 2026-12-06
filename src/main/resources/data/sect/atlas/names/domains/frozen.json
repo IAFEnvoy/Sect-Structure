@@ -1,0 +1,37 @@
+{
+  "prefixes": [
+    {"zh_cn": "霜", "en_us": "Frost"},
+    {"zh_cn": "雪", "en_us": "Snow"},
+    {"zh_cn": "寒", "en_us": "Winter"},
+    {"zh_cn": "冰", "en_us": "Ice"},
+    {"zh_cn": "冷", "en_us": "Cold"},
+    {"zh_cn": "白", "en_us": "White"},
+    {"zh_cn": "银", "en_us": "Silver"},
+    {"zh_cn": "凛", "en_us": "Bitter"},
+    {"zh_cn": "冬", "en_us": "Deepwinter"},
+    {"zh_cn": "北", "en_us": "Northern"},
+    {"zh_cn": "凝", "en_us": "Frozen"},
+    {"zh_cn": "素", "en_us": "Pale"}
+  ],
+  "roots": [
+    {"zh_cn": "松", "en_us": "Pine"},
+    {"zh_cn": "岭", "en_us": "Ridge"},
+    {"zh_cn": "峰", "en_us": "Peak"},
+    {"zh_cn": "石", "en_us": "Stone"},
+    {"zh_cn": "河", "en_us": "River"},
+    {"zh_cn": "谷", "en_us": "Vale"},
+    {"zh_cn": "原", "en_us": "Plain"},
+    {"zh_cn": "湖", "en_us": "Lake"},
+    {"zh_cn": "原野", "en_us": "Wilds"},
+    {"zh_cn": "川", "en_us": "Reach"},
+    {"zh_cn": "崖", "en_us": "Cliff"},
+    {"zh_cn": "泉", "en_us": "Spring"},
+    {"zh_cn": "岚", "en_us": "Mist"},
+    {"zh_cn": "林", "en_us": "Grove"},
+    {"zh_cn": "湾", "en_us": "Bay"}
+  ],
+  "suffixes": [
+    {"name": {"zh_cn": "州", "en_us": "Province"}, "weight": 1},
+    {"name": {"zh_cn": "域", "en_us": "Realm"}, "weight": 1}
+  ]
+}

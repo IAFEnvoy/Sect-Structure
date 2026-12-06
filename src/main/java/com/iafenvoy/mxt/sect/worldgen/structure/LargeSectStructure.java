@@ -4,7 +4,11 @@ import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationSiting;
 import com.iafenvoy.mxt.sect.worldgen.road.*;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectPlacementLinks.Link;
 import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraceEdge;
@@ -21,6 +25,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -42,7 +48,8 @@ import java.util.function.Supplier;
 public final class LargeSectStructure extends Structure {
     public static final MapCodec<LargeSectStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             settingsCodec(i),
-            Codec.BOOL.fieldOf("district").forGetter(structure -> structure.district)
+            Codec.BOOL.fieldOf("district").forGetter(structure -> structure.district),
+            CultivationSiting.FIELD.forGetter(structure -> structure.siting)
     ).apply(i, LargeSectStructure::new));
     private static final ResourceKey<StructureTemplatePool> DISTRICT_STREETS = poolKey("district_streets");
     private static final ResourceKey<StructureTemplatePool> CAMPUS_STREETS = poolKey("campus_streets");
@@ -65,10 +72,12 @@ public final class LargeSectStructure extends Structure {
     private static final int SECT_BUFFER = 48;
     private static final Cache<Survey, Supplier<Optional<PlannedSite>>> SITES = CacheBuilder.newBuilder().maximumSize(256).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final boolean district;
+    private final CultivationSiting siting;
 
-    private LargeSectStructure(StructureSettings settings, boolean district) {
+    private LargeSectStructure(StructureSettings settings, boolean district, CultivationSiting siting) {
         super(settings);
         this.district = district;
+        this.siting = siting;
     }
 
     @Override
@@ -80,9 +89,13 @@ public final class LargeSectStructure extends Structure {
         return !this.district;
     }
 
+    CultivationSiting siting() {
+        return this.siting;
+    }
+
     @Override
-    protected @NonNull Optional<GenerationStub> findGenerationPoint(GenerationContext context) {
-        Link link = SectPlacementLinks.get(context.registryAccess()).forStructure(this);
+    protected @NonNull Optional<GenerationStub> findGenerationPoint(@NonNull GenerationContext context) {
+        Link link = SectPlacementLinks.get(context).forStructure(this);
         if (link == null) return Optional.empty();
         List<ChunkPos> roots = link.candidateRoots(context.seed(), context.chunkPos(), this.district);
         if (!this.district)
@@ -118,12 +131,12 @@ public final class LargeSectStructure extends Structure {
     }
 
     public static Optional<SectTerrain.Plan> survey(GenerationContext context, ChunkPos root, ResourceKey<Structure> primary) {
-        return SectPlacementLinks.get(context.registryAccess()).forPrimary(primary)
+        return SectPlacementLinks.get(context).forPrimary(primary)
                 .flatMap(link -> site(context, root, link)).map(PlannedSite::plan);
     }
 
     static Optional<SectTerrain.Plan> survey(GenerationContext context, ChunkPos root, SectPlacement placement) {
-        Link link = SectPlacementLinks.get(context.registryAccess()).forPlacement(placement);
+        Link link = SectPlacementLinks.get(context).forPlacement(placement);
         return link == null ? Optional.empty() : site(context, root, link).map(PlannedSite::plan);
     }
 
@@ -140,6 +153,10 @@ public final class LargeSectStructure extends Structure {
                 context.heightAccessor().getHeight(), root, link);
         Supplier<Optional<PlannedSite>> cached = SITES.getIfPresent(key);
         if (cached != null) return cached.get();
+        if (!allowsRoot(context, root, link)) {
+            SITES.put(key, Optional::empty);
+            return Optional.empty();
+        }
         SectTerrain.Ground districtGround = checkDistrict ? SectTerrain.ground(context) : null;
         // A rejected district chunk says nothing about other districts belonging to this root.
         if (districtGround != null && !SectTerrain.mayHoldDistrict(context, districtGround)) return Optional.empty();
@@ -159,10 +176,20 @@ public final class LargeSectStructure extends Structure {
         })).get();
     }
 
+    private static boolean allowsRoot(GenerationContext context, ChunkPos root, Link link) {
+        SectInfo.Tier tier = SectDomainSects.tier(link.primaryKey().identifier());
+        Climate.Sampler sampler = context.randomState().sampler();
+        if (tier == null || !(context.biomeSource() instanceof CultivationRealmBiomeSource biomes)
+                || !(sampler.continentalness() instanceof CultivationRealmTerrain))
+            return link.primary().siting.allows(context, root);
+        SectForecast.Candidate candidate = SectPlacementLinks.get(context).domainSects.at(context.seed(), CultivationRealmTerrain.plan(sampler), biomes, root);
+        return candidate != null && candidate.tier() == tier;
+    }
+
     private static List<BoundingBox> higherPriorityReservations(GenerationContext context, BlockPos center, Link current) {
         int reach = current.district().districtReachBlocks();
         BoundingBox area = districtBounds(center).inflatedBy(reach, 0, reach);
-        return SectPlacementLinks.get(context.registryAccess()).all().stream()
+        return SectPlacementLinks.get(context).all().stream()
                 .filter(link -> link.takesPriorityOver(current))
                 .flatMap(link -> link.rootsNear(context.seed(), area).stream().flatMap(root -> site(context, root, link).stream()))
                 .flatMap(site -> site.reservations().stream())
@@ -176,7 +203,7 @@ public final class LargeSectStructure extends Structure {
 
     static boolean clearOfCores(GenerationContext context, BoundingBox bounds) {
         BoundingBox reserved = bounds.inflatedBy(SECT_BUFFER, 0, SECT_BUFFER);
-        for (Link link : SectPlacementLinks.get(context.registryAccess()).all()) {
+        for (Link link : SectPlacementLinks.get(context).all()) {
             for (ChunkPos root : link.rootsNear(context.seed(), reserved)) {
                 BoundingBox area = districtBounds(root.getMiddleBlockPosition(0));
                 if (reserved.intersects(area.minX(), area.minZ(), area.maxX(), area.maxZ()) && site(context, root, link).isPresent())
@@ -189,7 +216,7 @@ public final class LargeSectStructure extends Structure {
     public static boolean clearOfDistricts(GenerationContext context, BoundingBox bounds) {
         // Check the same layout the large sect would generate, even if its districts have not loaded yet.
         BoundingBox reserved = bounds.inflatedBy(SECT_BUFFER, 0, SECT_BUFFER);
-        for (Link link : SectPlacementLinks.get(context.registryAccess()).all()) {
+        for (Link link : SectPlacementLinks.get(context).all()) {
             for (ChunkPos root : link.rootsNear(context.seed(), reserved)) {
                 Optional<PlannedSite> site = site(context, root, link);
                 if (site.isPresent() && site.get().reservations().stream()
@@ -224,8 +251,9 @@ public final class LargeSectStructure extends Structure {
     }
 
     private static boolean permitsRoot(GenerationContext context, BlockPos position, Structure primary) {
-        return primary.biomes().contains(context.biomeSource().getNoiseBiome(QuartPos.fromBlock(position.getX()), QuartPos.fromBlock(position.getY()),
-                QuartPos.fromBlock(position.getZ()), context.randomState().sampler()));
+        Holder<Biome> biome = context.biomeSource().getNoiseBiome(QuartPos.fromBlock(position.getX()), QuartPos.fromBlock(position.getY()),
+                QuartPos.fromBlock(position.getZ()), context.randomState().sampler());
+        return primary.biomes().contains(biome) && CultivationSiting.permitsPrimaryBiome(context, biome);
     }
 
     private static Optional<GenerationStub> districtAnchor(GenerationContext context, BlockPos center, int stage) {

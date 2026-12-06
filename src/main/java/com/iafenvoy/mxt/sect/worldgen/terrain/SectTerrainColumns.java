@@ -4,6 +4,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.mixin.NoiseBasedChunkGeneratorAccessor;
 import com.iafenvoy.mxt.sect.mixin.NoiseChunkAccessor;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.world.level.ChunkPos;
@@ -33,7 +34,8 @@ final class SectTerrainColumns implements SectTerrain.Ground {
     SectTerrainColumns(Structure.GenerationContext context) {
         this.context = context;
         ChunkGenerator generator = context.chunkGenerator();
-        this.sampler = generator.getClass() == NoiseBasedChunkGenerator.class ? new CellSampler((NoiseBasedChunkGenerator) generator) : null;
+        this.sampler = generator.getClass() == NoiseBasedChunkGenerator.class || generator instanceof CultivationRealm
+                ? new CellSampler((NoiseBasedChunkGenerator) generator) : null;
     }
 
     @Override

@@ -1,0 +1,66 @@
+package com.iafenvoy.mxt.sect.worldgen.structure;
+
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.TemplateStructurePiece;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import org.jspecify.annotations.NonNull;
+
+/**
+ * The compact temple used when a named site's regular layout cannot be placed.
+ */
+public final class SectRetreatPiece extends TemplateStructurePiece {
+    static final int RADIUS = 3;
+    private static final int FOUNDATION_DEPTH = 32;
+    static final Identifier TEMPLATE = Sect.id("halls/retreat");
+
+    SectRetreatPiece(StructureTemplateManager templates, BlockPos origin) {
+        super(SectStructurePieceTypes.RETREAT.get(), 0, templates, TEMPLATE, TEMPLATE.toString(), new StructurePlaceSettings(), origin);
+    }
+
+    public SectRetreatPiece(StructureTemplateManager templates, CompoundTag tag) {
+        super(SectStructurePieceTypes.RETREAT.get(), tag, templates, ignored -> new StructurePlaceSettings());
+    }
+
+    @Override
+    public @NonNull BlockPos getLocatorPosition() {
+        return this.templatePosition.offset(RADIUS, 1, RADIUS);
+    }
+
+    @Override
+    public void postProcess(WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
+                            @NonNull BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        BlockState stone = Blocks.STONE_BRICKS.defaultBlockState();
+        int bottom = Math.max(level.getMinY() + 1, this.templatePosition.getY() - FOUNDATION_DEPTH);
+        for (int z = this.boundingBox.minZ(); z <= this.boundingBox.maxZ(); z++)
+            for (int x = this.boundingBox.minX(); x <= this.boundingBox.maxX(); x++) {
+                if (!chunkBounds.isInside(pos.set(x, this.templatePosition.getY(), z))) continue;
+                for (int y = this.templatePosition.getY() - 1; y >= bottom; y--) {
+                    BlockState state = level.getBlockState(pos.set(x, y, z));
+                    if (state.blocksMotion() && state.getFluidState().isEmpty() && !state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS))
+                        break;
+                    level.setBlock(pos, stone, 2);
+                }
+            }
+        super.postProcess(level, structures, generator, random, chunkBounds, chunk, pivot);
+    }
+
+    @Override
+    protected void handleDataMarker(@NonNull String marker, @NonNull BlockPos pos, @NonNull ServerLevelAccessor level, @NonNull RandomSource random, @NonNull BoundingBox bounds) {
+    }
+}

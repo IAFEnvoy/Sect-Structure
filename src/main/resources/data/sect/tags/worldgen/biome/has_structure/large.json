@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
+    "sect:sunbaked_mesa",
+    "sect:cloud_pine_highlands",
+    "minecraft:badlands",
     "#sect:has_structure/lowland",
     "minecraft:forest",
     "minecraft:birch_forest",

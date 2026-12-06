@@ -1,5 +1,11 @@
 {
   "type": "sect:jigsaw",
+  "cultivation_siting": {
+    "center_chance": 0.16,
+    "edge_chance": 0.16,
+    "inner_radius": 0,
+    "outer_radius": 1
+  },
   "biomes": "#sect:has_structure/lowland",
   "step": "surface_structures",
   "spawn_overrides": {},

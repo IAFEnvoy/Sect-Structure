@@ -1,0 +1,972 @@
+package com.iafenvoy.mxt.sect.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.api.SectApi;
+import com.iafenvoy.mxt.sect.api.SectInfo;
+import com.iafenvoy.mxt.sect.atlas.*;
+import com.iafenvoy.mxt.sect.registry.SectDataComponents;
+import com.iafenvoy.mxt.sect.registry.SectItems;
+import com.iafenvoy.mxt.sect.worldgen.dimension.*;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectForecast;
+import com.iafenvoy.mxt.sect.worldgen.structure.SectRetreatPiece;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.JsonOps;
+import net.minecraft.core.*;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.LodestoneTracker;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.dimension.LevelStem;
+import net.minecraft.world.level.levelgen.*;
+import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
+import net.minecraft.world.level.levelgen.synth.NormalNoise;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.text.Normalizer;
+import java.util.*;
+
+final class CultivationRealmGameTests {
+    static void names(GameTestHelper helper) {
+        AtlasNameRules rules = AtlasNamingData.read(helper.getLevel().getServer().getResourceManager());
+        JsonElement encoded = AtlasNameRules.CODEC.encodeStart(JsonOps.INSTANCE, rules).getOrThrow();
+        AtlasNameRules restored = AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow();
+        helper.assertTrue(rules.equals(restored), "Naming rules changed through the save codec");
+        JsonObject legacy = encoded.getAsJsonObject().deepCopy();
+        JsonObject legacyDomains = legacy.getAsJsonObject("domains");
+        legacyDomains.add("blazing_forbidden", legacyDomains.remove("forbidden"));
+        helper.assertTrue(rules.equals(AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, legacy).getOrThrow()),
+                "Renamed forbidden land theme lost the saved naming rules");
+
+        long seed = 41777;
+        Identifier dimension = Sect.id("cultivation");
+        Identifier structure = Sect.id("large");
+        ContinentId origin = new ContinentId(0, 0);
+        AtlasName continent = rules.continent(seed, dimension, origin);
+        helper.assertTrue(continent.equals(restored.continent(seed, dimension, origin)),
+                "The saved rules changed the continent name");
+        helper.assertTrue(!continent.localized("en_us").equals(continent.localized("zh_cn")),
+                "Missing paired localization");
+        helper.assertTrue(continent.zh().endsWith("大陆"), "A continent must end in 大陆");
+        ArrayList<CultivationRealmPlan.Theme> themes = new ArrayList<>(Collections.nCopies(39, CultivationRealmPlan.Theme.TEMPERATE));
+        themes.set(0, CultivationRealmPlan.Theme.FROZEN);
+        themes.set(1, CultivationRealmPlan.Theme.DESERT);
+        themes.add(CultivationRealmPlan.Theme.FORBIDDEN);
+        List<AtlasName> domains = rules.domains(seed, dimension, origin, themes);
+        List<AtlasName> ordinary = domains.subList(0, 39);
+        helper.assertTrue(ordinary.stream().allMatch(n -> n.zh().endsWith("州") || n.zh().endsWith("域"))
+                        && ordinary.stream().anyMatch(n -> n.zh().endsWith("州"))
+                        && ordinary.stream().anyMatch(n -> n.zh().endsWith("域")),
+                "Ordinary domains must use both 州 and 域");
+        helper.assertTrue(domains.getLast().zh().endsWith("禁地"), "A forbidden domain must end in 禁地");
+
+        ArrayList<AtlasName> names = new ArrayList<>();
+        HashMap<String, Integer> titles = new HashMap<>();
+        for (int i = 0; i < 4096; i++) {
+            AtlasName name = rules.sect(seed, dimension, structure, i - 2048, -i);
+            names.add(name);
+            titles.merge(name.zh().substring(name.zh().length() - 1), 1, Integer::sum);
+        }
+        for (int i = names.size() - 1; i >= 0; i--)
+            helper.assertTrue(names.get(i).equals(restored.sect(seed, dimension, structure, i - 2048, -i)),
+                    "Sect name changed with discovery order");
+        int sects = titles.getOrDefault("宗", 0);
+        helper.assertTrue(titles.size() == 5 && sects > 3320 && sects < 3646,
+                "Default weighted titles out of range: " + titles);
+        Sect.LOGGER.info("Cultivation realm naming test sampled {} titles: {}", names.size(), titles);
+
+        AtlasNameRules.Pool only = new AtlasNameRules.Pool(
+                List.of(new AtlasName("青", "Jade")), List.of(new AtlasName("云", "Cloud")),
+                List.of(new AtlasNameRules.Title(new AtlasName("域", "Realm"), 1)));
+        AtlasNameRules.Pool pavilion = new AtlasNameRules.Pool(only.prefixes(), only.roots(),
+                List.of(new AtlasNameRules.Title(new AtlasName("阁", "Pavilion"), 1)));
+        AtlasNameRules limited = new AtlasNameRules(1, only, new AtlasNameRules.Domains(only, only, only, only), pavilion);
+        List<AtlasName> unique = limited.domains(seed, dimension, origin, Collections.nCopies(40, CultivationRealmPlan.Theme.TEMPERATE));
+        helper.assertTrue(unique.stream().map(AtlasName::zh).distinct().count() == 40
+                        && unique.stream().map(AtlasName::en).distinct().count() == 40
+                        && unique.stream().allMatch(n -> n.zh().endsWith("域")),
+                "Exhausted domain vocabulary produced duplicates or a misplaced suffix");
+        helper.assertTrue(limited.sect(seed, dimension, structure, 0, 0).zh().equals("青云阁"),
+                "Configured name and suffix failed to override defaults");
+        helper.succeed();
+    }
+
+    static void exclusiveNames(GameTestHelper helper) {
+        long seed = 41777;
+        Identifier dimension = Sect.id("cultivation");
+        AtlasNameRules rules = AtlasNamingData.read(helper.getLevel().getServer().getResourceManager());
+        CultivationRealmPlan plan = new CultivationRealmPlan(seed);
+        ContinentId origin = new ContinentId(0, 0);
+        AtlasNameRules.Title title = new AtlasNameRules.Title(new AtlasName("大陆", "Continent"), 1);
+        AtlasNameRules.Pool single = new AtlasNameRules.Pool(List.of(new AtlasName("赤", "Crimson")),
+                List.of(new AtlasName("岳", "Peak")), List.of(title));
+        AtlasNameRules limited = new AtlasNameRules(1, single, rules.domains(), single);
+        List<ContinentId> sites = plan.nearbySites(0, 0).stream().map(ContinentId::of).toList();
+        ArrayList<ContinentId> expected = new ArrayList<>();
+        for (int z = -9; z <= 9; z++)
+            for (int x = -9; x <= 9; x++)
+                if (plan.site(x, z) != null) expected.add(new ContinentId(x, z));
+        helper.assertTrue(expected.stream().anyMatch(id -> Math.max(Math.abs(id.x()), Math.abs(id.z())) == 9)
+                        && sites.equals(expected),
+                "The continent search must include the ninth ring and stop at its edges");
+        for (AtlasNameRules naming : List.of(rules, limited)) {
+            List<AtlasName> first = sites.stream().map(id -> naming.continent(seed, dimension, id, plan)).toList();
+            CultivationRealmPlan secondPlan = new CultivationRealmPlan(seed);
+            List<AtlasName> reversed = sites.reversed().stream().map(id -> naming.continent(seed, dimension, id, secondPlan)).toList();
+            helper.assertTrue(first.equals(reversed.reversed()), "Continent names depend on discovery order");
+            helper.assertTrue(first.stream().map(AtlasName::zh).distinct().count() == sites.size()
+                            && first.stream().map(AtlasName::en).distinct().count() == sites.size()
+                            && first.stream().allMatch(name -> name.zh().endsWith("大陆")),
+                    "Nearby continents collision or incorrect suffix");
+            helper.assertTrue(naming.continent(seed, dimension, origin, plan).equals(naming.continent(seed, dimension, origin)),
+                    "Origin should keep the original base name");
+        }
+
+        // Force an English-only collision between different Chinese names, across multiple sect tiers.
+        AtlasNameRules.Pool sectWords = new AtlasNameRules.Pool(List.of(new AtlasName("青", "Jade"), new AtlasName("白", "Ｊａｄｅ")),
+                List.of(new AtlasName("云", "Cloud")), List.of(new AtlasNameRules.Title(new AtlasName("阁", "Pavilion"), 1)));
+        AtlasNameRules naming = new AtlasNameRules(1, single, rules.domains(), sectWords);
+        ArrayList<SectInfo.Id> starts = new ArrayList<>();
+        for (SectInfo.Tier tier : SectInfo.Tier.values())
+            for (int i = -12; i <= 12; i++) starts.add(new SectInfo.Id(tier.structure(), new ChunkPos(i, -i)));
+        Map<SectInfo.Id, AtlasName> first = naming.newSectNames(seed, dimension, Map.of(), starts);
+        helper.assertTrue(first.equals(naming.newSectNames(seed, dimension, Map.of(), starts.reversed())),
+                "Sect names depend on survey iteration order");
+        helper.assertTrue(first.values().stream().map(AtlasName::zh).distinct().count() == starts.size()
+                        && first.values().stream().map(n -> Normalizer.normalize(n.en(), Normalizer.Form.NFKC))
+                        .distinct().count() == starts.size()
+                        && first.values().stream().allMatch(n -> n.zh().endsWith("阁")),
+                "Sect names collide in one language or lost their title");
+        SectInfo.Id newcomer = new SectInfo.Id(Sect.id("small"), new ChunkPos(-100, 17));
+        starts.add(newcomer);
+        Map<SectInfo.Id, AtlasName> updates = naming.newSectNames(seed, dimension, first, starts);
+        helper.assertTrue(updates.size() == 1 && updates.containsKey(newcomer)
+                        && first.values().stream().noneMatch(name -> name.zh().equals(updates.get(newcomer).zh())
+                        || name.en().equals(updates.get(newcomer).en())),
+                "Newly surveyed sect reused an existing name or renamed an old site");
+        helper.succeed();
+    }
+
+    static void atlas(GameTestHelper helper) {
+        for (long seed : new long[]{17, 531}) {
+            CultivationRealmPlan plan = new CultivationRealmPlan(seed);
+            CultivationRealmPlan.Site site = plan.site(0, 0);
+            checkAtlas(helper, plan, site);
+        }
+        RegistryOps<JsonElement> ops = helper.getLevel().registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        ItemStack map = SectItems.CONTINENT_MAP.toStack();
+        ContinentId id = new ContinentId(-4, 1);
+        map.set(SectDataComponents.CONTINENT, id);
+        JsonElement encoded = ItemStack.CODEC.encodeStart(ops, map).getOrThrow();
+        ItemStack restored = ItemStack.CODEC.parse(ops, encoded).getOrThrow();
+        helper.assertTrue(id.equals(restored.get(SectDataComponents.CONTINENT)), "Item lost its continent binding");
+        for (String json : List.of("{\"x\":-4,\"z\":1}", "{\"x\":-4,\"z\":1,\"layout\":1}")) {
+            ContinentId old = ContinentId.CODEC.parse(JsonOps.INSTANCE, JsonParser.parseString(json)).getOrThrow();
+            helper.assertTrue(!old.equals(id), "An old continent binding must keep its original layout version");
+        }
+        helper.succeed();
+    }
+
+    private static byte[] checkAtlas(GameTestHelper helper, CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
+        byte[] sheet = plan.drawAtlas(site);
+        int width = ContinentCartography.WIDTH;
+        helper.assertTrue(sheet.length == ContinentCartography.BYTES, "Unexpected chart size");
+        for (int z = 0; z < width; z += 3)
+            for (int x = 0; x < width; x += 3) {
+                int bx = (int) site.centerX() + ContinentCartography.offset(x, site.reach());
+                int bz = (int) site.centerZ() + ContinentCartography.offset(z, site.reach());
+                CultivationRealmPlan.Column column = plan.sample(bx, bz);
+                int index = 2 * (z * width + x), owner = sheet[index];
+                // Subpixel offshore islands have a deliberately enlarged chart symbol.
+                if (owner == ContinentCartography.ISLAND && column.domain() < 0) continue;
+                if (column.domain() >= 0) {
+                    helper.assertTrue(owner == ContinentCartography.FIRST_DOMAIN + column.domain()
+                            && (sheet[index + 1] & 3) == column.theme().ordinal(), "Chart domain mismatch at " + bx + ", " + bz);
+                } else {
+                    int expected = column.island() ? ContinentCartography.ISLAND
+                            : column.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA ? ContinentCartography.SHELF : ContinentCartography.OCEAN;
+                    helper.assertTrue(owner == expected, "Chart water mismatch at " + bx + ", " + bz);
+                }
+            }
+        return sheet;
+    }
+
+    static void salt(GameTestHelper helper) {
+        RegistryAccess registries = helper.getLevel().registryAccess();
+        RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
+        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
+        JsonObject definition = JsonParser.parseString("{\"settings\": \"sect:cultivation_realm\"}").getAsJsonObject();
+        CultivationRealm defaults = codec.parse(ops, definition).getOrThrow();
+        definition.addProperty("salt", 0L);
+        CultivationRealm zero = codec.parse(ops, definition).getOrThrow();
+        long worldSeed = 41777L;
+        helper.assertTrue(defaults.saltedSeed(worldSeed) == worldSeed && zero.saltedSeed(worldSeed) == worldSeed,
+                "Omitting salt or setting it to zero must preserve the world seed");
+
+        definition.addProperty("salt", -309872659431L);
+        CultivationRealm salted = codec.parse(ops, definition).getOrThrow();
+        JsonElement encoded = codec.encodeStart(ops, salted).getOrThrow();
+        CultivationRealm restored = codec.parse(ops, encoded).getOrThrow();
+        helper.assertTrue(definition.equals(encoded) && restored.salt() == -309872659431L,
+                "The generator did not preserve a 64-bit salt on save");
+        definition.addProperty("salt", 309872659431L);
+        CultivationRealm otherSalt = codec.parse(ops, definition).getOrThrow();
+
+        Registry<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
+        long seed = salted.saltedSeed(worldSeed);
+        NoiseGeneratorSettings noiseSettings = salted.generatorSettings().value();
+        CultivationRealmPlan.Site site = CultivationRealmTerrain.plan(RandomState.create(noiseSettings, noises, seed).sampler()).site(0, 0);
+        CultivationRealmPlan.Site restoredSite = CultivationRealmTerrain.plan(RandomState.create(noiseSettings, noises,
+                restored.saltedSeed(worldSeed)).sampler()).site(0, 0);
+        CultivationRealmPlan.Site otherSaltSite = CultivationRealmTerrain.plan(RandomState.create(noiseSettings, noises,
+                otherSalt.saltedSeed(worldSeed)).sampler()).site(0, 0);
+        CultivationRealmPlan.Site otherWorldSite = CultivationRealmTerrain.plan(RandomState.create(noiseSettings, noises,
+                salted.saltedSeed(worldSeed + 1)).sampler()).site(0, 0);
+        helper.assertTrue(site != null && site.equals(restoredSite), "Saved salt changed the continent plan");
+        helper.assertTrue(!site.equals(otherSaltSite) && !site.equals(otherWorldSite),
+                "Changing either the salt or the world seed must change the continent plan");
+        helper.succeed();
+    }
+
+    static void domainLimits(GameTestHelper helper) {
+        RegistryAccess registries = helper.getLevel().registryAccess();
+        RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
+        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
+        Registry<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
+        long seed = 41777L;
+        JsonObject small = JsonParser.parseString("""
+                {"settings": "sect:cultivation_realm", "continent_scale": 0.25, "min_domains": 1,
+                 "max_domains": 1, "continent_spacing": 4096, "min_ocean_gap": 0}
+                """).getAsJsonObject();
+        CultivationRealm dense = codec.parse(ops, small).getOrThrow();
+        helper.assertTrue(small.equals(codec.encodeStart(ops, dense).getOrThrow()),
+                "Continent spacing or domain limits were lost on save");
+        CultivationRealmPlan densePlan = CultivationRealmTerrain.plan(RandomState.create(dense.generatorSettings().value(), noises, seed).sampler());
+        CultivationRealmPlan.Site singleSite = densePlan.site(0, 0);
+        helper.assertTrue(singleSite.domainCount() == 1
+                        && densePlan.atlasThemes(singleSite).equals(List.of(CultivationRealmPlan.Theme.TEMPERATE)),
+                "A continent with one domain must have ordinary mainland");
+
+        small.addProperty("continent_spacing", 1048576);
+        CultivationRealm sparse = codec.parse(ops, small).getOrThrow();
+        CultivationRealmPlan sparsePlan = CultivationRealmTerrain.plan(RandomState.create(sparse.generatorSettings().value(), noises, seed).sampler());
+        CultivationRealmPlan.Site denseNeighbor = densePlan.nearestSite(0, 0, singleSite);
+        CultivationRealmPlan.Site sparseNeighbor = sparsePlan.nearestSite(0, 0, singleSite);
+        CultivationRealmPlan.Site sparseOrigin = sparsePlan.site(0, 0);
+        helper.assertTrue(sparseOrigin.domainCount() == 1 && singleSite.centerX() == sparseOrigin.centerX()
+                        && singleSite.centerZ() == sparseOrigin.centerZ() && denseNeighbor != null && sparseNeighbor != null
+                        && Math.hypot(denseNeighbor.centerX(), denseNeighbor.centerZ()) < 50000
+                        && Math.hypot(sparseNeighbor.centerX(), sparseNeighbor.centerZ()) > 500000
+                        && !densePlan.atlasCacheSuffix().equals(sparsePlan.atlasCacheSuffix()),
+                "Changing continent spacing did not move nearby continents or isolate the atlas cache");
+        ContinentId remote = ContinentId.of(densePlan.nearestSite(5000000, 0, null));
+        JsonElement encoded = ContinentId.CODEC.encodeStart(JsonOps.INSTANCE, remote).getOrThrow();
+        helper.assertTrue(remote.x() > 458 && remote.equals(ContinentId.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow()),
+                "The old continent grid limit prevented saving a bound item");
+
+        CultivationRealm large = codec.parse(ops, JsonParser.parseString("""
+                {"settings": "sect:cultivation_realm", "continent_scale": 2, "min_domains": 100,
+                 "max_domains": 100, "continent_spacing": 4096, "min_ocean_gap": 16384}
+                """)).getOrThrow();
+        CultivationRealmPlan largePlan = CultivationRealmTerrain.plan(RandomState.create(large.generatorSettings().value(), noises, seed).sampler());
+        CultivationRealmPlan.Site largeSite = largePlan.site(0, 0);
+        CultivationRealmPlan.Site neighbor = largePlan.nearestSite(0, 0, largeSite);
+        helper.assertTrue(neighbor != null && Math.hypot(neighbor.centerX() - largeSite.centerX(),
+                        neighbor.centerZ() - largeSite.centerZ()) >= neighbor.reach() + largeSite.reach() + 16384,
+                "The small configured spacing overrode the minimum ocean gap");
+        byte[] sheet = checkAtlas(helper, largePlan, largeSite);
+        HashSet<Integer> domainIds = new HashSet<>();
+        for (int i = 0; i < sheet.length; i += 2)
+            if (sheet[i] >= ContinentCartography.FIRST_DOMAIN) domainIds.add((int) sheet[i]);
+        List<CultivationRealmPlan.Theme> themes = largePlan.atlasThemes(largeSite);
+        helper.assertTrue(largeSite.domainCount() == 100 && themes.size() == 100 && domainIds.size() == 100,
+                "The 100-domain mainland or atlas lost a domain");
+        HashMap<Integer, CultivationRealmPlan.Zone> forbidden = new HashMap<>();
+        int width = ContinentCartography.WIDTH;
+        for (int i = 0; i < sheet.length / 2; i++) {
+            int domain = sheet[i * 2] - ContinentCartography.FIRST_DOMAIN;
+            if (domain < 0 || themes.get(domain) != CultivationRealmPlan.Theme.FORBIDDEN) continue;
+            int x = (int) largeSite.centerX() + ContinentCartography.offset(i % width, largeSite.reach());
+            int z = (int) largeSite.centerZ() + ContinentCartography.offset(i / width, largeSite.reach());
+            CultivationRealmPlan.Column column = largePlan.sample(x, z);
+            if (!column.zone().isForbidden()) continue;
+            CultivationRealmPlan.Zone previous = forbidden.putIfAbsent(column.domain(), column.zone());
+            helper.assertTrue(previous == null || previous == column.zone(), "A forbidden domain changed biomes internally");
+        }
+        helper.assertTrue(forbidden.size() == themes.stream().filter(t -> t == CultivationRealmPlan.Theme.FORBIDDEN).count()
+                        && new HashSet<>(forbidden.values()).size() == 5,
+                "Forbidden lands did not use all five vanilla Nether biomes");
+        AtlasNameRules rules = AtlasNamingData.read(helper.getLevel().getServer().getResourceManager());
+        List<AtlasName> names = rules.domains(seed, Sect.id("cultivation"), ContinentId.of(largeSite), themes);
+        helper.assertTrue(names.stream().map(AtlasName::zh).distinct().count() == 100
+                        && names.stream().map(AtlasName::en).distinct().count() == 100,
+                "The 100-domain continent lost unique atlas names");
+        helper.succeed();
+    }
+
+    static void settings(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
+        JsonObject definition = JsonParser.parseString("""
+                {"settings": "sect:cultivation_realm", "continent_scale": 0.45,
+                 "min_domains": 6, "max_domains": 8, "shallow_sea_width": 1200,
+                 "island_shallow_sea_width": 164, "min_ocean_gap": 6500,
+                 "domain_scale": 1.15, "plate_continent_influence": 0.2, "plate_domain_influence": 0.4,
+                 "biomes": {"shallow_sea": "minecraft:lukewarm_ocean", "endless_sea": "minecraft:lukewarm_ocean",
+                  "forbidden_land": "minecraft:nether_wastes", "forbidden_warped_forest": "minecraft:warped_forest"}}
+                """).getAsJsonObject();
+        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
+        CultivationRealm generator = codec.parse(ops, definition).getOrThrow();
+        generator.validate();
+        helper.assertTrue(generator.getBiomeSource().biomeForZone(CultivationRealmPlan.Zone.FORBIDDEN_CRIMSON_FOREST).is(Biomes.NETHER_WASTES)
+                        && generator.getBiomeSource().biomeForZone(CultivationRealmPlan.Zone.FORBIDDEN_WARPED_FOREST).is(Biomes.WARPED_FOREST),
+                "Forbidden biome override did not apply with per-biome precedence");
+        helper.assertTrue(definition.equals(codec.encodeStart(ops, generator).getOrThrow()),
+                "Generator lost its data-pack parameters or noise-settings reference on save");
+        for (String invalid : new String[]{
+                "{\"min_domains\": 10, \"max_domains\": 6}", "{\"continent_scale\": 2.1}",
+                "{\"min_domains\": 0}", "{\"max_domains\": 101}",
+                "{\"continent_spacing\": 4095}", "{\"continent_spacing\": 1048577}",
+                "{\"domain_scale\": 0.49}", "{\"domain_scale\": 2.01}",
+                "{\"plate_continent_influence\": -0.01}", "{\"plate_domain_influence\": 1.01}",
+                "{\"shallow_sea_width\": 0}", "{\"biomes\": {\"unknown_zone\": \"minecraft:ocean\"}}",
+                "{\"biomes\": {\"endless_sea\": \"sect:missing_biome\"}}"}) {
+            JsonObject fields = JsonParser.parseString(invalid).getAsJsonObject();
+            fields.addProperty("settings", "sect:cultivation_realm");
+            helper.assertTrue(codec.parse(ops, fields).error().isPresent(), "Invalid configuration was accepted: " + invalid);
+        }
+        JsonObject reference = definition.deepCopy();
+        reference.remove("shallow_sea_width");
+        CultivationRealm narrow = codec.parse(ops, reference).getOrThrow();
+        CultivationRealm defaults = codec.parse(ops, JsonParser.parseString("""
+                {"settings": "sect:cultivation_realm"}
+                """)).getOrThrow();
+        long seed = 41777;
+        Registry<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
+        RandomState random = RandomState.create(generator.generatorSettings().value(), noises, seed);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        CultivationRealmPlan narrowPlan = CultivationRealmTerrain.plan(RandomState.create(narrow.generatorSettings().value(), noises, seed).sampler());
+        RandomState defaultRandom = RandomState.create(defaults.generatorSettings().value(), noises, seed);
+        CultivationRealmPlan defaultPlan = CultivationRealmTerrain.plan(defaultRandom.sampler());
+        CultivationRealmPlan.Site site = plan.site(0, 0);
+        helper.assertTrue(site.reach() < defaultPlan.site(0, 0).reach() && site.equals(narrowPlan.site(0, 0)),
+                "Size or sea width changed the wrong part of the continent envelope");
+        helper.assertTrue(!plan.atlasCacheSuffix().equals(narrowPlan.atlasCacheSuffix())
+                && defaultPlan.atlasCacheSuffix().isEmpty(), "Different geography can reuse a cached atlas");
+        checkAtlas(helper, plan, site);
+
+        ArrayList<CultivationRealmPlan.Site> sites = new ArrayList<>();
+        HashSet<Integer> counts = new HashSet<>();
+        for (int gz = -9; gz <= 9; gz++)
+            for (int gx = -9; gx <= 9; gx++) {
+                CultivationRealmPlan.Site other = plan.site(gx, gz);
+                if (other == null) continue;
+                counts.add(other.domainCount());
+                for (CultivationRealmPlan.Site known : sites)
+                    helper.assertTrue(Math.hypot(other.centerX() - known.centerX(), other.centerZ() - known.centerZ())
+                            >= other.reach() + known.reach() + 6500, "Configured ocean gap was not reserved");
+                sites.add(other);
+            }
+        helper.assertTrue(counts.equals(Set.of(6, 7, 8)), "Expected all configured domain counts: " + counts);
+        helper.assertTrue(plan.atlasThemes(site).size() == site.domainCount(), "Atlas lost a configured domain");
+
+        int shelfX = 0, shelfZ = 0;
+        boolean found = false;
+        for (int z = -site.reach(); z <= site.reach() && !found; z += 64) {
+            for (int x = -site.reach(); x <= site.reach(); x += 64) {
+                int bx = x & ~3, bz = z & ~3;
+                if (plan.sample(bx, bz).zone() != CultivationRealmPlan.Zone.SHALLOW_SEA
+                        || narrowPlan.sample(bx, bz).zone() != CultivationRealmPlan.Zone.ENDLESS_SEA) continue;
+                shelfX = bx;
+                shelfZ = bz;
+                found = true;
+                break;
+            }
+        }
+        helper.assertTrue(found, "Wider shallow sea never reached previously deep water");
+        CultivationRealmPlan.Column shelf = plan.sample(shelfX, shelfZ);
+        Holder<Biome> biome = generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(shelfX), -12, QuartPos.fromBlock(shelfZ), random.sampler());
+        helper.assertTrue(biome.unwrapKey().orElseThrow().identifier().equals(Identifier.withDefaultNamespace("lukewarm_ocean")),
+                "Configured biome did not reach the biome source");
+        double preliminary = random.router().preliminarySurfaceLevel().compute(new DensityFunction.SinglePointContext(shelfX, 0, shelfZ));
+        int floor = generator.getBaseHeight(shelfX, shelfZ, Heightmap.Types.OCEAN_FLOOR_WG, level, random) - 1;
+        helper.assertTrue(preliminary == shelf.floor() - 8 && Math.abs(floor - shelf.floor()) <= 1,
+                "Preliminary surface or final density used a different continent plan");
+
+        CultivationSiting siting = new CultivationSiting(1, 0, 2, 3);
+        boolean foundSitingChange = false;
+        for (int x = 0; x < defaultPlan.site(0, 0).reach() / 16; x += 8) {
+            ChunkPos root = new ChunkPos(x, 0);
+            Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
+                    level.getStructureManager(), seed, root, level, biomeHolder -> true);
+            Structure.GenerationContext defaultContext = new Structure.GenerationContext(registries, defaults, defaults.getBiomeSource(), defaultRandom,
+                    level.getStructureManager(), seed, root, level, biomeHolder -> true);
+            if (plan.domainCenterAt(root.getMiddleBlockX(), root.getMiddleBlockZ()) == null
+                    && siting.allows(defaultContext, root)) {
+                helper.assertTrue(!siting.allows(context, root), "Sect siting consulted default geography");
+                foundSitingChange = true;
+                break;
+            }
+        }
+        helper.assertTrue(foundSitingChange, "No dry reference start outside the smaller continent");
+
+        JsonElement largeDefinition = JsonParser.parseString("""
+                {"settings": "sect:cultivation_realm", "continent_scale": 2.0,
+                 "min_domains": 40, "max_domains": 40, "min_ocean_gap": 16384}
+                """);
+        CultivationRealm largest = codec.parse(ops, largeDefinition).getOrThrow();
+        CultivationRealmPlan largePlan = CultivationRealmTerrain.plan(RandomState.create(largest.generatorSettings().value(), noises, seed).sampler());
+        CultivationRealmPlan.Site largeSite = largePlan.site(0, 0);
+        helper.assertTrue(largeSite.domainCount() == 40 && largeSite.reach() > CultivationRealmPlan.SPACING,
+                "Fixed domain count or maximum scale was discarded");
+        int edgeX = (int) largeSite.centerX() + largeSite.reach() - 1, edgeZ = (int) largeSite.centerZ();
+        helper.assertTrue(largeSite.equals(largePlan.siteAt(edgeX, edgeZ)),
+                "Enlarged continent envelope was clipped at the old cell width");
+        Sect.LOGGER.info("Custom cultivation shelf at ({}, {}) with floor Y={}, {} domains, atlas reach {}",
+                shelfX, shelfZ, floor, site.domainCount(), site.reach());
+        helper.succeed();
+    }
+
+    static void plateScaling(GameTestHelper helper) {
+        RegistryAccess registries = helper.getLevel().registryAccess();
+        RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
+        Registry<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
+        JsonObject fields = JsonParser.parseString("""
+                {"settings": "sect:cultivation_realm", "continent_spacing": 131072, "domain_scale": 1,
+                 "min_domains": 4, "max_domains": 20, "plate_continent_influence": 0, "plate_domain_influence": 0}
+                """).getAsJsonObject();
+        CultivationRealmPlan baseline = configuredPlan(fields, ops, noises);
+        fields.addProperty("plate_continent_influence", 1);
+        CultivationRealmPlan continentSized = configuredPlan(fields, ops, noises);
+        fields.addProperty("plate_continent_influence", 0);
+        fields.addProperty("plate_domain_influence", 1);
+        CultivationRealmPlan domainCounted = configuredPlan(fields, ops, noises);
+        helper.assertTrue(Set.of(baseline.atlasCacheSuffix(), continentSized.atlasCacheSuffix(), domainCounted.atlasCacheSuffix()).size() == 3,
+                "Different plate influences must use different atlas caches");
+
+        // Estimate Voronoi area independently by counting nearest-center samples around interior plates.
+        int step = 16000;
+        Map<CultivationRealmPlan.Site, Integer> samples = new HashMap<>();
+        for (int z = -2000000; z <= 2000000; z += step)
+            for (int x = -2000000; x <= 2000000; x += step)
+                samples.merge(baseline.plateAt(x, z), 1, Integer::sum);
+        boolean grew = false, shrank = false;
+        double referenceArea = Math.PI * 131072 * 131072;
+        for (Map.Entry<CultivationRealmPlan.Site, Integer> entry : samples.entrySet()) {
+            CultivationRealmPlan.Site site = entry.getKey();
+            if (Math.abs(site.centerX()) > 1500000 || Math.abs(site.centerZ()) > 1500000) continue;
+            CultivationRealmPlan.Site land = continentSized.site(site.gridX(), site.gridZ());
+            CultivationRealmPlan.Site count = domainCounted.site(site.gridX(), site.gridZ());
+            helper.assertTrue(land.centerX() == site.centerX() && land.centerZ() == site.centerZ()
+                            && count.centerX() == site.centerX() && count.centerZ() == site.centerZ()
+                            && land.domainCount() == site.domainCount(), "Plate influence moved centers or changed the wrong setting");
+            double area = entry.getValue() * step * (double) step;
+            if (area > 1.15 * referenceArea && site.domainCount() < 20) {
+                helper.assertTrue(land.landScale() > site.landScale() && count.domainCount() > site.domainCount(),
+                        "A wide plate must tend to grow the mainland and add domains");
+                grew = true;
+            } else if (area < 0.85 * referenceArea && site.domainCount() > 4) {
+                helper.assertTrue(land.landScale() < site.landScale() && count.domainCount() < site.domainCount(),
+                        "A narrow plate must tend to shrink the mainland and remove domains");
+                shrank = true;
+            }
+        }
+        helper.assertTrue(grew && shrank, "Expected both wide and narrow plates, found wide=" + grew + ", narrow=" + shrank);
+
+        fields.addProperty("plate_domain_influence", 0);
+        fields.addProperty("min_domains", 8);
+        fields.addProperty("max_domains", 8);
+        CultivationRealmPlan ordinaryDomains = configuredPlan(fields, ops, noises);
+        fields.addProperty("domain_scale", 1.5);
+        CultivationRealmPlan largerDomains = configuredPlan(fields, ops, noises);
+        CultivationRealmPlan.Site origin = ordinaryDomains.site(0, 0);
+        int x = (int) origin.centerX(), z = (int) origin.centerZ();
+        helper.assertTrue(largerDomains.site(0, 0).domainCount() == 8
+                        && largerDomains.domainCenterAt(x, z).radius() > 1.4 * ordinaryDomains.domainCenterAt(x, z).radius()
+                        && !largerDomains.atlasCacheSuffix().equals(ordinaryDomains.atlasCacheSuffix()),
+                "Domain scale must enlarge actual domain area while honoring a fixed count and isolating its atlas");
+        helper.succeed();
+    }
+
+    private static CultivationRealmPlan configuredPlan(JsonObject fields, RegistryOps<JsonElement> ops,
+                                                       Registry<NormalNoise.NoiseParameters> noises) {
+        CultivationRealm generator = CultivationRealm.CODEC.codec().parse(ops, fields).getOrThrow();
+        return CultivationRealmTerrain.plan(RandomState.create(generator.generatorSettings().value(), noises, 41777).sampler());
+    }
+
+    static void grotto(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos entry = helper.absolutePos(new BlockPos(16, 9, 14));
+        for (BlockPos pos : BlockPos.betweenClosed(entry.offset(-12, -7, -12), entry.offset(12, 2, 12))) {
+            int dy = pos.getY() - entry.getY();
+            Block block = dy < -1 ? Blocks.STONE : dy == -1 ? Blocks.GRASS_BLOCK : Blocks.AIR;
+            level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        ConfiguredFeature<?, ? extends Feature<?>> feature = level.registryAccess().lookupOrThrow(Registries.CONFIGURED_FEATURE)
+                .getOrThrow(ResourceKey.create(Registries.CONFIGURED_FEATURE, Sect.id("blessed_grotto"))).value();
+        helper.assertTrue(feature.place(level, level.getChunkSource().getGenerator(), RandomSource.create(7), entry),
+                "A grass-covered stone hill should admit a grotto");
+        int spring = 0, blossom = 0;
+        for (BlockPos pos : BlockPos.betweenClosed(entry.offset(-12, -6, -12), entry.offset(12, 0, 12))) {
+            BlockState block = level.getBlockState(pos);
+            if (block.is(Blocks.WATER)) spring++;
+            if (block.is(Blocks.SPORE_BLOSSOM)) blossom++;
+        }
+        helper.assertTrue(spring == 9 && blossom == 1, "Missing grotto spring or ceiling blossom");
+        helper.succeed();
+    }
+
+    private static CultivationRealm defaultGenerator(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        // The vanilla GameTest server drops datapack dimensions when baking its flat test preset.
+        ResourceManager resources = level.getServer().getResourceManager();
+        try (BufferedReader reader = resources.openAsReader(Sect.id("dimension/cultivation.json"))) {
+            LevelStem stem = LevelStem.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), JsonParser.parseReader(reader)).getOrThrow();
+            return (CultivationRealm) stem.generator();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    static void relief(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        CultivationRealm generator = defaultGenerator(helper);
+        Registry<NormalNoise.NoiseParameters> noises = level.registryAccess().lookupOrThrow(Registries.NOISE);
+        RandomState random = RandomState.create(generator.generatorSettings().value(), noises, 41777);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        int shaped = 0, hollow = 0, overhangs = 0, highest = 0, lowest = 320;
+        for (int z = 208; z < 368; z += 8)
+            for (int x = 304; x < 464; x += 8) {
+                NoiseColumn profile = generator.getBaseColumn(x, z, level, random);
+                int floor = generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, level, random) - 1;
+                double baseline = plan.sample(x, z).floor();
+                highest = Math.max(highest, floor);
+                lowest = Math.min(lowest, floor);
+                if (Math.abs(floor - baseline) > 3) shaped++;
+                for (int y = -40; y < Math.min(floor - 20, baseline - 25); y += 3) {
+                    if (profile.getBlock(y).isAir()) {
+                        hollow++;
+                        break;
+                    }
+                }
+                for (int y = floor - 18; y < floor - 2; y++) {
+                    if (profile.getBlock(y).isAir() && profile.getBlock(y + 2).isAir()
+                            && profile.getBlock(y + 3).blocksMotion()) {
+                        overhangs++;
+                        break;
+                    }
+                }
+            }
+        Sect.LOGGER.info("Cultivation relief: surface Y={}–{}, {} shaped columns, {} with caves, {} with near-surface cavities",
+                lowest, highest, shaped, hollow, overhangs);
+        helper.assertTrue(highest - lowest >= 30 && shaped >= 60 && overhangs > 0,
+                "Expected eroded spurs and hollow rock above the planned slope");
+        helper.assertTrue(hollow >= 12, "Expected dry noise caves beneath the mountain");
+        helper.succeed();
+    }
+
+    static void sectForecast(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        CultivationRealm generator = defaultGenerator(helper);
+        long seed = 41777;
+        RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
+        ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        CultivationRealmPlan.Site continent = plan.site(0, 0);
+        SectForecast survey = generator.sectForecast(registries, state);
+        List<SectForecast.Candidate> candidates = survey.survey(plan.independentSurvey(), continent);
+        helper.assertTrue(candidates.equals(survey.survey(plan.independentSurvey(), continent)), "Forecast changed with fresh caches");
+        EnumMap<SectInfo.Tier, Integer> tiers = new EnumMap<>(SectInfo.Tier.class);
+        HashSet<SectInfo.Id> ids = new HashSet<>();
+        for (SectForecast.Candidate candidate : candidates) {
+            ChunkPos root = candidate.root();
+            BlockPos position = candidate.position();
+            helper.assertTrue(ids.add(new SectInfo.Id(candidate.tier().structure(), root)), "Duplicate primary sect");
+            helper.assertTrue(survey.mayStartAt(root) && ChunkPos.containing(position).equals(root),
+                    "Forecast start cannot be reconciled at " + root);
+            Holder<Biome> biome = generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(position.getX()), 0,
+                    QuartPos.fromBlock(position.getZ()), random.sampler());
+            Structure structure = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(
+                    ResourceKey.create(Registries.STRUCTURE, candidate.tier().structure())).value();
+            helper.assertTrue(structure.biomes().contains(biome) && continent.equals(plan.sample(position.getX(), position.getZ()).continent()),
+                    "Forecast escaped the configured biomes or continent");
+            tiers.merge(candidate.tier(), 1, Integer::sum);
+        }
+        int small = tiers.getOrDefault(SectInfo.Tier.SMALL, 0);
+        int medium = tiers.getOrDefault(SectInfo.Tier.MEDIUM, 0);
+        helper.assertTrue(0 < medium && medium < small && small < 120 && medium < 55,
+                "The origin continent exceeded its small and medium sect density budget: " + tiers);
+        CultivationRealmPlan.Site neighbor = plan.nearestSite((int) continent.centerX(), (int) continent.centerZ(), continent);
+        List<SectForecast.Candidate> neighboring = survey.survey(plan.independentSurvey(), neighbor);
+        checkSectQuotas(helper, candidates, plan);
+        checkSectQuotas(helper, neighboring, plan);
+        helper.assertTrue(tiers.getOrDefault(SectInfo.Tier.LARGE, 0) > 0
+                        && neighboring.stream().anyMatch(candidate -> candidate.tier() == SectInfo.Tier.ENORMOUS),
+                "The reference continents must exercise both types of domain allotment");
+        helper.assertTrue(SectApi.continentAt(level, 0, 0).isEmpty()
+                        && SectApi.sects(level, new ContinentId(0, 0)).getNow(List.of()).isEmpty(),
+                "Non-cultivation levels must have no sect directory");
+        Sect.LOGGER.info("Cultivation sect forecast for the origin on seed {}: {}", seed, tiers);
+        helper.succeed();
+    }
+
+    private static void checkSectQuotas(GameTestHelper helper, List<SectForecast.Candidate> candidates, CultivationRealmPlan plan) {
+        Map<Integer, Integer> large = new HashMap<>();
+        HashSet<Integer> enormous = new HashSet<>();
+        for (SectForecast.Candidate candidate : candidates) {
+            BlockPos position = candidate.position();
+            int domain = plan.sample(position.getX(), position.getZ()).domain();
+            if (candidate.tier() == SectInfo.Tier.ENORMOUS)
+                helper.assertTrue(enormous.add(domain), "A domain received two enormous sects: " + domain);
+            if (candidate.tier() == SectInfo.Tier.LARGE) large.merge(domain, 1, Integer::sum);
+        }
+        large.forEach((domain, count) -> helper.assertTrue(count >= 2 && count <= 4 && !enormous.contains(domain),
+                "A domain received an invalid large sect allotment: domain=" + domain + ", count=" + count));
+    }
+
+    static void sectRetreat(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        CultivationRealm generator = defaultGenerator(helper);
+        long seed = 41777;
+        NoiseGeneratorSettings settings = generator.generatorSettings().value();
+        RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
+        ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
+        ChunkPos root = new ChunkPos(155, -62);
+        ProtoChunk chunk = new ProtoChunk(root, UpgradeData.EMPTY,
+                LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height()),
+                PalettedContainerFactory.create(registries), null);
+        Structure small = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(
+                ResourceKey.create(Registries.STRUCTURE, Sect.id("small"))).value();
+
+        // The GameTest level disables structure starts. Use an enabled manager for this isolated protochunk.
+        StructureManager structureManager = new StructureManager(level, new WorldOptions(seed, true, false), null);
+        generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), AtlasService.DIMENSION);
+        StructureStart start = chunk.getStartForStructure(small);
+        helper.assertTrue(start != null && start.isValid() && start.getPieces().getFirst() instanceof SectRetreatPiece,
+                "Rejected named sect must keep a valid start under its original structure ID");
+        SectRetreatPiece piece = (SectRetreatPiece) start.getPieces().getFirst();
+        BoundingBox box = piece.getBoundingBox();
+        helper.assertTrue(piece.template().getSize().equals(new Vec3i(7, 8, 7))
+                        && box.minX() >= root.getMinBlockX() && box.maxX() <= root.getMaxBlockX()
+                        && box.minZ() >= root.getMinBlockZ() && box.maxZ() <= root.getMaxBlockZ(),
+                "Retreat template must fit inside the starting chunk");
+        StructurePieceSerializationContext serialization = StructurePieceSerializationContext.fromLevel(level);
+        StructureStart restored = StructureStart.loadStaticStart(serialization, start.createTag(serialization, root), seed);
+        helper.assertTrue(restored != null && restored.isValid() && restored.getChunkPos().equals(root)
+                        && restored.getPieces().getFirst() instanceof SectRetreatPiece loaded
+                        && loaded.getLocatorPosition().equals(piece.getLocatorPosition()),
+                "Retreat lost its identity or locator when saved");
+        generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), AtlasService.DIMENSION);
+        helper.assertTrue(chunk.getStartForStructure(small) == start, "Retried generation replaced an existing retreat");
+        helper.succeed();
+    }
+
+    static void compass(GameTestHelper helper) {
+        CultivationRealm generator = defaultGenerator(helper);
+        RegistryAccess registries = helper.getLevel().registryAccess();
+        RandomState random = RandomState.create(generator.generatorSettings().value(),
+                registries.lookupOrThrow(Registries.NOISE), 41777);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        CultivationRealmPlan.Site origin = plan.site(0, 0);
+        helper.assertTrue(plan.nearestSite(0, 0, null).equals(origin), "The origin must be its own nearest center");
+        CultivationRealmPlan.Site neighbor = plan.nearestSite(0, 0, origin);
+        int oceanX = (int) ((origin.centerX() + neighbor.centerX()) / 2);
+        int oceanZ = (int) ((origin.centerZ() + neighbor.centerZ()) / 2);
+        helper.assertTrue(origin.equals(plan.mainlandAt(0, 0)) && plan.mainlandAt(oceanX, oceanZ) == null,
+                "The Landfinder should only exclude the current mainland after landfall");
+        for (int[] point : new int[][]{{0, 0}, {-3528, -6600}, {32768, 32768}, {-163840, 4607}, {29999900, -29999900}}) {
+            int x = point[0], z = point[1];
+            int gx = plan.placementCell(x), gz = plan.placementCell(z);
+            for (CultivationRealmPlan.Site excluded : new CultivationRealmPlan.Site[]{null, origin}) {
+                double closest = Double.POSITIVE_INFINITY;
+                for (int dz = -6; dz <= 6; dz++)
+                    for (int dx = -6; dx <= 6; dx++) {
+                        CultivationRealmPlan.Site site = plan.site(gx + dx, gz + dz);
+                        if (site == null || site.equals(excluded) || Math.abs(site.centerX()) >= Level.MAX_LEVEL_SIZE
+                                || Math.abs(site.centerZ()) >= Level.MAX_LEVEL_SIZE) continue;
+                        closest = Math.min(closest, Math.hypot(site.centerX() - x, site.centerZ() - z));
+                    }
+                CultivationRealmPlan.Site nearest = plan.nearestSite(x, z, excluded);
+                helper.assertTrue(nearest != null && Math.hypot(nearest.centerX() - x, nearest.centerZ() - z) == closest,
+                        "Nearest continent differed from a wider search at " + x + ", " + z);
+            }
+        }
+
+        ItemStack stack = SectItems.CONTINENT_COMPASS.toStack();
+        GlobalPos target = GlobalPos.of(AtlasService.DIMENSION,
+                new BlockPos((int) origin.centerX(), CultivationRealmPlan.SEA, (int) origin.centerZ()));
+        stack.set(SectDataComponents.CONTINENT, new ContinentId(0, 0));
+        stack.set(DataComponents.LODESTONE_TRACKER, new LodestoneTracker(Optional.of(target), false));
+        RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
+        Codec<ItemStack> codec = ItemStack.CODEC;
+        ItemStack restored = codec.parse(ops, codec.encodeStart(ops, stack).getOrThrow()).getOrThrow();
+        LodestoneTracker tracker = restored.get(DataComponents.LODESTONE_TRACKER);
+        helper.assertTrue(restored.is(SectItems.CONTINENT_COMPASS) && new ContinentId(0, 0).equals(restored.get(SectDataComponents.CONTINENT))
+                        && tracker != null && !tracker.tracked() && tracker.target().orElseThrow().equals(target),
+                "The bound compass must preserve the continent and keep its target without a lodestone");
+        helper.succeed();
+    }
+
+    static void geography(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        CultivationRealm generator = defaultGenerator(helper);
+        RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), 41777);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        EnumMap<CultivationRealmPlan.Zone, int[]> samples = new EnumMap<>(CultivationRealmPlan.Zone.class);
+        CultivationRealmPlan.Site origin = plan.site(0, 0);
+        CultivationRealmPlan.Column atOrigin = plan.sample(0, 0);
+        CultivationRealmPlan.Site smallest = findContinent(plan, 4);
+        CultivationRealmPlan.Site largest = findContinent(plan, 30);
+        helper.assertTrue(atOrigin.equals(plan.sample(0, 0)), "Revisiting a continent changed its geography");
+        int smallArea = 0;
+        for (CultivationRealmPlan.Site continent : new CultivationRealmPlan.Site[]{smallest, largest, origin}) {
+            Map<Integer, CultivationRealmPlan.Theme> domains = new HashMap<>();
+            Map<Integer, Integer> areas = new HashMap<>();
+            boolean island = false;
+            int half = continent.reach();
+            for (int dz = -half; dz < half; dz += 192)
+                for (int dx = -half; dx < half; dx += 192) {
+                    int x = Math.toIntExact(continent.centerX() + dx) & ~3, z = Math.toIntExact(continent.centerZ() + dz) & ~3;
+                    CultivationRealmPlan.Column col = plan.sample(x, z);
+                    if (col.domain() >= 0) {
+                        helper.assertTrue(continent.equals(col.continent()) && !col.island(), "Domain escaped its mainland");
+                        CultivationRealmPlan.Theme theme = domains.putIfAbsent(col.domain(), col.theme());
+                        helper.assertTrue(col.theme() != null && (theme == null || theme == col.theme()), "Theme changed inside a domain");
+                        areas.merge(col.domain(), 1, Integer::sum);
+                        if (col.zone().isForbidden())
+                            helper.assertTrue(col.theme() == CultivationRealmPlan.Theme.FORBIDDEN, "Forbidden biome escaped its own domain");
+                    } else {
+                        helper.assertTrue(col.theme() == null, "Ocean or island received a domain theme");
+                    }
+                    if (col.island()) island = true;
+                    samples.putIfAbsent(col.zone(), new int[]{x, z});
+                }
+            helper.assertTrue(domains.size() == continent.domainCount() && island, "Missing island or domains on continent " + continent);
+            for (CultivationRealmPlan.Theme theme : CultivationRealmPlan.Theme.values())
+                helper.assertTrue(domains.containsValue(theme), "Missing theme " + theme);
+            List<Map.Entry<Integer, CultivationRealmPlan.Theme>> forbidden = domains.entrySet().stream().filter(e -> e.getValue() == CultivationRealmPlan.Theme.FORBIDDEN).toList();
+            int area = areas.values().stream().mapToInt(Integer::intValue).sum();
+            int forbiddenArea = forbidden.stream().mapToInt(domain -> areas.get(domain.getKey())).sum();
+            int maximum = Math.max(1, continent.domainCount() / 8);
+            helper.assertTrue(forbidden.size() >= Math.min(2, maximum) && forbidden.size() <= maximum,
+                    "Forbidden lands did not scale with the domain count");
+            helper.assertTrue((long) forbiddenArea * domains.size() < (long) area * forbidden.size(),
+                    "Forbidden domains should be smaller than average on the reference continents");
+            if (continent.equals(smallest)) smallArea = area;
+            if (continent.equals(largest))
+                helper.assertTrue(area > smallArea * 4, "Land area failed to scale with domain count");
+            if (continent.equals(origin)) checkSectCapacity(helper, plan, continent);
+        }
+        // Reference river and lake samples are aligned to the biome sampler's four-block columns.
+        int iceX = 18600, iceZ = -800;
+        samples.putIfAbsent(plan.sample(iceX, iceZ).zone(), new int[]{iceX, iceZ});
+        int[] smallIsland = islandSpans(plan, 149307, -346302, 32, 1, 0);
+        int[] longIsland = islandSpans(plan, -84295, -368955, 400, -.33661224, -.94164335);
+        helper.assertTrue(Math.max(smallIsland[0], smallIsland[1]) >= 24 && Math.max(smallIsland[0], smallIsland[1]) <= 36,
+                "Small offshore island lost its shoreline");
+        helper.assertTrue(longIsland[0] > 500 && longIsland[0] > 2 * longIsland[1],
+                "Long offshore island lost its narrow profile");
+        for (int x = -195176; x <= -195048; x += 32) {
+            CultivationRealmPlan.Column lake = plan.sample(x, -253160);
+            helper.assertTrue(lake.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA && lake.floor() >= CultivationRealmPlan.SEA - 13.5
+                    && lake.floor() < CultivationRealmPlan.SEA, "Closed lake must stay shallow through its center");
+        }
+        for (CultivationRealmPlan.Zone zone : CultivationRealmPlan.Zone.values())
+            if (!zone.isForbidden()) helper.assertTrue(samples.containsKey(zone), "Missing geographic zone: " + zone);
+        checkContinents(helper, plan);
+        for (Map.Entry<CultivationRealmPlan.Zone, int[]> entry : samples.entrySet()) {
+            int x = entry.getValue()[0], z = entry.getValue()[1];
+            Holder<Biome> biome = generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x), -12, QuartPos.fromBlock(z), random.sampler());
+            helper.assertTrue(biome.is(entry.getKey().defaultBiome()),
+                    "Biome source diverged from the plan");
+            int floor = generator.getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, level, random) - 1;
+            int surface = generator.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, random) - 1;
+            NoiseColumn column = generator.getBaseColumn(x, z, level, random);
+            CultivationRealmPlan.Column planned = plan.sample(x, z);
+            helper.assertTrue(column.getBlock(floor).blocksMotion() && column.getBlock(surface + 1).isAir(),
+                    "Height/column mismatch at " + x + ", " + z);
+            if (planned.floor() < CultivationRealmPlan.SEA - 1) {
+                helper.assertTrue(Math.abs(floor - planned.floor()) <= 1 && surface == CultivationRealmPlan.SEA - 1
+                        && column.getBlock(surface).is(Blocks.WATER), "Aquifers disrupted the planned water at " + x + ", " + z);
+            }
+        }
+        CultivationRealmBiomeSource biomeSource = generator.getBiomeSource();
+        helper.assertTrue(biomeSource.biomeIds().stream().allMatch(id -> id.getNamespace().equals("minecraft"))
+                        && biomeSource.biomeForZone(CultivationRealmPlan.Zone.FORBIDDEN_LAND).is(Biomes.BASALT_DELTAS)
+                        && biomeSource.biomeForZone(CultivationRealmPlan.Zone.SHALLOW_SEA).is(Biomes.OCEAN)
+                        && biomeSource.biomeForZone(CultivationRealmPlan.Zone.ENDLESS_SEA).is(Biomes.DEEP_OCEAN),
+                "The default palette must use distinct vanilla oceans and a Nether biome for forbidden lands");
+        PlacedFeature grotto = registries.lookupOrThrow(Registries.PLACED_FEATURE)
+                .getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("blessed_grotto"))).value();
+        Holder<Biome> bamboo = biomeSource.biomeForZone(CultivationRealmPlan.Zone.BAMBOO_VALLEY);
+        helper.assertTrue(generator.getBiomeGenerationSettings(bamboo).hasFeature(grotto)
+                        && !level.getChunkSource().getGenerator().getBiomeGenerationSettings(bamboo).hasFeature(grotto),
+                "Cultivation decoration was lost or leaked into vanilla world generation");
+        List<Holder<StructureSet>> sets = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, 41777).possibleStructureSets();
+        for (String name : new String[]{"small", "medium", "large", "large_district", "enormous", "enormous_district"})
+            helper.assertTrue(sets.stream().anyMatch(s -> s.unwrapKey().orElseThrow().identifier().equals(Sect.id(name))), "Missing sect structure set " + name);
+        checkSiting(helper, generator, random, plan);
+        helper.succeed();
+    }
+
+    private static void checkContinents(GameTestHelper helper, CultivationRealmPlan plan) {
+        ArrayList<CultivationRealmPlan.Site> sites = new ArrayList<>();
+        for (int gz = -12; gz <= 12; gz++)
+            for (int gx = -12; gx <= 12; gx++) {
+                CultivationRealmPlan.Site site = plan.site(gx, gz);
+                if (site == null) continue;
+                for (CultivationRealmPlan.Site other : sites) {
+                    double distance = Math.hypot(site.centerX() - other.centerX(), site.centerZ() - other.centerZ());
+                    helper.assertTrue(distance >= 2 * Math.max(site.reach(), other.reach()) + 3072,
+                            "Two continent envelopes closed the ocean passage or crossed a Voronoi boundary");
+                }
+                sites.add(site);
+            }
+        helper.assertTrue(sites.size() >= 20 && sites.size() < 100, "Expected continents interspersed with open ocean");
+        CultivationRealmPlan fresh = plan.independentSurvey();
+        for (CultivationRealmPlan.Site site : sites.reversed())
+            helper.assertTrue(site.equals(fresh.site(site.gridX(), site.gridZ())), "Continent depended on search order");
+        for (int z = -180000; z <= 180000; z += 15973)
+            for (int x = -180000; x <= 180000; x += 17219) {
+                CultivationRealmPlan.Site owner = plan.plateAt(x, z);
+                long best = Long.MAX_VALUE;
+                for (CultivationRealmPlan.Site candidate : sites) {
+                    long dx = x - candidate.centerX(), dz = z - candidate.centerZ();
+                    best = Math.min(best, dx * dx + dz * dz);
+                }
+                long dx = x - owner.centerX(), dz = z - owner.centerZ();
+                helper.assertTrue(dx * dx + dz * dz == best && owner.equals(fresh.plateAt(x, z)),
+                        "Voronoi owner disagreed with the nearest center");
+                CultivationRealmPlan.Site land = plan.siteAt(x, z);
+                helper.assertTrue(land == null || land.equals(owner), "Terrain envelope crossed into another plate");
+            }
+        CultivationRealmPlan.Site origin = plan.site(0, 0), near = plan.nearestSite(0, 0, origin);
+        int x = (int) ((origin.centerX() + near.centerX()) / 2), z = (int) ((origin.centerZ() + near.centerZ()) / 2);
+        int dx = 32 * Long.signum(near.centerX() - origin.centerX());
+        int dz = 32 * Long.signum(near.centerZ() - origin.centerZ());
+        helper.assertTrue(origin.equals(plan.plateAt(x - dx, z - dz)) && near.equals(plan.plateAt(x + dx, z + dz)),
+                "The open-ocean bisector must change plate ownership");
+        for (int direction : new int[]{-1, 1}) {
+            CultivationRealmPlan.Column open = plan.sample(x + direction * dx, z + direction * dz);
+            helper.assertTrue(open.zone() == CultivationRealmPlan.Zone.ENDLESS_SEA && open.floor() < 40,
+                    "The plate border must stay deep ocean");
+        }
+    }
+
+    private static void checkSiting(GameTestHelper helper, CultivationRealm generator, RandomState random, CultivationRealmPlan plan) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
+                level.getStructureManager(), 41777, new ChunkPos(0, 0), level, biome -> true);
+        RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
+        Registry<Structure> structures = registries.lookupOrThrow(Registries.STRUCTURE);
+        double previousDistance = Double.POSITIVE_INFINITY;
+        for (String tier : new String[]{"small", "medium", "large", "enormous"}) {
+            Structure structure = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(tier))).value();
+            JsonElement encoded = Structure.DIRECT_CODEC.encodeStart(ops, structure).getOrThrow();
+            CultivationSiting siting = CultivationSiting.FIELD.codec().parse(ops, encoded).getOrThrow();
+            int count = 0;
+            double distance = 0;
+            for (int z = -1000; z <= 1000; z += 13)
+                for (int x = -1000; x <= 1000; x += 13) {
+                    ChunkPos root = new ChunkPos(x, z);
+                    int bx = root.getMiddleBlockX(), bz = root.getMiddleBlockZ();
+                    CultivationRealmPlan.DomainCenter center = plan.domainCenterAt(bx, bz);
+                    if (center == null || !siting.allows(context, root)) continue;
+                    count++;
+                    distance += center.relativeDistance(bx, bz);
+                }
+            helper.assertTrue(count > 0 && distance / count < previousDistance,
+                    "Larger sects must favor positions closer to their own domain centers: " + tier);
+            previousDistance = distance / count;
+        }
+        Registry<StructureSet> sets = registries.lookupOrThrow(Registries.STRUCTURE_SET);
+        ChunkGeneratorStructureState state = generator.createState(sets, random, 41777);
+        StructurePlacement placement = sets.getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("large"))).value().placement();
+        helper.assertTrue(placement.isStructureChunk(state, -79, -99) && !placement.isStructureChunk(state, -74, -80),
+                "Cultivation generation must use the same jittered root grid as the survey");
+    }
+
+    private static int[] islandSpans(CultivationRealmPlan plan, int x, int z, int radius, double cos, double sin) {
+        int minX = radius, minZ = radius, maxX = -radius, maxZ = -radius;
+        for (int dz = -radius; dz <= radius; dz += 4)
+            for (int dx = -radius; dx <= radius; dx += 4) {
+                int worldX = x + (int) Math.round(dx * cos - dz * sin);
+                int worldZ = z + (int) Math.round(dx * sin + dz * cos);
+                if (!plan.sample(worldX, worldZ).island()) continue;
+                minX = Math.min(minX, dx);
+                minZ = Math.min(minZ, dz);
+                maxX = Math.max(maxX, dx);
+                maxZ = Math.max(maxZ, dz);
+            }
+        return new int[]{maxX - minX, maxZ - minZ};
+    }
+
+    private static CultivationRealmPlan.Site findContinent(CultivationRealmPlan plan, int count) {
+        for (int gz = -24; gz <= 24; gz++)
+            for (int gx = -24; gx <= 24; gx++) {
+                CultivationRealmPlan.Site site = plan.site(gx, gz);
+                if (site != null && site.domainCount() == count) return site;
+            }
+        throw new AssertionError("Missing reference continent of size " + count);
+    }
+
+    private static void checkSectCapacity(GameTestHelper helper, CultivationRealmPlan plan, CultivationRealmPlan.Site continent) {
+        RegistryAccess registry = helper.getLevel().registryAccess();
+        StructureSet set = registry.lookupOrThrow(Registries.STRUCTURE_SET)
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("small"))).value();
+        RandomSpreadStructurePlacement spread = (RandomSpreadStructurePlacement) set.placement();
+        HolderSet<Biome> allowed = set.structures().getFirst().structure().value().biomes();
+        Registry<Biome> biomes = registry.lookupOrThrow(Registries.BIOME);
+        Map<Integer, Integer> candidates = new HashMap<>();
+        int center = Math.toIntExact(continent.centerX()) / 16, centerZ = Math.toIntExact(continent.centerZ()) / 16;
+        int half = Math.ceilDiv(continent.reach(), 16);
+        for (int gx = Math.floorDiv(center - half, spread.spacing()); gx <= Math.floorDiv(center + half, spread.spacing()); gx++) {
+            for (int gz = Math.floorDiv(centerZ - half, spread.spacing()); gz <= Math.floorDiv(centerZ + half, spread.spacing()); gz++) {
+                ChunkPos chunk = spread.getPotentialStructureChunk(41777, gx * spread.spacing(), gz * spread.spacing());
+                CultivationRealmPlan.Column col = plan.sample(chunk.getMiddleBlockX(), chunk.getMiddleBlockZ());
+                if (!continent.equals(col.continent()) || col.domain() < 0) continue;
+                if (allowed.contains(biomes.getOrThrow(col.zone().defaultBiome())))
+                    candidates.merge(col.domain(), 1, Integer::sum);
+            }
+        }
+        int maximum = candidates.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        helper.assertTrue(maximum >= 30, "No domain has room for dozens of small sect candidates");
+        Sect.LOGGER.info("Cultivation realm seed 41777, continent {} small sect candidates by domain (zero-based): {}", continent, candidates);
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:overworld",
+  "generator": {
+    "type": "sect:cultivation_realm",
+    "settings": "sect:cultivation_realm",
+    "salt": 0,
+    "continent_scale": 1.0,
+    "continent_spacing": 61440,
+    "domain_scale": 1.3,
+    "plate_continent_influence": 0.35,
+    "plate_domain_influence": 0.8,
+    "min_domains": 4,
+    "max_domains": 40,
+    "shallow_sea_width": 285,
+    "island_shallow_sea_width": 68,
+    "min_ocean_gap": 3072,
+    "biomes": {}
+  }
+}

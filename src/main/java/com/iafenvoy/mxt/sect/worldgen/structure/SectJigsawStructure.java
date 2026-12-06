@@ -3,6 +3,9 @@ package com.iafenvoy.mxt.sect.worldgen.structure;
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.worldgen.road.SectStreetLayout;
 import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationSiting;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -18,22 +21,33 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 public final class SectJigsawStructure extends Structure {
-    public static final MapCodec<SectJigsawStructure> CODEC = JigsawStructure.CODEC.xmap(
-            SectJigsawStructure::new, structure -> structure.jigsaw);
+    public static final MapCodec<SectJigsawStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+            JigsawStructure.CODEC.forGetter(s -> s.jigsaw), CultivationSiting.FIELD.forGetter(s -> s.siting)
+    ).apply(i, SectJigsawStructure::new));
 
     private final JigsawStructure jigsaw;
+    private final CultivationSiting siting;
 
-    private SectJigsawStructure(JigsawStructure jigsaw) {
+    private SectJigsawStructure(JigsawStructure jigsaw, CultivationSiting siting) {
         super(jigsaw.getModifiedStructureSettings());
         this.jigsaw = jigsaw;
+        this.siting = siting;
     }
+
+    CultivationSiting siting() { return this.siting; }
 
     @Override
     protected @NonNull Optional<GenerationStub> findGenerationPoint(@NonNull GenerationContext context) {
+        if (!this.siting.allows(context, context.chunkPos())) return Optional.empty();
+        GenerationContext jigsawContext = context.biomeSource() instanceof CultivationRealmBiomeSource ? context
+                : new GenerationContext(context.registryAccess(), context.chunkGenerator(), context.biomeSource(),
+                        context.randomState(), context.structureTemplateManager(), context.random(), context.seed(),
+                        context.chunkPos(), context.heightAccessor(),
+                        biome -> context.validBiome().test(biome) && CultivationSiting.permitsPrimaryBiome(context, biome));
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         for (int attempt = 0; attempt < 3; attempt++) {
-            Optional<GenerationStub> candidate = this.jigsaw.findValidGenerationPoint(context);
+            Optional<GenerationStub> candidate = this.jigsaw.findValidGenerationPoint(jigsawContext);
             if (candidate.isEmpty()) return Optional.empty();
             GenerationStub stub = candidate.get();
             if (!(stub.generator().left().orElse(null) instanceof SectJigsawStart start))
@@ -44,7 +58,7 @@ public final class SectJigsawStructure extends Structure {
             BoundingBox coreBounds = center.getBoundingBox().moved(0, shift.getAsInt(), 0);
             if (spacing.clear(List.of(coreBounds)) && LargeSectStructure.clearOfCores(context, coreBounds)) {
                 int remaining = 3 - attempt;
-                return Optional.of(new GenerationStub(stub.position(), builder -> this.build(context, terrain, spacing, stub, remaining, builder)));
+                return Optional.of(new GenerationStub(stub.position(), builder -> this.build(jigsawContext, terrain, spacing, stub, remaining, builder)));
             }
         }
         return Optional.empty();

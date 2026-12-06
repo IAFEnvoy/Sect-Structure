@@ -1,0 +1,63 @@
+{
+  "has_precipitation": false,
+  "temperature": 1.8,
+  "downfall": 0,
+  "attributes": {
+    "minecraft:visual/sky_color": "#c98e75"
+  },
+  "effects": {
+    "water_color": "#736755"
+  },
+  "carvers": [
+    "minecraft:cave_extra_underground",
+    "minecraft:cave",
+    "minecraft:canyon"
+  ],
+  "features": [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [
+      "minecraft:ore_dirt",
+      "minecraft:ore_gravel",
+      "minecraft:ore_granite_upper",
+      "minecraft:ore_granite_lower",
+      "minecraft:ore_diorite_upper",
+      "minecraft:ore_diorite_lower",
+      "minecraft:ore_andesite_upper",
+      "minecraft:ore_andesite_lower",
+      "minecraft:ore_tuff",
+      "minecraft:ore_coal_upper",
+      "minecraft:ore_iron_middle",
+      "minecraft:ore_diamond"
+    ],
+    [
+      "sect:cultivation_realm/dripstone_cluster"
+    ],
+    [],
+    [
+      "minecraft:glow_lichen"
+    ],
+    []
+  ],
+  "spawners": {
+    "monster": [
+      {
+        "type": "minecraft:zombie",
+        "weight": 90,
+        "minCount": 2,
+        "maxCount": 4
+      },
+      {
+        "type": "minecraft:skeleton",
+        "weight": 90,
+        "minCount": 2,
+        "maxCount": 4
+      }
+    ]
+  },
+  "spawn_costs": {}
+}

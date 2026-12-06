@@ -1,5 +1,11 @@
 {
   "type": "sect:large_sect",
+  "cultivation_siting": {
+    "center_chance": 0.24,
+    "edge_chance": 0,
+    "inner_radius": 0.4,
+    "outer_radius": 1.25
+  },
   "biomes": "#sect:has_structure/large",
   "step": "surface_structures",
   "spawn_overrides": {},

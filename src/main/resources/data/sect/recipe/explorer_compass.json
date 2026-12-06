@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": ["minecraft:compass", "minecraft:amethyst_shard"],
+  "result": {"id": "sect:explorer_compass", "count": 1}
+}

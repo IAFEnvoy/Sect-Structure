@@ -128,7 +128,7 @@ public final class SectLocate {
             this.origin = origin;
             this.originChunk = ChunkPos.containing(origin);
             this.maxRadius = maxRadius;
-            this.links = SectPlacementLinks.get(level.registryAccess());
+            this.links = SectPlacementLinks.get(level.registryAccess(), level.getChunkSource().randomState());
         }
 
         private void addRing(RandomSpreadStructurePlacement placement, Set<Holder<Structure>> structures, int radius) {

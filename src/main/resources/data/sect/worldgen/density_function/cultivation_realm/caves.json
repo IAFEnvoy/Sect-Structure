@@ -1,0 +1,138 @@
+{
+  "type": "minecraft:range_choice",
+  "input": "sect:cultivation_realm/depth",
+  "min_inclusive": -1000000.0,
+  "max_exclusive": -1.25,
+  "when_in_range": "sect:cultivation_realm/sloped_cheese",
+  "when_out_of_range": {
+    "type": "minecraft:range_choice",
+    "input": "sect:cultivation_realm/depth",
+    "min_inclusive": -1000000.0,
+    "max_exclusive": 1.375,
+    "when_in_range": {
+      "type": "minecraft:range_choice",
+      "input": "sect:cultivation_realm/surface_height",
+      "min_inclusive": -1000000.0,
+      "max_exclusive": 76.0,
+      "when_in_range": "sect:cultivation_realm/sloped_cheese",
+      "when_out_of_range": {
+        "type": "minecraft:min",
+        "argument1": "sect:cultivation_realm/sloped_cheese",
+        "argument2": {
+          "type": "minecraft:add",
+          "argument1": {
+            "type": "minecraft:mul",
+            "argument1": 5.0,
+            "argument2": "minecraft:overworld/caves/entrances"
+          },
+          "argument2": {
+            "type": "minecraft:clamp",
+            "input": {
+              "type": "minecraft:mul",
+              "argument1": -0.035,
+              "argument2": {
+                "type": "minecraft:add",
+                "argument1": -132.0,
+                "argument2": "sect:cultivation_realm/surface_height"
+              }
+            },
+            "min": 0.0,
+            "max": 1.95
+          }
+        }
+      }
+    },
+    "when_out_of_range": {
+      "type": "minecraft:min",
+      "argument1": "sect:cultivation_realm/sloped_cheese",
+      "argument2": {
+        "type": "minecraft:add",
+        "argument1": {
+          "type": "minecraft:max",
+          "argument1": {
+            "type": "minecraft:min",
+            "argument1": {
+              "type": "minecraft:min",
+              "argument1": {
+                "type": "minecraft:add",
+                "argument1": {
+                  "type": "minecraft:mul",
+                  "argument1": 4.0,
+                  "argument2": {
+                    "type": "minecraft:square",
+                    "argument": {
+                      "type": "minecraft:noise",
+                      "noise": "minecraft:cave_layer",
+                      "xz_scale": 1.0,
+                      "y_scale": 8.0
+                    }
+                  }
+                },
+                "argument2": {
+                  "type": "minecraft:add",
+                  "argument1": {
+                    "type": "minecraft:clamp",
+                    "input": {
+                      "type": "minecraft:add",
+                      "argument1": 0.27,
+                      "argument2": {
+                        "type": "minecraft:noise",
+                        "noise": "minecraft:cave_cheese",
+                        "xz_scale": 1.0,
+                        "y_scale": 0.6666666666666666
+                      }
+                    },
+                    "min": -1.0,
+                    "max": 1.0
+                  },
+                  "argument2": {
+                    "type": "minecraft:clamp",
+                    "input": {
+                      "type": "minecraft:add",
+                      "argument1": 1.5,
+                      "argument2": {
+                        "type": "minecraft:mul",
+                        "argument1": -0.64,
+                        "argument2": "sect:cultivation_realm/sloped_cheese"
+                      }
+                    },
+                    "min": 0.0,
+                    "max": 0.5
+                  }
+                }
+              },
+              "argument2": "minecraft:overworld/caves/entrances"
+            },
+            "argument2": {
+              "type": "minecraft:add",
+              "argument1": "minecraft:overworld/caves/spaghetti_2d",
+              "argument2": "minecraft:overworld/caves/spaghetti_roughness_function"
+            }
+          },
+          "argument2": {
+            "type": "minecraft:range_choice",
+            "input": "minecraft:overworld/caves/pillars",
+            "min_inclusive": -1000000.0,
+            "max_exclusive": 0.03,
+            "when_in_range": -1000000.0,
+            "when_out_of_range": "minecraft:overworld/caves/pillars"
+          }
+        },
+        "argument2": {
+          "type": "minecraft:clamp",
+          "input": {
+            "type": "minecraft:mul",
+            "argument1": -0.32,
+            "argument2": {
+              "type": "minecraft:add",
+              "argument1": -2.1,
+              "argument2": "sect:cultivation_realm/depth"
+            }
+          },
+          "min": 0.0,
+          "max": 0.24
+        }
+      }
+    }
+  }
+}

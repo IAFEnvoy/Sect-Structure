@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "equipment",
+  "ingredients": ["minecraft:compass", "minecraft:gold_ingot"],
+  "result": {"id": "sect:continent_compass", "count": 1}
+}

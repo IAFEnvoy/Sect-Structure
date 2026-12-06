@@ -1,0 +1,45 @@
+package com.iafenvoy.mxt.sect.api;
+
+import com.iafenvoy.mxt.sect.atlas.AtlasService;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmTerrain;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerLevel;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Server-side access to the Cultivation Realm's named sects.
+ */
+public final class SectApi {
+    private SectApi() {
+    }
+
+    /**
+     * Resolves mainland, islands and coastal water without loading any chunks. Call on the server thread.
+     */
+    public static Optional<ContinentId> continentAt(ServerLevel level, int blockX, int blockZ) {
+        return AtlasService.continentAt(level, blockX, blockZ);
+    }
+
+    /** Resolves the Voronoi plate of a land or ocean position without loading any chunks. */
+    public static Optional<ContinentId> plateAt(ServerLevel level, int blockX, int blockZ) {
+        ServerChunkCache chunks = level.getChunkSource();
+        if (!(chunks.getGenerator() instanceof CultivationRealm)) return Optional.empty();
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(chunks.randomState().sampler());
+        return Optional.ofNullable(plan.plateAt(blockX, blockZ)).map(ContinentId::of);
+    }
+
+    /**
+     * Returns an immutable snapshot with the same names and positions as the chart. Call on the server
+     * thread and consume asynchronously. Planned entries can move or disappear as chunks are explored.
+     * An unknown continent or unsupported level yields an empty list.
+     */
+    public static CompletableFuture<List<SectInfo>> sects(ServerLevel level, ContinentId continent) {
+        return AtlasService.sects(level, continent);
+    }
+}

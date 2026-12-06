@@ -1,0 +1,819 @@
+package com.iafenvoy.mxt.sect.client;
+
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.AtlasMarker;
+import com.iafenvoy.mxt.sect.atlas.AtlasName;
+import com.iafenvoy.mxt.sect.atlas.AtlasPackets;
+import com.iafenvoy.mxt.sect.atlas.AtlasService;
+import com.iafenvoy.mxt.sect.worldgen.dimension.ContinentCartography;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.narration.NarratedElementType;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
+import net.neoforged.neoforge.client.network.ClientPacketDistributor;
+import org.joml.Matrix3x2fStack;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.*;
+
+public final class ContinentMapScreen extends Screen {
+    final AtlasPackets.Sheet sheet;
+    private final byte[] pixels;
+    private final String language;
+    private final List<MapLabelLayout.Domain> domainAnchors;
+    private @Nullable AtlasHighlight highlight;
+    private @Nullable List<MapLabelLayout.Label> placedLabels;
+
+    private enum Layer {SECTS, PINS, DOMAIN_NAMES, SECT_NAMES, DIRECTIONS}
+
+    private static final EnumSet<Layer> SHOWN_LAYERS = EnumSet.allOf(Layer.class);
+    private final List<LegendToggle> legendToggles = new ArrayList<>();
+
+    private record Key(long position, int kind) {
+    }
+
+    private record Direction(AtlasPackets.Neighbor neighbor, int x, int y, float rotation) {
+    }
+
+    private List<Direction> directions = List.of();
+
+    private final Map<Key, AtlasMarker> markers = new LinkedHashMap<>();
+    private int recordedSects;
+    private final Map<Integer, byte[]> surveys = new HashMap<>();
+    private @Nullable List<AtlasMarker> visibleMarkers;
+    private static final int INK = 0xff493b2b, FADED = 0xff776349, RED = 0xff9c4434;
+    private static final int HIDDEN = 0xff77736e;
+    private static final int TERRAIN_ROW_HEIGHT = 10, DETAILS_HEIGHT = 32;
+    private static final Identifier TEXTURE = Sect.id("dynamic/continent_sheet"),
+            HIGHLIGHT = Sect.id("dynamic/continent_highlight"),
+            PAPER = Sect.id("textures/gui/atlas_paper.png"),
+            ARROWS = Sect.id("textures/gui/atlas_arrows.png");
+    private static final double MIN_ZOOM = 1;
+    private int x0, y0, side, rail, pageRight, footer;
+    private double fittedZoom = MIN_ZOOM, zoom = MIN_ZOOM, u = .5, v = .5;
+    private boolean uploaded, dragging, editing, existing;
+    private int editX, editZ;
+    private EditBox label;
+
+    ContinentMapScreen(AtlasPackets.Sheet sheet, byte[] pixels) {
+        this(sheet, pixels, Minecraft.getInstance().getLanguageManager().getSelected());
+    }
+
+    private ContinentMapScreen(AtlasPackets.Sheet sheet, byte[] pixels, String language) {
+        super(tr("named_chart", sheet.name().localized(language)));
+        this.sheet = sheet;
+        this.pixels = pixels;
+        this.language = language;
+        this.domainAnchors = MapLabelLayout.domains(pixels, sheet.domains().size());
+        this.fitLand();
+    }
+
+    private void fitLand() {
+        int w = ContinentCartography.WIDTH, left = w - 1, right = 0, top = w - 1, bottom = 0;
+        for (int z = 0; z < w; z++)
+            for (int x = 0; x < w; x++)
+                if (this.pixels[2 * (z * w + x)] >= ContinentCartography.ISLAND) {
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
+                    top = Math.min(top, z);
+                    bottom = Math.max(bottom, z);
+                }
+        this.fittedZoom = Math.clamp(w / (double) (Math.max(right - left, bottom - top) + 32), MIN_ZOOM, 2.5);
+        this.zoom = this.fittedZoom;
+        this.u = (left + right + 1) / (2.0 * w);
+        this.v = (top + bottom + 1) / (2.0 * w);
+        this.constrain();
+    }
+
+    @Override
+    protected void init() {
+        int legendWidth = this.width < 380 ? 82 : 97;
+        this.side = Math.max(72, Math.min(this.height - 58, this.width - legendWidth - 24));
+        this.x0 = (this.width - this.side - legendWidth) / 2;
+        this.y0 = (this.height - this.side) / 2 + 2;
+        this.rail = this.x0 + this.side + 9;
+        this.pageRight = this.x0 + this.side + legendWidth;
+        this.footer = this.y0 + this.side + 4;
+        this.directions = this.placeDirections();
+        this.legendToggles.clear();
+        int row = this.y0 + 16;
+        for (Layer layer : Layer.values()) {
+            this.legendToggles.add(this.addRenderableWidget(new LegendToggle(layer, row)));
+            row += this.legendSpacing();
+        }
+        this.label =
+                this.addRenderableWidget(
+                        new EditBox(
+                                this.font,
+                                this.x0 + 3,
+                                this.footer + 1,
+                                Math.max(40, this.pageRight - this.x0 - 101),
+                                12,
+                                tr("pin")));
+        this.label.setMaxLength(AtlasMarker.LABEL_LIMIT);
+        this.label.setBordered(false);
+        this.label.setTextColor(INK);
+        this.label.setTextShadow(false);
+        this.label.setVisible(this.editing);
+        if (!this.uploaded) {
+            long salt = ((long) this.sheet.centerX() << 32) ^ this.sheet.centerZ();
+            this.minecraft
+                    .getTextureManager()
+                    .register(
+                            TEXTURE,
+                            new DynamicTexture(
+                                    () -> "Continent atlas", AtlasInk.paint(this.pixels, salt)));
+            this.uploaded = true;
+        }
+        this.visibleMarkers = null;
+        this.placedLabels = null;
+    }
+
+    void update(List<AtlasMarker> updates) {
+        for (AtlasMarker mark : updates) {
+            boolean pin = mark.kind() == AtlasMarker.PIN;
+            long position = pin ? ((long) mark.x() << 32) | Integer.toUnsignedLong(mark.z()) : mark.root();
+            Key key = new Key(position, mark.kind());
+            if (mark.removed()) {
+                if (this.markers.remove(key) != null && !pin) this.recordedSects--;
+            } else if (this.markers.put(key, mark) == null && !pin) this.recordedSects++;
+        }
+        this.visibleMarkers = null;
+        this.placedLabels = null;
+        for (LegendToggle toggle : this.legendToggles)
+            if (toggle.layer == Layer.SECTS) toggle.setMessage(tr("sect_count", this.recordedSects));
+    }
+
+    private static Component tr(String key, Object... args) {
+        return Component.translatable("atlas.sect." + key, args);
+    }
+
+    void survey(AtlasPackets.Survey tile) {
+        if (tile.tile() >= 0 && tile.tile() < 256 && tile.samples().length == 1024)
+            this.surveys.put(tile.tile(), tile.samples());
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        g.fill(0, 0, this.width, this.height, 0xa0151715);
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        int l = this.x0 - 15, t = this.y0 - 26, r = this.pageRight + 14, b = this.footer + 21;
+        g.blit(PAPER, l, t, r, b, 0, 1, 0, 1);
+        String number = this.sheet.id().x() + " / " + this.sheet.id().z();
+        g.text(this.font, this.fitText(this.title.getString(), this.pageRight - this.font.width(number) - this.x0 - 6), this.x0, this.y0 - 13, INK, false);
+        g.text(this.font, number, this.pageRight - this.font.width(number), this.y0 - 13, FADED, false);
+        g.fill(this.x0, this.y0 - 3, this.pageRight, this.y0 - 2, 0xffad946c);
+        double span = .5 / this.zoom;
+        float u0 = (float) (this.u - span), u1 = (float) (this.u + span);
+        float v0 = (float) (this.v - span), v1 = (float) (this.v + span);
+        boolean hovering = !this.editing && !this.dragging && this.inside(mx, my);
+        Direction target = hovering ? this.directionAt(mx, my) : null;
+        AtlasMarker hit = hovering && target == null ? this.hit(mx, my) : null;
+        int hoveredDomain = -1;
+        if (hovering && target == null) {
+            int owner = hit == null ? this.ownerAt(this.worldX(mx), this.worldZ(my)) : this.ownerAt(hit.x(), hit.z());
+            if (this.domainName(owner) != null)
+                hoveredDomain = owner - ContinentCartography.FIRST_DOMAIN;
+        }
+        g.blit(TEXTURE, this.x0, this.y0, this.x0 + this.side, this.y0 + this.side, u0, u1, v0, v1);
+        if (hoveredDomain >= 0) {
+            if (this.highlight == null) {
+                this.highlight = new AtlasHighlight(this.pixels);
+                this.minecraft.getTextureManager().register(HIGHLIGHT, this.highlight.texture());
+            }
+            this.highlight.select(hoveredDomain + ContinentCartography.FIRST_DOMAIN);
+            g.blit(HIGHLIGHT, this.x0, this.y0, this.x0 + this.side, this.y0 + this.side, u0, u1, v0, v1);
+        }
+        g.outline(this.x0 - 1, this.y0 - 1, this.side + 2, this.side + 2, 0xff8c795c);
+        g.enableScissor(this.x0, this.y0, this.x0 + this.side, this.y0 + this.side);
+        this.drawLabels(g, hoveredDomain, hit);
+        for (AtlasMarker m : this.visibleMarks()) {
+            int x = this.screenX(m.x()), z = this.screenZ(m.z());
+            if (m == hit) {
+                int radius = m.kind() == AtlasMarker.PIN ? 5 : 3 + m.displayKind();
+                g.fill(x - radius, z - 6, x + radius + 1, z + 6, 0xfff9d995);
+                g.outline(x - radius, z - 6, 2 * radius + 1, 12, 0xffa85029);
+            }
+            mark(g, x, z, m.displayKind(), m.estimated());
+        }
+        if (this.directionsVisible()) {
+            for (Direction direction : this.directions)
+                arrow(g, direction.x(), direction.y(), direction.rotation(), direction == target ? 10 : 8, .5f);
+        }
+        LocalPlayer p = this.minecraft.player;
+        if (p != null && p.level().dimension().equals(AtlasService.DIMENSION)) {
+            int px = this.screenX(p.getBlockX()), pz = this.screenZ(p.getBlockZ());
+            if (this.inside(px, pz)) arrow(g, px, pz, facingRotation(p.getYRot()), 8, 0);
+        }
+        if (this.editing) mark(g, this.screenX(this.editX), this.screenZ(this.editZ), 0);
+        g.disableScissor();
+
+        this.legend(g, mx, my, hoveredDomain);
+        if (this.showsZoomControls()) {
+            this.control(g, this.rail, this.zoomY(), 17, "−", mx, my);
+            this.control(g, this.rail + 20, this.zoomY(), 17, "+", mx, my);
+            this.control(g, this.rail + 40, this.zoomY(), this.pageRight - this.rail - 40, tr("fit").getString(), mx, my);
+        }
+        if (this.terrainLegendY() <= this.y0 + this.side - 15) this.scale(g);
+        g.fill(this.x0, this.footer - 2, this.pageRight, this.footer - 1, 0xffad946c);
+        if (this.editing) {
+            g.fill(this.x0, this.footer, this.pageRight - 96, this.footer + 11, 0xfff2e3bb);
+            this.control(g, this.pageRight - 91, this.footer, 41, tr("save").getString(), mx, my);
+            this.control(
+                    g,
+                    this.pageRight - 47,
+                    this.footer,
+                    47,
+                    tr(this.existing ? "delete" : "cancel").getString(),
+                    mx,
+                    my);
+        } else
+            g.text(
+                    this.font,
+                    this.font.plainSubstrByWidth(tr(SHOWN_LAYERS.contains(Layer.PINS) ? "controls" : "controls_no_pins")
+                            .getString(), this.pageRight - this.x0),
+                    this.x0,
+                    this.footer + 1,
+                    FADED,
+                    false);
+        super.extractRenderState(g, mx, my, delta);
+        if (target != null) {
+            AtlasPackets.Neighbor neighbor = target.neighbor();
+            MutableComponent name = Component.literal(neighbor.name().localized(this.language));
+            long distance = Math.round(Math.hypot(neighbor.dx(), neighbor.dz()));
+            g.setTooltipForNextFrame(this.font, List.of(name, tr("direction_distance", distance)), Optional.empty(), mx, my, null);
+        } else if (hit != null) {
+            g.setTooltipForNextFrame(this.font, this.markerTooltip(hit), Optional.empty(), mx, my, null);
+        } else if (hoveredDomain >= 0 && SHOWN_LAYERS.contains(Layer.DOMAIN_NAMES)) {
+            String name = this.sheet.domains().get(hoveredDomain).localized(this.language);
+            if (!this.showsPlaceDetails() || this.font.width(name) > this.pageRight - this.rail)
+                g.setTooltipForNextFrame(this.font, Component.literal(name), mx, my);
+        }
+    }
+
+    private List<Direction> placeDirections() {
+        ArrayList<Direction> placed = new ArrayList<>();
+        for (AtlasPackets.Neighbor neighbor : this.sheet.neighbors()) {
+            int dx = neighbor.dx(), dz = neighbor.dz();
+            double edge = Math.max(Math.abs(dx), Math.abs(dz));
+            double radius = this.side / 2.0 - 12;
+            // Keep the arrow's bearing if two destinations project to the same part of the rim.
+            while (radius >= this.side / 4.0) {
+                int x = this.x0 + (int) Math.round(this.side / 2.0 + dx / edge * radius);
+                int y = this.y0 + (int) Math.round(this.side / 2.0 + dz / edge * radius);
+                if (x < this.x0 + 23 && y < this.y0 + 24
+                        || placed.stream().anyMatch(p -> Math.hypot(x - p.x(), y - p.y()) < 16)) {
+                    radius -= 16;
+                    continue;
+                }
+                placed.add(new Direction(neighbor, x, y, (float) Math.atan2(dx, -dz)));
+                break;
+            }
+        }
+        return List.copyOf(placed);
+    }
+
+    private boolean directionsVisible() {
+        return SHOWN_LAYERS.contains(Layer.DIRECTIONS) && this.zoom == MIN_ZOOM;
+    }
+
+    private @Nullable Direction directionAt(int x, int y) {
+        if (!this.directionsVisible()) return null;
+        for (Direction direction : this.directions) {
+            if (Math.abs(x - direction.x()) < 8 && Math.abs(y - direction.y()) < 8)
+                return direction;
+        }
+        return null;
+    }
+
+    private static float facingRotation(float yaw) {
+        // The texture points north. Minecraft yaw starts at south and increases towards west.
+        return (float) Math.toRadians(yaw + 180);
+    }
+
+    private static void arrow(GuiGraphicsExtractor g, int x, int y, float rotation, int radius, float textureU) {
+        Matrix3x2fStack pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(x, y);
+        pose.rotate(rotation);
+        g.blit(ARROWS, -radius, -radius, radius, radius, textureU, textureU + .5f, 0, 1);
+        pose.popMatrix();
+    }
+
+    private List<Component> markerTooltip(AtlasMarker mark) {
+        MutableComponent coords = Component.literal(mark.x() + ", " + mark.z());
+        if (mark.kind() == AtlasMarker.PIN) return List.of(Component.literal(mark.label()), coords);
+        Component scale = tr(mark.fallback() ? "sect_retreat" : "sect." + mark.kind());
+        AtlasName domain = SHOWN_LAYERS.contains(Layer.DOMAIN_NAMES) ? this.domainName(this.ownerAt(mark.x(), mark.z())) : null;
+        Component details =
+                domain == null
+                        ? scale
+                        : scale.copy().append(" · ").append(domain.localized(this.language));
+        ArrayList<Component> lines = new ArrayList<>(4);
+        if (SHOWN_LAYERS.contains(Layer.SECT_NAMES))
+            mark.name().ifPresent(name -> lines.add(Component.literal(name.localized(this.language))));
+        lines.add(details);
+        if (mark.estimated()) lines.add(tr("sect_estimated"));
+        lines.add(coords);
+        return lines;
+    }
+
+    private int ownerAt(int x, int z) {
+        int px = this.pixel(x, this.sheet.centerX()), pz = this.pixel(z, this.sheet.centerZ());
+        return this.pixels[2 * (pz * ContinentCartography.WIDTH + px)];
+    }
+
+    private @Nullable AtlasName domainName(int owner) {
+        int index = owner - ContinentCartography.FIRST_DOMAIN;
+        return index >= 0 && index < this.sheet.domains().size() ? this.sheet.domains().get(index) : null;
+    }
+
+    private void drawLabels(GuiGraphicsExtractor g, int domain, @Nullable AtlasMarker hovered) {
+        if (this.placedLabels == null) this.placedLabels = this.placeLabels();
+        for (MapLabelLayout.Label label : this.placedLabels) {
+            int x = label.x(), y = label.y();
+            boolean active =
+                    label.marker() == null ? domain == label.domain() : hovered == label.marker();
+            g.fill(x - 2, y - 1, x + label.width() + 2, y + 9, active ? 0xfffae1a4 : 0xc8f5e8c3);
+            if (active) g.outline(x - 2, y - 1, label.width() + 4, 10, 0xffb06337);
+            g.text(
+                    this.font,
+                    label.text(),
+                    x,
+                    y,
+                    active ? 0xff7d371f : label.domain() >= 0 ? INK : 0xff65412f,
+                    false);
+        }
+    }
+
+    private List<MapLabelLayout.Label> placeLabels() {
+        MapLabelLayout layout = new MapLabelLayout(this.font, this.x0, this.y0, this.side);
+        List<AtlasMarker> marks = this.visibleMarks();
+        for (AtlasMarker mark : marks) {
+            if (mark.kind() == AtlasMarker.PIN)
+                layout.marker(
+                        mark,
+                        this.fitText(mark.label(), this.side / 2),
+                        this.screenX(mark.x()),
+                        this.screenZ(mark.z()));
+        }
+        if (SHOWN_LAYERS.contains(Layer.DOMAIN_NAMES)) this.placeDomainLabels(layout);
+        if (SHOWN_LAYERS.contains(Layer.SECT_NAMES)) this.placeSectLabels(layout, marks);
+        return layout.labels();
+    }
+
+    private void placeDomainLabels(MapLabelLayout layout) {
+        double pixelsPerCell = (this.side * this.zoom) / ContinentCartography.WIDTH;
+        int centralDomain = -1;
+        boolean centralAnchorVisible = false;
+        if (this.zoom > 3) {
+            int cx = this.pixel(this.worldX(this.x0 + this.side / 2), this.sheet.centerX());
+            int cz = this.pixel(this.worldZ(this.y0 + this.side / 2), this.sheet.centerZ());
+            centralDomain =
+                    this.pixels[2 * (cz * ContinentCartography.WIDTH + cx)]
+                            - ContinentCartography.FIRST_DOMAIN;
+        }
+        for (MapLabelLayout.Domain domain : this.domainAnchors) {
+            String name = this.sheet.domains().get(domain.index()).localized(this.language);
+            if (Math.sqrt(domain.area()) * pixelsPerCell < Math.max(17, this.font.width(name) * .7))
+                continue;
+            int x =
+                    this.screenX(
+                            this.sheet.centerX()
+                                    + ContinentCartography.offset(domain.x(), this.sheet.reach()));
+            int y =
+                    this.screenZ(
+                            this.sheet.centerZ()
+                                    + ContinentCartography.offset(domain.z(), this.sheet.reach()));
+            if (!this.inside(x, y)) continue;
+            layout.domain(domain.index(), this.fitText(name, this.side / 2), x, y);
+            if (domain.index() == centralDomain) centralAnchorVisible = true;
+        }
+        if (!centralAnchorVisible && centralDomain >= 0 && centralDomain < this.sheet.domains().size()) {
+            String name = this.sheet.domains().get(centralDomain).localized(this.language);
+            layout.domain(centralDomain, this.fitText(name, this.side / 2), this.x0 + this.side / 2, this.y0 + this.side / 2);
+        }
+    }
+
+    private void placeSectLabels(MapLabelLayout layout, List<AtlasMarker> marks) {
+        double blocksPerPixel = 2.0 * this.sheet.reach() / (this.side * this.zoom);
+        for (int tier = 4; tier >= 1; tier--) {
+            if (blocksPerPixel > 12 * (1 << tier)) continue;
+            for (AtlasMarker mark : marks) {
+                if (mark.displayKind() != tier || mark.name().isEmpty()) continue;
+                String name = mark.name().get().localized(this.language);
+                layout.marker(mark, this.fitText(name, this.side / 2), this.screenX(mark.x()), this.screenZ(mark.z()));
+            }
+        }
+    }
+
+    private String fitText(String text, int maxWidth) {
+        if (this.font.width(text) <= maxWidth) return text;
+        return this.font.plainSubstrByWidth(text, Math.max(0, maxWidth - this.font.width("…"))) + "…";
+    }
+
+    private final class LegendToggle extends AbstractButton {
+        private final Layer layer;
+
+        private LegendToggle(Layer layer, int row) {
+            super(ContinentMapScreen.this.rail, row, ContinentMapScreen.this.pageRight - ContinentMapScreen.this.rail, ContinentMapScreen.this.legendSpacing(), switch (layer) {
+                case SECTS -> tr("sect_count", ContinentMapScreen.this.recordedSects);
+                case PINS -> tr("pin");
+                case DOMAIN_NAMES -> tr("domain_names");
+                case SECT_NAMES -> tr("sect_names");
+                case DIRECTIONS -> tr("directions");
+            });
+            this.layer = layer;
+            this.setTooltip(Tooltip.create(switch (layer) {
+                case SECTS -> tr("sect_count_hint");
+                case PINS -> tr("pin_hint");
+                case DOMAIN_NAMES -> tr("domain_names_hint");
+                case SECT_NAMES -> tr("sect_names_hint");
+                case DIRECTIONS -> tr("directions_hint");
+            }));
+        }
+
+        @Override
+        public void onPress(@NonNull InputWithModifiers input) {
+            if (ContinentMapScreen.this.editing) return;
+            if (!SHOWN_LAYERS.remove(this.layer)) SHOWN_LAYERS.add(this.layer);
+            ContinentMapScreen.this.visibleMarkers = null;
+            ContinentMapScreen.this.placedLabels = null;
+        }
+
+        @Override
+        protected void extractContents(@NonNull GuiGraphicsExtractor g, int mx, int my, float delta) {
+            int x = this.getX(), y = this.getY();
+            boolean shown = SHOWN_LAYERS.contains(this.layer);
+            int color = shown ? INK : HIDDEN;
+            if (this.isHoveredOrFocused()) g.fill(x - 2, y, x + this.getWidth(), y + this.getHeight(), 0xffdfcea7);
+            switch (this.layer) {
+                case SECTS -> drawMark(g, x + 4, y + 5, 3, false, color);
+                case PINS -> drawMark(g, x + 4, y + 5, 0, false, shown ? RED : HIDDEN);
+                case DOMAIN_NAMES, SECT_NAMES -> g.text(ContinentMapScreen.this.font, "A", x + 1, y + 1, color, false);
+                case DIRECTIONS -> g.text(ContinentMapScreen.this.font, "↑", x + 1, y + 1, color, false);
+            }
+            g.text(ContinentMapScreen.this.font, ContinentMapScreen.this.fitText(this.getMessage().getString(), this.getWidth() - 12), x + 12, y + 1, color, false);
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            output.add(NarratedElementType.TITLE, tr(SHOWN_LAYERS.contains(this.layer) ? "layer_shown" : "layer_hidden", this.getMessage()));
+            output.add(NarratedElementType.USAGE, Component.translatable("narration.button.usage.focused"));
+        }
+    }
+
+    private void legend(GuiGraphicsExtractor g, int mx, int my, int hoveredDomain) {
+        g.text(this.font, tr("legend"), this.rail, this.y0 + 4, INK, false);
+        if (this.terrainLegendY() + this.legendSpacing() <= this.zoomY()) this.drawTerrainLegend(g, mx, my);
+        if (this.inside(mx, my) && this.showsPlaceDetails()) {
+            int x = this.worldX(mx), z = this.worldZ(my);
+            int px = this.pixel(x, this.sheet.centerX()), pz = this.pixel(z, this.sheet.centerZ());
+            int i = 2 * (pz * ContinentCartography.WIDTH + px);
+            int owner = this.pixels[i];
+            byte[] tile = this.surveys.get((pz / 32) * 16 + px / 32);
+            int biome = tile == null ? 0 : tile[(pz % 32) * 32 + px % 32];
+            if (biome > 0 && biome <= this.sheet.biomes().size()) {
+                Identifier id = this.sheet.biomes().get(biome - 1);
+                g.text(
+                        this.font,
+                        this.fitText(
+                                Component.translatableWithFallback(id.toLanguageKey("biome"), id.toString()).getString(),
+                                this.pageRight - this.rail),
+                        this.rail,
+                        this.zoomY() - DETAILS_HEIGHT + 1,
+                        INK,
+                        false);
+            }
+            AtlasName domain = this.domainName(owner);
+            if (domain == null || SHOWN_LAYERS.contains(Layer.DOMAIN_NAMES)) {
+                String name = domain != null ? domain.localized(this.language)
+                        : tr(owner == ContinentCartography.ISLAND ? "island" : owner == ContinentCartography.SHELF ? "shelf" : "ocean").getString();
+                int color = domain != null && owner - ContinentCartography.FIRST_DOMAIN == hoveredDomain ? RED : INK;
+                g.text(this.font, this.fitText(name, this.pageRight - this.rail), this.rail, this.zoomY() - 21, color, false);
+            }
+            g.text(
+                    this.font,
+                    this.font.plainSubstrByWidth(x + ", " + z, this.pageRight - this.rail),
+                    this.rail,
+                    this.zoomY() - 11,
+                    FADED,
+                    false);
+        }
+        g.text(this.font, "N", this.x0 + 7, this.y0 + 4, INK, false);
+        int ax = this.x0 + 9, ay = this.y0 + 16;
+        g.fill(ax, ay - 3, ax + 1, ay + 5, INK);
+        g.fill(ax - 1, ay - 1, ax + 2, ay + 1, INK);
+    }
+
+    private void drawTerrainLegend(GuiGraphicsExtractor g, int mx, int my) {
+        boolean compact = !this.showsTerrainLabels();
+        for (int i = 0; i <= AtlasInk.LAND.length; i++) {
+            int x = this.rail + (compact ? i * 12 : 0), y = this.terrainLegendY() + (compact ? 0 : i * TERRAIN_ROW_HEIGHT);
+            boolean boundary = i == AtlasInk.LAND.length;
+            Component text = tr(boundary ? "boundary" : "theme." + i);
+            if (boundary) g.fill(x, y + 3, x + 7, y + 4, 0xff997651);
+            else {
+                g.fill(x, y + 1, x + 7, y + 7, 0xff000000 | AtlasInk.LAND[i]);
+                g.outline(x, y + 1, 7, 6, 0xff968064);
+            }
+            if (!compact) g.text(this.font, this.fitText(text.getString(), this.pageRight - this.rail - 12), x + 12, y, INK, false);
+            else if (mx >= x && mx < x + 10 && my >= y && my < y + this.legendSpacing())
+                g.setTooltipForNextFrame(text, mx, my);
+        }
+    }
+
+    private int legendSpacing() {
+        return this.side < 170 ? 10 : 12;
+    }
+
+    private int terrainLegendY() {
+        return this.y0 + 21 + this.legendToggles.size() * this.legendSpacing();
+    }
+
+    private boolean showsTerrainLabels() {
+        return this.terrainLegendY() + (AtlasInk.LAND.length + 1) * TERRAIN_ROW_HEIGHT <= this.zoomY() - DETAILS_HEIGHT;
+    }
+
+    private boolean showsPlaceDetails() {
+        return this.terrainLegendY() + TERRAIN_ROW_HEIGHT <= this.zoomY() - DETAILS_HEIGHT;
+    }
+
+    private int pixel(int coord, int center) {
+        return Math.clamp(
+                (int) Math.floor(this.normal(coord, center) * ContinentCartography.WIDTH),
+                0,
+                ContinentCartography.WIDTH - 1);
+    }
+
+    private void scale(GuiGraphicsExtractor g) {
+        double perPixel = 2.0 * this.sheet.reach() / (this.side * this.zoom),
+                target = (this.pageRight - this.rail - 6) * perPixel;
+        double power = Math.pow(10, Math.floor(Math.log10(target))), ratio = target / power;
+        int blocks = Math.max(1, (int) ((ratio >= 5 ? 5 : ratio >= 2 ? 2 : 1) * power));
+        int w = Math.max(2, (int) Math.round(blocks / perPixel)), y = this.y0 + this.side - 3;
+        g.text(this.font, tr("blocks", blocks), this.rail, y - 12, FADED, false);
+        g.fill(this.rail, y, this.rail + w, y + 1, INK);
+        g.fill(this.rail, y - 2, this.rail + 1, y + 2, INK);
+        g.fill(this.rail + w / 2, y - 1, this.rail + w / 2 + 1, y + 1, INK);
+        g.fill(this.rail + w - 1, y - 2, this.rail + w, y + 2, INK);
+    }
+
+    private void control(GuiGraphicsExtractor g, int x, int y, int w, String text, int mx, int my) {
+        boolean hover = mx >= x && mx < x + w && my >= y && my < y + 12;
+        g.fill(x, y, x + w, y + 12, hover ? 0xffc7b188 : 0xffdfcea7);
+        g.outline(x, y, w, 12, 0xffa78c65);
+        g.text(this.font, text, x + (w - this.font.width(text)) / 2, y + 2, INK, false);
+    }
+
+    private static void mark(GuiGraphicsExtractor g, int x, int y, int kind) {
+        mark(g, x, y, kind, false);
+    }
+
+    private static void mark(GuiGraphicsExtractor g, int x, int y, int kind, boolean estimated) {
+        drawMark(g, x, y, kind, estimated, kind == 0 ? RED : estimated ? 0xff8c6a46 : INK);
+    }
+
+    private static void drawMark(GuiGraphicsExtractor g, int x, int y, int kind, boolean estimated, int ink) {
+        if (kind == 0) {
+            g.fill(x - 2, y - 4, x + 3, y - 1, ink);
+            g.fill(x - 1, y - 1, x + 2, y + 1, ink);
+            g.fill(x, y + 1, x + 1, y + 2, ink);
+        } else {
+            int w = 1 + kind;
+            g.fill(x - w, y - 1, x + w + 1, y, ink);
+            g.fill(x - w + 1, y - 2, x + w, y - 1, ink);
+            g.fill(x, y - 3, x + 1, y - 2, ink);
+            g.fill(x - w + 1, y, x - w + 2, y + 3, ink);
+            g.fill(x + w - 1, y, x + w, y + 3, ink);
+            if (!estimated) g.fill(x - w, y + 3, x + w + 1, y + 4, ink);
+        }
+    }
+
+    private List<AtlasMarker> visibleMarks() {
+        if (this.visibleMarkers != null) return this.visibleMarkers;
+        boolean showPins = SHOWN_LAYERS.contains(Layer.PINS), showSects = SHOWN_LAYERS.contains(Layer.SECTS);
+        if (!showPins && !showSects) return List.of();
+        LinkedHashMap<Long, AtlasMarker> occupied = new LinkedHashMap<>();
+        ArrayList<AtlasMarker> pins = new ArrayList<>();
+        int minimumTier = this.minimumSectTier();
+        for (AtlasMarker m : this.markers.values()) {
+            boolean pin = m.kind() == AtlasMarker.PIN;
+            if (pin ? !showPins : !showSects) continue;
+            int tier = m.displayKind();
+            if (!pin && tier < minimumTier) continue;
+            int x = this.screenX(m.x()), z = this.screenZ(m.z());
+            if (!this.inside(x, z)) continue;
+            if (pin) pins.add(m);
+            else {
+                long cell = ((long) ((x - this.x0) / 8) << 32) | ((z - this.y0) / 8);
+                AtlasMarker prior = occupied.get(cell);
+                if (prior == null || tier > prior.displayKind()
+                        || tier == prior.displayKind() && prior.estimated() && !m.estimated()) occupied.put(cell, m);
+            }
+        }
+        this.visibleMarkers = new ArrayList<>(occupied.values());
+        this.visibleMarkers.addAll(pins);
+        return this.visibleMarkers;
+    }
+
+    private int minimumSectTier() {
+        // Allow for rounding when reaching a threshold through successive wheel steps.
+        double zoom = Math.nextUp(this.zoom);
+        if (zoom >= this.fittedZoom * 2.25) return 1;
+        if (zoom >= this.fittedZoom * 1.5) return 2;
+        return 4;
+    }
+
+    private AtlasMarker hit(double x, double y) {
+        AtlasMarker best = null;
+        double nearest = 30;
+        for (AtlasMarker m : this.visibleMarks()) {
+            double dx = x - this.screenX(m.x()), dz = y - this.screenZ(m.z()), d = dx * dx + dz * dz;
+            if (d <= nearest) {
+                nearest = d;
+                best = m;
+            }
+        }
+        return best;
+    }
+
+    private int zoomY() {
+        return this.y0 + this.side - 32;
+    }
+
+    private boolean showsZoomControls() {
+        return this.terrainLegendY() <= this.zoomY();
+    }
+
+    private boolean inside(double x, double y) {
+        return x >= this.x0 && x < this.x0 + this.side && y >= this.y0 && y < this.y0 + this.side;
+    }
+
+    private double normal(int x, int center) {
+        return .5 + (x - (double) center) / (2 * this.sheet.reach());
+    }
+
+    private int screenX(int x) {
+        return this.x0 + (int) Math.round((.5 + (this.normal(x, this.sheet.centerX()) - this.u) * this.zoom) * this.side);
+    }
+
+    private int screenZ(int z) {
+        return this.y0 + (int) Math.round((.5 + (this.normal(z, this.sheet.centerZ()) - this.v) * this.zoom) * this.side);
+    }
+
+    private int worldX(double x) {
+        return this.sheet.centerX()
+                + (int) Math.round((this.u - .5 + ((x - this.x0) / this.side - .5) / this.zoom) * 2 * this.sheet.reach());
+    }
+
+    private int worldZ(double y) {
+        return this.sheet.centerZ()
+                + (int) Math.round((this.v - .5 + ((y - this.y0) / this.side - .5) / this.zoom) * 2 * this.sheet.reach());
+    }
+
+    private void constrain() {
+        double half = .5 / this.zoom;
+        this.u = Math.clamp(this.u, half, 1 - half);
+        this.v = Math.clamp(this.v, half, 1 - half);
+        this.visibleMarkers = null;
+        this.placedLabels = null;
+    }
+
+    private void changeZoom(double x, double y, double steps) {
+        double before = this.zoom;
+        this.zoom = Math.clamp(this.zoom * Math.pow(1.5, steps), MIN_ZOOM, 32);
+        this.u += ((x - this.x0) / this.side - .5) * (1 / before - 1 / this.zoom);
+        this.v += ((y - this.y0) / this.side - .5) * (1 / before - 1 / this.zoom);
+        this.constrain();
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+        if (!this.inside(x, y) || this.editing) return false;
+        this.changeZoom(x, y, vertical);
+        return true;
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
+        double x = event.x(), y = event.y();
+        if (this.editing) {
+            if (event.button() == 0
+                    && y >= this.footer
+                    && y < this.footer + 12
+                    && x >= this.pageRight - 91
+                    && x < this.pageRight) {
+                if (x < this.pageRight - 50) this.submit(false);
+                else if (x >= this.pageRight - 47) {
+                    if (this.existing) this.submit(true);
+                    else this.endEdit();
+                }
+                return true;
+            }
+            return super.mouseClicked(event, twice);
+        }
+        if (event.button() == 0 && this.showsZoomControls() && y >= this.zoomY() && y < this.zoomY() + 12 && x >= this.rail && x < this.pageRight) {
+            if (x >= this.rail + 40) this.fitLand();
+            else this.changeZoom(this.x0 + this.side * .5, this.y0 + this.side * .5, x >= this.rail + 20 ? 1 : -1);
+            return true;
+        }
+        if (!this.inside(x, y)) return super.mouseClicked(event, twice);
+        this.setFocused(null);
+        if (event.button() == 1) {
+            if (!SHOWN_LAYERS.contains(Layer.PINS)) return false;
+            AtlasMarker m = this.hit(x, y);
+            this.existing = m != null && m.kind() == 0;
+            this.editX = this.existing ? m.x() : this.worldX(x);
+            this.editZ = this.existing ? m.z() : this.worldZ(y);
+            this.label.setValue(this.existing ? m.label() : "");
+            this.label.setHint(tr("pin_name"));
+            this.editing = true;
+            this.label.setVisible(true);
+            this.setFocused(this.label);
+            return true;
+        }
+        this.dragging = event.button() == 0;
+        return this.dragging;
+    }
+
+    @Override
+    public boolean mouseDragged(@NonNull MouseButtonEvent event, double dx, double dy) {
+        if (!this.dragging || event.button() != 0) return super.mouseDragged(event, dx, dy);
+        this.u -= dx / (this.side * this.zoom);
+        this.v -= dy / (this.side * this.zoom);
+        this.constrain();
+        return true;
+    }
+
+    @Override
+    public boolean mouseReleased(@NonNull MouseButtonEvent event) {
+        this.dragging = false;
+        return super.mouseReleased(event);
+    }
+
+    private void submit(boolean delete) {
+        String text = this.label.getValue().strip();
+        if (!delete && text.isEmpty()) return;
+        ClientPacketDistributor.sendToServer(
+                new AtlasPackets.Edit(this.sheet.id(), this.editX, this.editZ, delete ? "" : text));
+        this.endEdit();
+    }
+
+    private void endEdit() {
+        this.editing = false;
+        this.label.setVisible(false);
+        this.setFocused(null);
+    }
+
+    @Override
+    public boolean keyPressed(@NonNull KeyEvent event) {
+        if (this.editing
+                && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+            this.submit(false);
+            return true;
+        }
+        if (this.editing && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+            this.endEdit();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public void removed() {
+        if (this.highlight != null) {
+            this.minecraft.getTextureManager().release(HIGHLIGHT);
+            this.highlight = null;
+        }
+        if (this.uploaded) {
+            this.minecraft.getTextureManager().release(TEXTURE);
+            this.uploaded = false;
+        }
+        if (this.minecraft.getConnection() != null)
+            ClientPacketDistributor.sendToServer(new AtlasPackets.Close(this.sheet.id()));
+        super.removed();
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+}

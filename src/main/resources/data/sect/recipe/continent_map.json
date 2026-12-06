@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["minecraft:map", "minecraft:ink_sac"],
+  "result": {"id": "sect:continent_map", "count": 1}
+}

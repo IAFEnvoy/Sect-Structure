@@ -1,6 +1,12 @@
 {
   "replace": false,
   "values": [
+    "sect:frostpine_valley",
+    "sect:ochre_dunes",
+    "sect:bamboo_valley",
+    "minecraft:bamboo_jungle",
+    "minecraft:snowy_taiga",
+    "minecraft:desert",
     "minecraft:plains",
     "minecraft:sunflower_plains",
     "minecraft:meadow",

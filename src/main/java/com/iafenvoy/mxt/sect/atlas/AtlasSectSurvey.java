@@ -1,0 +1,64 @@
+package com.iafenvoy.mxt.sect.atlas;
+
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * An empty reading is a surveyed root where no primary sect generated.
+ */
+final class AtlasSectSurvey extends SavedData {
+    record Start(Tier tier, BlockPos position, boolean fallback) {
+        private static final Codec<Tier> TIER = Codec.STRING.comapFlatMap(name -> {
+            for (Tier tier : Tier.values())
+                if (tier.name().toLowerCase(Locale.ROOT).equals(name)) return DataResult.success(tier);
+            return DataResult.error(() -> "Unknown sect tier " + name);
+        }, tier -> tier.name().toLowerCase(Locale.ROOT));
+        private static final Codec<Start> CODEC = RecordCodecBuilder.create(i -> i.group(
+                TIER.fieldOf("tier").forGetter(Start::tier),
+                BlockPos.CODEC.fieldOf("position").forGetter(Start::position),
+                Codec.BOOL.optionalFieldOf("fallback", false).forGetter(Start::fallback)
+        ).apply(i, Start::new));
+    }
+
+    private record Reading(long root, List<Start> starts) {
+        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.LONG.fieldOf("root").forGetter(Reading::root),
+                Start.CODEC.listOf(0, Tier.values().length).fieldOf("starts").forGetter(Reading::starts)
+        ).apply(i, Reading::new));
+    }
+
+    private static final Codec<AtlasSectSurvey> CODEC = Reading.CODEC.listOf().xmap(
+            AtlasSectSurvey::new, survey -> survey.readings.entrySet().stream()
+                    .map(e -> new Reading(e.getKey(), e.getValue())).toList());
+    private final Map<Long, List<Start>> readings = new HashMap<>();
+
+    private AtlasSectSurvey(List<Reading> entries) {
+        for (Reading entry : entries) this.readings.put(entry.root, entry.starts);
+    }
+
+    static SavedDataType<AtlasSectSurvey> type(ContinentId id, String suffix) {
+        return new SavedDataType<>(Sect.id("atlas/sects_" + id.x() + "_" + id.z() + suffix),
+                () -> new AtlasSectSurvey(List.of()), CODEC);
+    }
+
+    boolean record(long root, List<Start> starts) {
+        if (starts.equals(this.readings.put(root, List.copyOf(starts)))) return false;
+        this.setDirty();
+        return true;
+    }
+
+    Map<Long, List<Start>> readings() {
+        return this.readings;
+    }
+}

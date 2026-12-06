@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.mixin;
 
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectLocate;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectPlacement;
 import com.mojang.datafixers.util.Pair;
@@ -11,6 +12,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeGenerationSettings;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -21,18 +25,28 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Routes supported structure searches through Sect's placement rules, including linked outer districts.
  */
 @Mixin(ChunkGenerator.class)
 public abstract class ChunkGeneratorMixin {
+    // Use the same generation settings for feature ordering, decoration and vanilla biome filters.
+    @ModifyVariable(method = "<init>(Lnet/minecraft/world/level/biome/BiomeSource;Ljava/util/function/Function;)V",
+            at = @At("HEAD"), argsOnly = true)
+    private static Function<Holder<Biome>, BiomeGenerationSettings> sect$cultivationFeatures(
+            Function<Holder<Biome>, BiomeGenerationSettings> settings, BiomeSource source) {
+        return source instanceof CultivationRealmBiomeSource cultivation ? cultivation.withCultivationFeatures(settings) : settings;
+    }
+
     @Shadow
     private static @Nullable Pair<BlockPos, Holder<Structure>> getStructureGeneratingAt(Set<Holder<Structure>> structures, LevelReader level, StructureManager structureManager, boolean createReference, StructurePlacement config, ChunkPos chunkTarget) {
         throw new AssertionError();

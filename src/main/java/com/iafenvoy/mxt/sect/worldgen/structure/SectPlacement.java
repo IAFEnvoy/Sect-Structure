@@ -23,6 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 public final class SectPlacement extends RandomSpreadStructurePlacement {
     public static final int MAX_DISTRICT_SPACING = 10;
@@ -39,8 +40,9 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
             Codec.intRange(0, 4095).fieldOf("separation").forGetter(SectPlacement::separation),
             Codec.intRange(0, Integer.MAX_VALUE).fieldOf("salt").forGetter(SectPlacement::salt),
             RandomSpreadType.CODEC.optionalFieldOf("spread_type", RandomSpreadType.LINEAR).forGetter(SectPlacement::spreadType),
-            Codec.INT.optionalFieldOf("priority", 0).forGetter(SectPlacement::priority)
-    ).apply(i, SectPlacement::new)).validate(placement -> placement.spacing() > placement.separation() ? DataResult.success(placement) : DataResult.error(() -> "Sect placement spacing must be greater than separation"));
+            Codec.INT.optionalFieldOf("priority", 0).forGetter(SectPlacement::priority),
+            Codec.intRange(1, 4096).optionalFieldOf("cultivation_spacing").forGetter(p -> p.cultivationSpacing)
+    ).apply(i, SectPlacement::new)).validate(placement -> placement.spacing() > placement.separation() && placement.cultivationGrid.spacing() > placement.separation() ? DataResult.success(placement) : DataResult.error(() -> "Sect placement spacing must be greater than separation"));
     public static final MapCodec<SectPlacement> DISTINCT_CODEC = Codec.intRange(0, MAX_EXPANSION_ITERATIONS)
             .optionalFieldOf("max_expansion_iterations", DEFAULT_EXPANSION_ITERATIONS)
             .xmap(SectPlacement::new, SectPlacement::maxExpansionIterations);
@@ -48,20 +50,24 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
     private final @Nullable ResourceKey<Structure> distinct;
     private final int maxExpansionIterations;
     private final int priority;
+    private final Optional<Integer> cultivationSpacing;
+    final RandomSpreadStructurePlacement cultivationGrid;
 
     private SectPlacement(int maxExpansionIterations) {
-        this(null, maxExpansionIterations, 1, 0, 0, RandomSpreadType.LINEAR, 0);
+        this(null, maxExpansionIterations, 1, 0, 0, RandomSpreadType.LINEAR, 0, Optional.empty());
     }
 
-    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority) {
-        this(distinct, 0, spacing, separation, salt, spreadType, priority);
+    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority, Optional<Integer> cultivationSpacing) {
+        this(distinct, 0, spacing, separation, salt, spreadType, priority, cultivationSpacing);
     }
 
-    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int maxExpansionIterations, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority) {
+    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int maxExpansionIterations, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority, Optional<Integer> cultivationSpacing) {
         super(spacing, separation, spreadType, salt);
         this.distinct = distinct;
         this.maxExpansionIterations = maxExpansionIterations;
         this.priority = priority;
+        this.cultivationSpacing = cultivationSpacing;
+        this.cultivationGrid = cultivationSpacing.map(integer -> new RandomSpreadStructurePlacement(integer, separation, spreadType, salt)).orElse(this);
     }
 
     public boolean isDistrict() {
@@ -89,7 +95,7 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
     }
 
     public static List<ChunkPos> districtStarts(ServerLevel level, long seed, ChunkPos root) {
-        return SectPlacementLinks.get(level.registryAccess()).forPrimary(DEFAULT_PRIMARY).map(link -> link.district().districtStartsAt(level, seed, root)).orElseGet(List::of);
+        return SectPlacementLinks.get(level.registryAccess(), level.getChunkSource().randomState()).forPrimary(DEFAULT_PRIMARY).map(link -> link.district().districtStartsAt(level, seed, root)).orElseGet(List::of);
     }
 
     public List<ChunkPos> districtStartsAt(ServerLevel level, long seed, ChunkPos root) {
