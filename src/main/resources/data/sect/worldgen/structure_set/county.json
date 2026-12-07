@@ -10,10 +10,10 @@
     "spacing": 40,
     "separation": 0,
     "frequency": 0.65,
-    "poisson_min_distance": 26,
+    "poisson_min_distance": 22,
     "cluster_cells": 3,
     "cluster_chance": 0.55,
-    "county_to_sect_ratio": 1.75,
+    "county_to_sect_ratio": 2.5,
     "salt": 173946051
   }
 }

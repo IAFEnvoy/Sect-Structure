@@ -10,7 +10,7 @@ import net.minecraft.network.codec.StreamCodec;
 
 public record AtlasName(String zh, String en) {
     private static final int LIMIT = 96;
-    static final Codec<AtlasName> CODEC = RecordCodecBuilder.create(i -> i.group(
+    public static final Codec<AtlasName> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.string(1, LIMIT).fieldOf("zh_cn").forGetter(AtlasName::zh),
             Codec.string(1, LIMIT).fieldOf("en_us").forGetter(AtlasName::en)
     ).apply(i, AtlasName::new));
@@ -40,7 +40,7 @@ public record AtlasName(String zh, String en) {
                                                     "Name terms must be non-blank plain"
                                                             + " text without outer spaces")
                                             : DataResult.success(value));
-    static final Codec<AtlasName> TERM_CODEC =
+    public static final Codec<AtlasName> TERM_CODEC =
             RecordCodecBuilder.create(
                     i ->
                             i.group(

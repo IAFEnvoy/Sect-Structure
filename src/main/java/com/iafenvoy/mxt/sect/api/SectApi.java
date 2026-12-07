@@ -2,9 +2,9 @@ package com.iafenvoy.mxt.sect.api;
 
 import com.iafenvoy.mxt.sect.atlas.AtlasService;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmPlan;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 

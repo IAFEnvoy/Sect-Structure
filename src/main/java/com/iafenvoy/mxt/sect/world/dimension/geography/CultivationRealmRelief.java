@@ -1,0 +1,63 @@
+package com.iafenvoy.mxt.sect.world.dimension.geography;
+
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
+import net.minecraft.world.level.levelgen.synth.SimplexNoise;
+
+/**
+ * Rolling foothills and eroded ridges around the planned watersheds.
+ */
+final class CultivationRealmRelief {
+    private final SimplexNoise hills, shoulders, gullies;
+
+    CultivationRealmRelief(long seed) {
+        XoroshiroRandomSource random = new XoroshiroRandomSource(seed);
+        this.hills = new SimplexNoise(random);
+        this.shoulders = new SimplexNoise(random);
+        this.gullies = new SimplexNoise(random);
+    }
+
+    double land(int x, int z, double ridge, double boundary, double desertWeight) {
+        double broad = at(this.hills, x, z, 720);
+        double warpX = 70 * at(this.shoulders, x, z, 660);
+        double warpZ = 70 * at(this.gullies, x, z, 730);
+        double rolling = at(this.shoulders, x + warpX, z + warpZ, 265);
+        double fine = at(this.gullies, x, z, 84);
+        double grain = at(this.shoulders, x, z, 32);
+        double mountain = CultivationRealmPlan.smooth((ridge + boundary * .5 - 15) / 95);
+
+        double upland = CultivationRealmPlan.smooth((at(this.hills, x + 210, z - 340, 1200) - .02) / .68);
+        double foothills = upland * (22 + 9 * rolling) * (1 - .6 * mountain);
+        double spur = at(this.shoulders, x + warpZ, z - warpX, 335);
+        double folds = Math.abs(at(this.gullies, x - warpX, z + warpZ, 208));
+        double incision = 24 * (1 - CultivationRealmPlan.smooth(folds / .48));
+        double lowland = 19 + 11 * broad + 4 * rolling + (1 + 2 * upland) * fine + .35 * grain;
+        double mountainDetail = mountain * (28 * spur + 7 * fine + 1.5 * grain - incision);
+        double dunes = Math.max(0, 4.5 + 2.6 * at(this.hills, x + 16 * fine, z, 112) + .8 * grain);
+        double rugged = lowland + foothills + ridge + boundary + mountainDetail + desertWeight * dunes;
+        double open = CultivationRealmPlan.smooth((at(this.shoulders, x - 340, z + 780, 1180) + .48) / .58);
+        double basin = open * (1 - CultivationRealmPlan.smooth((ridge + boundary * .5 - 34) / 46));
+        double plain = 20 + 4 * at(this.hills, x, z, 1600) + 1.5 * rolling + .7 * fine
+                + .33 * ridge + .55 * boundary + desertWeight * (.8 + .55 * grain);
+        return Math.max(5, rugged + (plain - rugged) * basin);
+    }
+
+    double riverBankWidth(int x, int z) {
+        return 128 + 28 * at(this.shoulders, x, z, 380);
+    }
+
+    double island(int x, int z, double coast) {
+        double inland = CultivationRealmPlan.smooth(coast / 82);
+        return Math.max(
+                0,
+                Math.min(50, coast * .24)
+                        + inland * (7 * at(this.hills, x, z, 150) + 1.5 * at(this.gullies, x, z, 58)));
+    }
+
+    double climateEdge(int x, int z) {
+        return 11 * at(this.hills, x, z, 270) + 4 * at(this.gullies, x, z, 88);
+    }
+
+    private static double at(SimplexNoise noise, double x, double z, double length) {
+        return noise.getValue(noise.xo + x / length, noise.yo + z / length);
+    }
+}

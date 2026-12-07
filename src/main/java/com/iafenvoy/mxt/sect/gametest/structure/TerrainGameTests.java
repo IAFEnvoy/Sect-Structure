@@ -1,0 +1,269 @@
+package com.iafenvoy.mxt.sect.gametest.structure;
+
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
+import com.iafenvoy.mxt.sect.world.road.SectStreetLayout;
+import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+
+import java.util.List;
+
+import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.*;
+
+public final class TerrainGameTests {
+    private TerrainGameTests() {
+    }
+
+    public static void terraceElevations(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).above(24);
+        Structure.GenerationContext context = context(level, ChunkPos.containing(origin), level.getSeed());
+        int lower = origin.getY() + LargeSectStructure.DECK_HEIGHT;
+        BoundingBox site = BoundingBox.fromCorners(origin, origin.offset(42, 0, 42));
+        helper.assertTrue(SectTerraces.range(site, lower, shore(origin, lower, 2, 4)).contains(1),
+                "A narrow, shallow bank can support a terrace raised above the water");
+        helper.assertTrue(SectTerraces.range(site, lower, shore(origin, lower, 3, 8)).contains(1),
+                "A narrow shelf of up to three blocks of water can support a raised terrace");
+        helper.assertFalse(SectTerraces.range(site, lower, shore(origin, lower, 4, 4)).fits(),
+                "A deep strip must not pass the terrace check");
+        helper.assertFalse(SectTerraces.range(site, lower, shore(origin, lower, 2, 9)).fits(),
+                "A broad shallow flooded area must not pass the terrace check");
+        BoundingBox lot = BoundingBox.fromCorners(origin, origin.offset(12, 0, 15));
+        helper.assertTrue(SectTerraces.lotRange(lot, lower, shore(origin, lower, 3, 4)).contains(1),
+                "A small waterfront lot may reserve up to one quarter of its sampled footprint over shallow water");
+        helper.assertFalse(SectTerraces.lotRange(lot, lower, shore(origin, lower, 3, 8)).fits(),
+                "A waterfront lot still has a limit on its share of flooded land");
+        SectTerraces.Range plazaPuddle = SectTerraces.range(site, lower, puddle(site.getCenter(), lower, 3));
+        SectTerraces.Range lotPuddle = SectTerraces.lotRange(lot, lower, puddle(lot.getCenter(), lower, 3));
+        helper.assertTrue(plazaPuddle.contains(1) && !plazaPuddle.contains(0) && lotPuddle.contains(1) && !lotPuddle.contains(0),
+                "A shallow puddle at the center may sit under the plaza or lot, with the deck raised above the water");
+        helper.assertFalse(SectTerraces.range(site, lower, puddle(site.getCenter(), lower, 4)).fits(),
+                "A deep pool at the center still exceeds the water depth limit");
+        SectTerrain.Ground steppedLot = (x, z) -> x <= lot.getCenter().getX() ? lower - 6 : lower + 7;
+        helper.assertTrue(SectTerraces.lotRange(lot, lower, steppedLot).contains(0),
+                "Large frontage can accept two extra blocks of terrain relief at its entrance height");
+        helper.assertFalse(SectTerraces.range(lot, lower, steppedLot).fits(),
+                "The same terrain stays beyond the fill and cut budget of ordinary courtyards");
+        PoolElementStructurePiece plaza = piece(level, "medium_plaza", origin);
+        SectTerrain.Ground hollow = (x, z) -> x > site.minX() && x < site.maxX() && z > site.minZ() && z < site.maxZ()
+                ? lower - 12 : lower;
+        helper.assertTrue(SectStreetLayout.terraceShift(context, List.of(plaza), hollow).orElseThrow() == 0,
+                "A sunken interior must keep the plaza flush with its four edges");
+        helper.assertTrue(SectStreetLayout.terraceShift(context, List.of(plaza), puddle(site.getCenter(), lower, 3)).orElseThrow() == 1,
+                "A center puddle can still raise the deck above the water");
+        helper.assertFalse(SectTerraces.range(site, lower, (x, z) -> hollow.at(x, z) == lower ? lower : lower - 64).fits(),
+                "A hollow beyond the reach of the foundation must not pass the terrace check");
+        SectTerrain.Ground shallowEdge = (x, z) -> x == site.minX() && Math.abs(z - site.getCenter().getZ()) <= 5
+                ? lower - 10 : lower;
+        helper.assertTrue(SectStreetLayout.terraceShift(context, List.of(plaza), shallowEdge).orElseThrow() == 0,
+                "A short low section of the edge should use deeper foundations without lowering the plaza");
+        SectTerrain.Ground lowSide = (x, z) -> x == site.minX() ? lower - 10 : lower;
+        helper.assertTrue(SectStreetLayout.terraceShift(context, List.of(plaza), lowSide).orElseThrow() == -5,
+                "A broad low edge must still respect the regular fill budget");
+
+        ChunkPos root = ChunkPos.containing(origin);
+        BlockPos center = root.getMiddleBlockPosition(lower);
+        SectTerrain.Ground districtHollow = (x, z) -> Math.max(Math.abs(x - center.getX()), Math.abs(z - center.getZ())) < SectTerrain.PLAZA_RADIUS
+                ? lower - 12 : lower;
+        SectTerrain.Plan plan = SectTerrain.survey(root, 41777, districtHollow, level.getMinY(), level.getMaxY()).orElseThrow();
+        helper.assertTrue(plan.plazas().getFirst().equals(center),
+                "The large campus must plan its first plaza and road connections at the height of the perimeter");
+
+        SectTerrain.Ground hill = (x, z) -> lower + Math.clamp(Math.floorDiv(origin.getZ() - z, 3), 0, 10);
+        PoolElementStructurePiece avenue = piece(level, "avenue", origin.offset(15, 0, -31));
+        BlockPos hallOrigin = origin.north(68);
+        PoolElementStructurePiece hall = piece(level, "inner_hall", hallOrigin);
+        List<PoolElementStructurePiece> fitted = SectStreetLayout.fit(context, List.of(plaza, avenue, hall), false, hill).orElseThrow()
+                .build().pieces().stream().filter(PoolElementStructurePiece.class::isInstance)
+                .map(PoolElementStructurePiece.class::cast).toList();
+        helper.assertTrue(fitted.size() == 3 && hall.getPosition().getY() - plaza.getPosition().getY() == 10,
+                "Courtyards on different shelves must use different elevations");
+        PoolElementStructurePiece street = fitted.get(1);
+        List<StructureTemplate.JigsawBlockInfo> sockets = street.getElement().getShuffledJigsawBlocks(level.getStructureManager(), street.getPosition(),
+                Rotation.NONE, RandomSource.create(0));
+        helper.assertTrue(sockets.stream().anyMatch(socket -> socket.info().pos().equals(origin.offset(21, 12, -31)))
+                        && sockets.stream().anyMatch(socket -> socket.info().pos().equals(origin.offset(21, 2, -1))),
+                "Both street entrances must match their courtyard decks");
+
+        // The block ridge crosses half of the upper building footprint.
+        SectTerrain.Ground ridge = (x, z) -> hill.at(x, z) + (x >= origin.getX() + 20 && z < origin.getZ() - 40 ? 16 : 0);
+        helper.assertTrue(SectStreetLayout.fit(context, List.of(piece(level, "medium_plaza", origin),
+                        piece(level, "avenue", origin.offset(15, 0, -31)), piece(level, "inner_hall", hallOrigin)),
+                false, ridge).isEmpty(), "A building footprint that intersects a rock face must be rejected");
+
+        placeTestPieces(level, List.of(hall), hall.getPosition());
+        BlockPos hallRoad = hall.getPosition().offset(21, LargeSectStructure.DECK_HEIGHT, 13);
+        for (int across = -3; across <= 3; across++) {
+            BlockPos paving = hallRoad.east(across);
+            BlockState floor = level.getBlockState(paving);
+            helper.assertTrue(Math.abs(across) == 3 ? floor.is(Blocks.GRASS_BLOCK)
+                            : floor.is(Blocks.SMOOTH_STONE) || floor.is(Blocks.POLISHED_ANDESITE) || floor.is(Blocks.ANDESITE),
+                    "The inner court needs five paved blocks and a verge on each side at " + paving);
+            for (int y = paving.getY() + 1; y <= hall.getBoundingBox().maxY(); y++) {
+                BlockPos above = paving.atY(y);
+                helper.assertTrue(level.isEmptyBlock(above), "The hall platform and eaves must clear the avenue at " + above);
+            }
+        }
+        BlockPos entrance = hall.getPosition().offset(9, LargeSectStructure.DECK_HEIGHT, 25);
+        helper.assertTrue(level.getBlockState(entrance).is(Blocks.POLISHED_ANDESITE), "The side path should reach the hall stairs");
+        helper.succeed();
+    }
+
+    private static SectTerrain.Ground puddle(BlockPos center, int surface, int depth) {
+        return new SectTerrain.Ground() {
+            @Override
+            public int at(int x, int z) {
+                return surface;
+            }
+
+            @Override
+            public int solidAt(int x, int z) {
+                return x == center.getX() && z == center.getZ() ? surface - depth : surface;
+            }
+        };
+    }
+
+    private static SectTerrain.Ground shore(BlockPos origin, int surface, int depth, int width) {
+        return new SectTerrain.Ground() {
+            @Override
+            public int at(int x, int z) {
+                return surface;
+            }
+
+            @Override
+            public int solidAt(int x, int z) {
+                return x < origin.getX() + width ? surface - depth : surface;
+            }
+        };
+    }
+
+    public static void districtTerraceEdges(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos site = helper.absolutePos(BlockPos.ZERO).offset(384, 80, 512);
+        ChunkPos west = ChunkPos.containing(site);
+        BlockPos facade = new BlockPos(west.getMaxBlockX() - 1, site.getY(), west.getMiddleBlockPosition(0).getZ());
+        BlockPos first = facade.east();
+        BlockPos second = facade.east(2);
+        BlockPos third = facade.east(3);
+        BlockPos slope = facade.east(4);
+        BlockPos shoulder = facade.east(6);
+        BlockPos forecourt = facade.west(5);
+        BlockPos outside = facade.east(9);
+        BlockPos road = second.south(2);
+        BlockPos water = second.north(2);
+        BlockPos cliff = first.south();
+        BlockPos valley = facade.west(2).south(3);
+        List<BlockPos> columns = List.of(facade, first, second, third, slope, shoulder, forecourt, outside, road, cliff);
+        int[] heights = {7, 5, 5, 7, 7, 9, 5, 7, 7, 22};
+        for (int i = 0; i < columns.size(); i++) {
+            BlockPos column = columns.get(i);
+            for (int y = -2; y < heights[i]; y++)
+                level.setBlockAndUpdate(column.above(y), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(column.above(heights[i]), Blocks.GRASS_BLOCK.defaultBlockState());
+        }
+        level.setBlockAndUpdate(valley.below(5), Blocks.DIRT.defaultBlockState());
+        level.setBlockAndUpdate(valley.below(4), Blocks.GRASS_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(second.above(8), Blocks.SHORT_GRASS.defaultBlockState());
+        level.setBlockAndUpdate(forecourt.above(8), Blocks.POPPY.defaultBlockState());
+        level.setBlockAndUpdate(water, Blocks.DIRT.defaultBlockState());
+        level.setBlockAndUpdate(water.above(), Blocks.WATER.defaultBlockState());
+
+        BoundingBox terrace = BoundingBox.fromCorners(facade.offset(-7, 0, -2), facade.south(2));
+        SectTerraceEdge edge = new SectTerraceEdge(terrace, facade.getY());
+        edge = new SectTerraceEdge(edge.createTag(StructurePieceSerializationContext.fromLevel(level)));
+        SectTerraceEdge overlap = new SectTerraceEdge(terrace, facade.getY());
+        Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        Structure large = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("large"))).value();
+        Structure district = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("large_district"))).value();
+        SectGroundPiece building = new SectGroundPiece(BoundingBox.fromCorners(facade.below(2), facade.above(8)), false, Direction.Axis.Z);
+        SectGroundPiece roadway = new SectGroundPiece(BoundingBox.fromCorners(road.below(2), road.above(8)), true, Direction.Axis.Z);
+        ChunkPos east = ChunkPos.containing(second);
+        LevelChunk westChunk = level.getChunk(west.x(), west.z());
+        LevelChunk eastChunk = level.getChunk(east.x(), east.z());
+        westChunk.setStartForStructure(large, new StructureStart(large, west, 0, new PiecesContainer(List.of(building, edge, overlap))));
+        eastChunk.setStartForStructure(district, new StructureStart(district, east, 0, new PiecesContainer(List.of(roadway))));
+        westChunk.addReferenceForStructure(large, west.pack());
+        eastChunk.addReferenceForStructure(large, west.pack());
+        eastChunk.addReferenceForStructure(district, east.pack());
+
+        placeTestPieces(level, List.of(overlap, edge), facade);
+        for (BlockPos graded : List.of(first, second.above(), third.above(4), slope.above(4), shoulder.above(8), forecourt)) {
+            helper.assertTrue(level.getBlockState(graded).is(Blocks.GRASS_BLOCK) && level.isEmptyBlock(graded.above()),
+                    "The hillside should meet the terrace grade at " + graded);
+        }
+        for (int y = -1; y <= 3; y++)
+            helper.assertTrue(level.getBlockState(slope.offset(0, y, 0)).is(Blocks.DIRT),
+                    "The terrace should replace rock beneath the cut surface with soil");
+        helper.assertTrue(level.isEmptyBlock(slope.east().above(3)) && level.getBlockState(slope.above(3)).is(Blocks.DIRT),
+                "The exposed side of the cut tread should be soil");
+        helper.assertTrue(level.getBlockState(slope.below(2)).is(Blocks.STONE), "The deep rock below the topsoil should stay in place");
+        helper.assertTrue(level.getBlockState(valley.below(4)).is(Blocks.GRASS_BLOCK) && level.isEmptyBlock(valley.below(3)),
+                "Terrace grading should preserve the height of the hollow");
+        for (BlockPos untouched : List.of(facade, outside, road)) {
+            helper.assertTrue(level.getBlockState(untouched.above(7)).is(Blocks.GRASS_BLOCK),
+                    "Terrace grading must respect other pieces and the edge of the work area at " + untouched);
+        }
+        helper.assertTrue(level.getBlockState(cliff.above(22)).is(Blocks.GRASS_BLOCK), "The high natural cliff must stay intact");
+        helper.assertTrue(level.getBlockState(water.above()).is(Blocks.WATER), "Terrace grading must leave the water channel intact");
+        helper.succeed();
+    }
+
+    public static void snowOnPaving(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunkPos = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO).offset(384, 80, 448));
+        BlockPos deck = chunkPos.getMiddleBlockPosition(helper.absolutePos(BlockPos.ZERO).getY() + 80);
+        BlockPos garden = deck.south(2);
+        BlockPos roof = deck.east(2).above(5);
+        BlockPos outside = deck.west(4);
+        BoundingBox footprint = BoundingBox.fromCorners(deck.offset(-1, -2, -3), deck.offset(3, 7, 3));
+        SectGroundPiece foundation = new SectGroundPiece(footprint, false, Direction.Axis.Z);
+        Structure structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("large"))).value();
+        LevelChunk chunk = level.getChunk(chunkPos.x(), chunkPos.z());
+        chunk.setStartForStructure(structure, new StructureStart(structure, chunkPos, 0, new PiecesContainer(List.of(foundation))));
+        chunk.addReferenceForStructure(structure, chunkPos.pack());
+        level.setBlockAndUpdate(deck, Blocks.POLISHED_ANDESITE.defaultBlockState());
+        level.setBlockAndUpdate(garden, Blocks.GRASS_BLOCK.defaultBlockState());
+        level.setBlockAndUpdate(roof, Blocks.STONE_BRICKS.defaultBlockState());
+        level.setBlockAndUpdate(outside, Blocks.POLISHED_ANDESITE.defaultBlockState());
+        Biome cold = level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.SNOWY_PLAINS).value();
+
+        helper.assertFalse(cold.shouldSnow(level, deck.above()), "New snow must skip sect paving");
+        for (BlockPos control : List.of(garden, roof, outside)) {
+            helper.assertTrue(cold.shouldSnow(level, control.above()), "Snow should still settle at " + control);
+        }
+        for (BlockPos surface : List.of(deck, garden, roof, outside)) {
+            BlockPos snow = surface.above();
+            BlockState state = Blocks.SNOW.defaultBlockState();
+            level.setBlockAndUpdate(snow, state);
+            state.randomTick(level, snow, RandomSource.create(0));
+            helper.assertTrue(surface.equals(deck) ? level.isEmptyBlock(snow) : level.getBlockState(snow).is(Blocks.SNOW),
+                    "Existing snow was not handled according to its surface at " + surface);
+        }
+        helper.succeed();
+    }
+}

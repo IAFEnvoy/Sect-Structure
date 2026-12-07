@@ -1,0 +1,37 @@
+package com.iafenvoy.mxt.sect.item;
+
+import com.iafenvoy.mxt.sect.atlas.AtlasService;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.mxt.sect.registry.SectDataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.TooltipDisplay;
+import net.minecraft.world.level.Level;
+import org.jspecify.annotations.NonNull;
+
+import java.util.function.Consumer;
+
+public final class ContinentMapItem extends Item {
+    public ContinentMapItem(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, @NonNull TooltipContext context, @NonNull TooltipDisplay display, @NonNull Consumer<Component> lines, @NonNull TooltipFlag flags) {
+        ContinentId id = stack.get(SectDataComponents.CONTINENT);
+        if (id != null && display.shows(SectDataComponents.CONTINENT.get()))
+            lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z()));
+    }
+
+    @Override
+    public @NonNull InteractionResult use(@NonNull Level level, @NonNull Player player, @NonNull InteractionHand hand) {
+        if (player instanceof ServerPlayer serverPlayer) AtlasService.use(serverPlayer, player.getItemInHand(hand));
+        return InteractionResult.SUCCESS;
+    }
+}

@@ -7,14 +7,20 @@ import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.api.SectInfo.Id;
 import com.iafenvoy.mxt.sect.api.SectInfo.Status;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmPlan;
-import com.iafenvoy.mxt.sect.worldgen.road.SectGroundPiece;
-import com.iafenvoy.mxt.sect.worldgen.road.SectStairway;
-import com.iafenvoy.mxt.sect.worldgen.structure.CultivationSettlements;
-import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
-import com.iafenvoy.mxt.sect.worldgen.structure.SectForecast;
-import com.iafenvoy.mxt.sect.worldgen.structure.SectRetreatPiece;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
+import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
+import com.iafenvoy.mxt.sect.atlas.naming.AtlasSectNames;
+import com.iafenvoy.mxt.sect.atlas.storage.AtlasAnnotations;
+import com.iafenvoy.mxt.sect.atlas.storage.AtlasSectSurvey;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
+import com.iafenvoy.mxt.sect.world.road.SectStairway;
+import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
+import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreatPiece;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
@@ -153,7 +159,8 @@ final class SectDirectory {
             markers.add(AtlasMarker.sect(info, footprint));
         }
         readings.forEach((root, starts) -> starts.stream().filter(AtlasSectSurvey.Start::district)
-                .map(start -> AtlasMarker.district(root, start)).forEach(markers::add));
+                .map(start -> AtlasMarker.district(root, start.position(), start.tier(), start.footprint(), start.campusRoot()))
+                .forEach(markers::add));
         return markers;
     }
 
@@ -220,7 +227,9 @@ final class SectDirectory {
         for (AtlasSectSurvey.Start old : previous)
             if (old.district() && starts.stream().noneMatch(start -> start.district() && start.tier() == old.tier()))
                 changes.add(AtlasMarker.removeDistrict(root.pack(), old.tier()));
-        starts.stream().filter(AtlasSectSurvey.Start::district).map(start -> AtlasMarker.district(root.pack(), start)).forEach(changes::add);
+        starts.stream().filter(AtlasSectSurvey.Start::district)
+                .map(start -> AtlasMarker.district(root.pack(), start.position(), start.tier(), start.footprint(), start.campusRoot()))
+                .forEach(changes::add);
         AtlasSectNames assignments = this.level.getDataStorage().get(AtlasSectNames.type(continent, this.seedSuffix));
         if (assignments == null) return changes; // A first snapshot reserves the complete roster together.
         List<AtlasSectSurvey.Start> primary = starts.stream().filter(start -> !start.district()).toList();

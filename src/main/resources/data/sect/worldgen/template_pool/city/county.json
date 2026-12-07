@@ -9,6 +9,33 @@
         "projection": "rigid",
         "processors": "sect:weathered_paving"
       }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:city/county_waystation",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:city/county_crossroads",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:city/county_watermarket",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
     }
   ]
 }

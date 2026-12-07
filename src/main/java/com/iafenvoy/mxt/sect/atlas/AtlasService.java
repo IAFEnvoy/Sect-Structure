@@ -5,15 +5,33 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.hash.Hashing;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasRoad;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
+import com.iafenvoy.mxt.sect.atlas.naming.AtlasNamingData;
+import com.iafenvoy.mxt.sect.atlas.storage.*;
+import com.iafenvoy.mxt.sect.network.payload.AtlasMarksS2CPayload;
+import com.iafenvoy.mxt.sect.network.payload.AtlasNeighbor;
+import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload;
+import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
+import com.iafenvoy.mxt.sect.network.payload.AtlasRoadsS2CPayload;
+import com.iafenvoy.mxt.sect.network.payload.AtlasSettlementViewC2SPayload;
+import com.iafenvoy.mxt.sect.network.payload.AtlasSheetS2CPayload;
+import com.iafenvoy.mxt.sect.network.payload.AtlasSurveyS2CPayload;
+import com.iafenvoy.mxt.sect.network.payload.PlateMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
-import com.iafenvoy.mxt.sect.worldgen.dimension.*;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmPlan.Site;
-import com.iafenvoy.mxt.sect.worldgen.road.SectStairway;
-import com.iafenvoy.mxt.sect.worldgen.structure.CountyRoadStructure;
-import com.iafenvoy.mxt.sect.worldgen.structure.CountyRoads;
-import com.iafenvoy.mxt.sect.worldgen.structure.CultivationSettlements;
-import com.iafenvoy.mxt.sect.worldgen.structure.SectForecast;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
+import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
+import com.iafenvoy.mxt.sect.world.road.SectStairway;
+import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
+import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadStructure;
+import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
@@ -33,6 +51,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -72,8 +91,11 @@ public final class AtlasService {
             Executors.newSingleThreadExecutor(
                     Thread.ofPlatform().name("Sect atlas").daemon().factory());
 
-    private record Ready(AtlasPackets.Sheet sheet, List<SectForecast.Candidate> predicted,
+    private record Ready(AtlasSheetS2CPayload sheet, List<SectForecast.Candidate> predicted,
                          CountyRoads.Preview infrastructure) {
+    }
+
+    private record RoadCheck(ContinentId continent, long county) {
     }
 
     private final Cache<ContinentId, Ready> ready =
@@ -81,9 +103,10 @@ public final class AtlasService {
     private final Set<ContinentId> pending = new HashSet<>();
     private final Map<UUID, ContinentId> discovered = new HashMap<>(), readers = new HashMap<>();
     private final Set<UUID> waiting = new HashSet<>();
-    private final Map<UUID, AtlasPackets.SettlementView> settlementViews = new HashMap<>();
+    private final Map<UUID, AtlasSettlementViewC2SPayload> settlementViews = new HashMap<>();
     private final Map<UUID, Set<Long>> verifiedRoots = new HashMap<>();
     private final Set<UUID> verifying = new HashSet<>();
+    private final Set<RoadCheck> verifyingRoads = new HashSet<>();
     private final Set<ServerPlayer> plateRequests = new HashSet<>();
     private final Path directory;
     private final List<Identifier> biomeIds;
@@ -148,17 +171,17 @@ public final class AtlasService {
         return SERVICES.computeIfAbsent(level.getServer(), ignored -> new AtlasService(level));
     }
 
-    static CultivationRealmPlan plan(ServerLevel level) {
+    public static CultivationRealmPlan plan(ServerLevel level) {
         return CultivationRealmTerrain.plan(level.getChunkSource().randomState().sampler());
     }
 
-    static boolean supported(ServerLevel level) {
+    public static boolean supported(ServerLevel level) {
         return level != null
                 && level.dimension().equals(DIMENSION)
                 && level.getChunkSource().getGenerator() instanceof CultivationRealm;
     }
 
-    static void openPlateMap(ServerPlayer player) {
+    public static void openPlateMap(ServerPlayer player) {
         ServerLevel level = player.level();
         if (!player.isCreative() || !supported(level)) {
             String error = player.isCreative() ? "dimension" : "creative_only";
@@ -177,12 +200,12 @@ public final class AtlasService {
         MinecraftServer server = level.getServer();
         CompletableFuture.supplyAsync(() -> {
             PlateCartography.Chart chart = plan.plateChart(x, z);
-            List<AtlasPackets.Neighbor> continents = chart.sites().stream()
+            List<AtlasNeighbor> continents = chart.sites().stream()
                     .filter(site -> Math.abs(site.centerX() - x) <= chart.reach() && Math.abs(site.centerZ() - z) <= chart.reach())
-                    .map(site -> new AtlasPackets.Neighbor((int) (site.centerX() - x), (int) (site.centerZ() - z),
+                    .map(site -> new AtlasNeighbor((int) (site.centerX() - x), (int) (site.centerZ() - z),
                             atlas.names.continent(atlas.seed, DIMENSION.identifier(), ContinentId.of(site), plan)))
                     .toList();
-            return new AtlasPackets.PlateMap(x, z, chart.reach(), chart.land(), chart.edges(), continents);
+            return new PlateMapS2CPayload(x, z, chart.reach(), chart.land(), chart.edges(), continents);
         }, atlas.worker).whenComplete((chart, failure) -> server.execute(() -> {
             atlas.plateRequests.remove(player);
             if (SERVICES.get(server) != atlas || server.getPlayerList().getPlayer(player.getUUID()) != player
@@ -201,7 +224,7 @@ public final class AtlasService {
         return nearbyContinent(player.getBlockX(), player.getBlockZ(), plan);
     }
 
-    static @Nullable Site nearbyContinent(int blockX, int blockZ, CultivationRealmPlan plan) {
+    public static @Nullable Site nearbyContinent(int blockX, int blockZ, CultivationRealmPlan plan) {
         // Several geography zones can use the same biome. Classify water by geography.
         int x = QuartPos.toBlock(QuartPos.fromBlock(blockX));
         int z = QuartPos.toBlock(QuartPos.fromBlock(blockZ));
@@ -243,7 +266,7 @@ public final class AtlasService {
         if (service.request(level, plan, site)) service.discovered.put(p.getUUID(), id);
     }
 
-    static void use(ServerPlayer p, ItemStack stack) {
+    public static void use(ServerPlayer p, ItemStack stack) {
         ContinentId id = stack.get(SectDataComponents.CONTINENT);
         ServerLevel level = p.level().getServer().getLevel(DIMENSION);
         if (!supported(level)) {
@@ -303,13 +326,15 @@ public final class AtlasService {
         MinecraftServer server = level.getServer();
         ChunkGeneratorStructureState roadState = level.getChunkSource().getGeneratorState();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealmBiomeSource source = ((CultivationRealm) level.getChunkSource().getGenerator()).getBiomeSource();
+        CultivationRealm generator = (CultivationRealm) level.getChunkSource().getGenerator();
+        StructureTemplateManager templates = level.getStructureManager();
+        LevelHeightAccessor height = LevelHeightAccessor.create(level.getMinY(), level.getHeight());
         boolean structures = level.structureManager().shouldGenerateStructures();
         CompletableFuture.supplyAsync(
                         () -> {
                             try {
                                 AtlasSheetStore.Raster raster = AtlasSheetStore.loadOrDraw(this.directory, plan, site);
-                                return new AtlasPackets.Sheet(
+                                return new AtlasSheetS2CPayload(
                                         id,
                                         (int) site.centerX(),
                                         (int) site.centerZ(),
@@ -327,7 +352,7 @@ public final class AtlasService {
                         this.worker)
                 .thenCombineAsync(this.sectDirectory.request(site),
                         (sheet, sects) -> new Ready(sheet, sects, structures
-                                ? CountyRoads.preview(registries, roadState, source, plan.independentSurvey(), site)
+                                ? CountyRoads.preview(generator, registries, roadState, height, templates, plan.independentSurvey(), site)
                                 : CountyRoads.Preview.EMPTY), this.worker)
                 .whenComplete(
                         (result, failure) ->
@@ -356,7 +381,7 @@ public final class AtlasService {
         return true;
     }
 
-    private List<AtlasPackets.Neighbor> neighbors(CultivationRealmPlan plan, Site origin) {
+    private List<AtlasNeighbor> neighbors(CultivationRealmPlan plan, Site origin) {
         // The Poisson index uses smaller cells. Look across four rings for neighboring bearings.
         Site[] nearest = new Site[8];
         long[] distances = new long[nearest.length];
@@ -377,7 +402,7 @@ public final class AtlasService {
             }
         }
         return Arrays.stream(nearest).filter(Objects::nonNull)
-                .map(site -> new AtlasPackets.Neighbor(
+                .map(site -> new AtlasNeighbor(
                         (int) (site.centerX() - origin.centerX()), (int) (site.centerZ() - origin.centerZ()),
                         this.names.continent(this.seed, DIMENSION.identifier(), ContinentId.of(site), plan)))
                 .toList();
@@ -385,7 +410,7 @@ public final class AtlasService {
 
     private void deliver(ServerLevel level, ServerPlayer p, Ready result) {
         this.waiting.remove(p.getUUID());
-        AtlasPackets.Sheet sheet = result.sheet;
+        AtlasSheetS2CPayload sheet = result.sheet;
         ContinentId id = sheet.id();
         PacketDistributor.sendToPlayer(p, sheet);
         ArrayList<AtlasMarker> entries = new ArrayList<>();
@@ -396,16 +421,16 @@ public final class AtlasService {
         AtlasInfrastructure infrastructure = level.getDataStorage().get(AtlasInfrastructure.type(id, this.geographySuffix));
         AtlasRoadSurvey roadSurvey = level.getDataStorage().get(AtlasRoadSurvey.type(id, this.geographySuffix));
         Set<Long> recorded = new HashSet<>();
-        List<AtlasPackets.RoadPreview> routes = new ArrayList<>();
+        List<RoadPreview> routes = new ArrayList<>();
         result.infrastructure.roads().forEach((edge, link) -> {
-            if (roadSurvey == null || !roadSurvey.confirmed(edge) && !roadSurvey.rejected(link.county()) && !roadSurvey.rejected(link.destination()))
-                routes.add(new AtlasPackets.RoadPreview(link.county(), link.destination(), link.segments(), false));
+            if (roadSurvey == null || !roadSurvey.resolved(edge) && !roadSurvey.rejected(link.county()) && !roadSurvey.rejected(link.destination()))
+                routes.add(new RoadPreview(link.county(), link.destination(), link.segments(), false));
         });
         if (roadSurvey != null) for (AtlasRoadSurvey.Reading reading : roadSurvey.readings())
             if (!reading.segments().isEmpty() && !roadSurvey.rejected(reading.county()) && !roadSurvey.rejected(reading.destination()))
-                routes.add(new AtlasPackets.RoadPreview(reading.county(), reading.destination(), reading.segments(), true));
+                routes.add(fittedRoad(reading.county(), reading.destination(), reading.segments()));
         for (int i = 0; i < routes.size(); i += 64)
-            PacketDistributor.sendToPlayer(p, new AtlasPackets.RoadPreviews(id, routes.subList(i, Math.min(i + 64, routes.size()))));
+            PacketDistributor.sendToPlayer(p, new AtlasRoadPreviewsS2CPayload(id, routes.subList(i, Math.min(i + 64, routes.size()))));
         if (infrastructure != null) {
             List<AtlasRoad> roads = new ArrayList<>();
             for (AtlasInfrastructure.Reading reading : infrastructure.readings()) {
@@ -430,13 +455,14 @@ public final class AtlasService {
         for (int i = 0; i < entries.size(); i += 256)
             PacketDistributor.sendToPlayer(
                     p,
-                    new AtlasPackets.Marks(
+                    new AtlasMarksS2CPayload(
                             id, entries.subList(i, Math.min(i + 256, entries.size()))));
         AtlasBiomeSurvey survey = level.getDataStorage().get(AtlasBiomeSurvey.type(id, this.surveySuffix));
         if (survey != null) survey.send(id, packet -> PacketDistributor.sendToPlayer(p, packet));
+        if (roadSurvey != null) this.verifyRoads(level, id, roadSurvey, result.infrastructure.roads().values());
     }
 
-    static void close(ServerPlayer p, ContinentId id) {
+    public static void close(ServerPlayer p, ContinentId id) {
         AtlasService service = SERVICES.get(p.level().getServer());
         if (service != null && service.readers.remove(p.getUUID(), id)) {
             service.waiting.remove(p.getUUID());
@@ -445,7 +471,7 @@ public final class AtlasService {
         }
     }
 
-    static void viewSettlements(ServerPlayer player, AtlasPackets.SettlementView view) {
+    public static void viewSettlements(ServerPlayer player, AtlasSettlementViewC2SPayload view) {
         MinecraftServer server = player.level().getServer();
         AtlasService atlas = SERVICES.get(server);
         ServerLevel level = server.getLevel(DIMENSION);
@@ -455,7 +481,7 @@ public final class AtlasService {
         if (ready == null || view.radius() <= 0 || view.radius() > 8192
                 || Math.abs((long) view.x() - ready.sheet.centerX()) > ready.sheet.reach() + 512
                 || Math.abs((long) view.z() - ready.sheet.centerZ()) > ready.sheet.reach() + 512) return;
-        AtlasPackets.SettlementView previous = atlas.settlementViews.put(player.getUUID(), view);
+        AtlasSettlementViewC2SPayload previous = atlas.settlementViews.put(player.getUUID(), view);
         if (previous != null && !previous.id().equals(view.id())) atlas.verifiedRoots.remove(player.getUUID());
         atlas.verifyNext(level, player);
     }
@@ -465,7 +491,7 @@ public final class AtlasService {
 
     private void verifyNext(ServerLevel level, ServerPlayer player) {
         UUID uuid = player.getUUID();
-        AtlasPackets.SettlementView view = this.settlementViews.get(uuid);
+        AtlasSettlementViewC2SPayload view = this.settlementViews.get(uuid);
         if (view == null || !view.id().equals(this.readers.get(uuid)) || !holds(player, view.id()) || this.verifying.contains(uuid))
             return;
         Ready ready = this.ready.getIfPresent(view.id());
@@ -506,7 +532,7 @@ public final class AtlasService {
         ArrayList<AtlasMarker> entries = new ArrayList<>();
         for (SettlementReading reading : readings)
             entries.addAll(this.sectDirectory.verify(id, reading.root(), reading.sects()));
-        if (!entries.isEmpty()) PacketDistributor.sendToPlayer(player, new AtlasPackets.Marks(id, entries));
+        if (!entries.isEmpty()) PacketDistributor.sendToPlayer(player, new AtlasMarksS2CPayload(id, entries));
     }
 
     private static boolean holds(ServerPlayer p, ContinentId id) {
@@ -518,19 +544,18 @@ public final class AtlasService {
                 && id.equals(stack.get(SectDataComponents.CONTINENT));
     }
 
-    static void edit(ServerPlayer p, AtlasPackets.Edit edit) {
+    public static void edit(ServerPlayer p, ContinentId id, int x, int z, String text) {
         MinecraftServer server = p.level().getServer();
         AtlasService s = SERVICES.get(server);
-        ContinentId id = edit.id();
         if (s == null || !id.equals(s.readers.get(p.getUUID())) || !holds(p, id)) return;
         ServerLevel level = server.getLevel(DIMENSION);
         if (!supported(level)) return;
         Site site = plan(level).site(id.x(), id.z());
         if (site == null
-                || Math.abs(edit.x() - site.centerX()) > site.reach()
-                || Math.abs(edit.z() - site.centerZ()) > site.reach()) return;
-        String label = StringUtil.filterText(edit.label()).strip();
-        if (!s.update(level, id, new AtlasMarker(edit.x(), edit.z(), AtlasMarker.PIN, label)))
+                || Math.abs(x - site.centerX()) > site.reach()
+                || Math.abs(z - site.centerZ()) > site.reach()) return;
+        String label = StringUtil.filterText(text).strip();
+        if (!s.update(level, id, new AtlasMarker(x, z, AtlasMarker.PIN, label)))
             message(p, "no_change");
     }
 
@@ -547,19 +572,19 @@ public final class AtlasService {
         level.getServer().executeIfPossible(() -> {
             AtlasService atlas = service(level);
             if (reading != null) {
-                AtlasPackets.Survey packet = level.getDataStorage().computeIfAbsent(AtlasBiomeSurvey.type(id, atlas.surveySuffix))
+                AtlasSurveyS2CPayload packet = level.getDataStorage().computeIfAbsent(AtlasBiomeSurvey.type(id, atlas.surveySuffix))
                         .record(id, reading);
                 if (packet != null) atlas.broadcast(level, id, packet);
             }
             List<AtlasMarker> changes = atlas.sectDirectory.observe(id, chunk);
-            if (!changes.isEmpty()) atlas.broadcast(level, id, new AtlasPackets.Marks(id, changes));
+            if (!changes.isEmpty()) atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, changes));
             Optional<AtlasInfrastructure.Reading> infrastructureReading = AtlasInfrastructure.read(chunk, level.getStructureManager());
             atlas.observeRoadRoute(level, id, chunk, infrastructureReading.flatMap(AtlasInfrastructure.Reading::county).isPresent());
             infrastructureReading.ifPresent(infrastructure -> {
                 if (!level.getDataStorage().computeIfAbsent(AtlasInfrastructure.type(id, atlas.geographySuffix)).record(infrastructure))
                     return;
                 infrastructure.marker(atlas.names.rules(), atlas.seed, level.dimension().identifier())
-                        .ifPresent(mark -> atlas.broadcast(level, id, new AtlasPackets.Marks(id, List.of(mark))));
+                        .ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
                 sendRoads(id, infrastructure.roads(), packet -> atlas.broadcast(level, id, packet));
             });
         });
@@ -578,8 +603,8 @@ public final class AtlasService {
                 AtlasRoadSurvey routes = level.getDataStorage().computeIfAbsent(AtlasRoadSurvey.type(owner, this.geographySuffix));
                 if (!routes.rejected(route.county()) && !routes.rejected(route.destination())
                         && routes.record(new AtlasRoadSurvey.Reading(route.county(), route.destination(), route.segments(), true)))
-                    this.broadcast(level, owner, new AtlasPackets.RoadPreviews(owner,
-                            List.of(new AtlasPackets.RoadPreview(route.county(), route.destination(), route.segments(), true))));
+                    this.broadcast(level, owner, new AtlasRoadPreviewsS2CPayload(owner,
+                            List.of(fittedRoad(route.county(), route.destination(), route.segments()))));
             }
         }
         ChunkPos root = chunk.getPos();
@@ -588,29 +613,83 @@ public final class AtlasService {
         long county = root.pack();
         AtlasRoadSurvey survey = level.getDataStorage().computeIfAbsent(AtlasRoadSurvey.type(id, this.geographySuffix));
         if (survey.record(new AtlasRoadSurvey.Reading(county, county, List.of(), countyExists)) && !countyExists) {
-            this.broadcast(level, id, new AtlasPackets.Marks(id, List.of(AtlasMarker.removeCounty(county))));
+            this.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(AtlasMarker.removeCounty(county))));
             for (AtlasRoadSurvey.Reading reading : survey.readings())
                 if ((reading.county() == county || reading.destination() == county) && !reading.segments().isEmpty())
-                    this.broadcast(level, id, new AtlasPackets.RoadPreviews(id,
-                            List.of(new AtlasPackets.RoadPreview(reading.county(), reading.destination(), List.of(), true))));
+                    this.broadcast(level, id, new AtlasRoadPreviewsS2CPayload(id,
+                            List.of(new RoadPreview(reading.county(), reading.destination(), List.of(), true))));
             Ready snapshot = this.ready.getIfPresent(id);
             if (snapshot != null) snapshot.infrastructure.roads().forEach((edge, link) -> {
-                if ((link.county() == county || link.destination() == county) && !survey.confirmed(edge))
-                    this.broadcast(level, id, new AtlasPackets.RoadPreviews(id,
-                            List.of(new AtlasPackets.RoadPreview(link.county(), link.destination(), List.of(), false))));
+                if ((link.county() == county || link.destination() == county) && !survey.resolved(edge))
+                    this.broadcast(level, id, new AtlasRoadPreviewsS2CPayload(id,
+                            List.of(new RoadPreview(link.county(), link.destination(), List.of(), false))));
             });
         }
+        Ready snapshot = this.ready.getIfPresent(id);
+        if (countyExists && snapshot != null)
+            this.verifyRoads(level, id, survey, snapshot.infrastructure.roads().values().stream()
+                    .filter(link -> link.county() == county || link.destination() == county).toList());
     }
 
-    private static void sendRoads(ContinentId id, List<AtlasRoad> roads, Consumer<AtlasPackets.Roads> send) {
-        for (int i = 0; i < roads.size(); i += AtlasPackets.ROAD_BATCH_SIZE)
-            send.accept(new AtlasPackets.Roads(id, roads.subList(i, Math.min(i + AtlasPackets.ROAD_BATCH_SIZE, roads.size()))));
+    private void verifyRoads(ServerLevel level, ContinentId id, AtlasRoadSurvey survey, Collection<CountyRoads.Link> links) {
+        Map<Long, List<CountyRoads.Link>> checks = new HashMap<>();
+        for (CountyRoads.Link link : links) {
+            if (survey.resolved(CountyRoads.Edge.between(link.county(), link.destination())) ||
+                    survey.rejected(link.county()) || survey.rejected(link.destination()) ||
+                    !survey.observedCounty(link.county()) && !survey.observedCounty(link.destination())) continue;
+            checks.computeIfAbsent(link.county(), ignored -> new ArrayList<>()).add(link);
+        }
+        if (checks.isEmpty()) return;
+        ServerChunkCache chunks = level.getChunkSource();
+        MinecraftServer server = level.getServer();
+        RegistryAccess registries = level.registryAccess();
+        ChunkGenerator generator = chunks.getGenerator();
+        ChunkGeneratorStructureState state = chunks.getGeneratorState();
+        StructureTemplateManager templates = level.getStructureManager();
+        LevelHeightAccessor height = LevelHeightAccessor.create(level.getMinY(), level.getHeight());
+        checks.forEach((county, candidates) -> {
+            RoadCheck check = new RoadCheck(id, county);
+            if (!this.verifyingRoads.add(check)) return;
+            CompletableFuture.supplyAsync(() -> CountyRoads.plannedRoutes(generator, registries, state, height, templates,
+                    ChunkPos.unpack(county)), this.worker).whenComplete((routes, failure) -> server.execute(() -> {
+                this.verifyingRoads.remove(check);
+                if (SERVICES.get(server) != this) return;
+                if (failure != null) {
+                    Sect.LOGGER.error("Unable to verify county roads on {}", id, failure);
+                    return;
+                }
+                List<RoadPreview> updates = new ArrayList<>();
+                for (CountyRoads.Link candidate : candidates) {
+                    long destination = candidate.destination();
+                    if (survey.resolved(CountyRoads.Edge.between(county, destination)) ||
+                            survey.rejected(county) || survey.rejected(destination)) continue;
+                    List<AtlasRoadSegment> segments = routes.stream().filter(route -> route.destination() == destination)
+                            .map(CountyRoads.Link::segments).findFirst().orElseGet(List::of);
+                    if (survey.record(new AtlasRoadSurvey.Reading(county, destination, segments, !segments.isEmpty())))
+                        updates.add(fittedRoad(county, destination, segments));
+                }
+                if (!updates.isEmpty()) this.broadcast(level, id, new AtlasRoadPreviewsS2CPayload(id, updates));
+                Ready snapshot = this.ready.getIfPresent(id);
+                if (snapshot != null)
+                    this.verifyRoads(level, id, survey, snapshot.infrastructure.roads().values().stream()
+                            .filter(link -> link.county() == county).toList());
+            }));
+        });
+    }
+
+    private static RoadPreview fittedRoad(long county, long destination, List<AtlasRoadSegment> trace) {
+        return new RoadPreview(county, destination, CountyRoads.traceToCountyGates(trace), true);
+    }
+
+    private static void sendRoads(ContinentId id, List<AtlasRoad> roads, Consumer<AtlasRoadsS2CPayload> send) {
+        for (int i = 0; i < roads.size(); i += AtlasRoadsS2CPayload.MAX_ENTRIES)
+            send.accept(new AtlasRoadsS2CPayload(id, roads.subList(i, Math.min(i + AtlasRoadsS2CPayload.MAX_ENTRIES, roads.size()))));
     }
 
     private boolean update(ServerLevel level, ContinentId id, AtlasMarker mark) {
         if (!level.getDataStorage().computeIfAbsent(AtlasAnnotations.type(id, this.seedSuffix)).update(mark))
             return false;
-        this.broadcast(level, id, new AtlasPackets.Marks(id, List.of(mark)));
+        this.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark)));
         return true;
     }
 

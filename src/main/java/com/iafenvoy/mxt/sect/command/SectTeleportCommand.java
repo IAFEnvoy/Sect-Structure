@@ -1,9 +1,9 @@
 package com.iafenvoy.mxt.sect.command;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmPlan;
-import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import net.minecraft.commands.CommandSourceStack;

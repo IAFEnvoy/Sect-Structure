@@ -1,6 +1,11 @@
 package com.iafenvoy.mxt.sect.gametest;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.gametest.cultivation.CityGameTests;
+import com.iafenvoy.mxt.sect.gametest.cultivation.CultivationRealmGameTests;
+import com.iafenvoy.mxt.sect.gametest.road.BridgeGameTests;
+import com.iafenvoy.mxt.sect.gametest.road.RoadGameTests;
+import com.iafenvoy.mxt.sect.gametest.structure.*;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
@@ -44,6 +49,9 @@ public final class SectGameTests {
             new Test("city_county", CityGameTests::county),
             new Test("city_county_natural_generation", CityGameTests::countyNaturalGeneration),
             new Test("city_county_unified_settlements", CityGameTests::unifiedSettlements),
+            new Test("city_county_sparse_domains", CityGameTests::sparseDomains),
+            new Test("city_county_road_grading", CityGameTests::countyRoadGrading),
+            new Test("city_county_gate_stairs", CityGameTests::countyGateStairs),
             TemplateGameTests.hallRoof(1, 10, 6, 10),
             TemplateGameTests.hallRoof(2, 9, 5, 11),
             TemplateGameTests.hallRoof(3, 11, 5, 9),
@@ -89,7 +97,7 @@ public final class SectGameTests {
         }
     }
 
-    record Test(String name, String structure, Consumer<GameTestHelper> body) {
+    public record Test(String name, String structure, Consumer<GameTestHelper> body) {
         Test(String name, Consumer<GameTestHelper> body) {
             this(name, "roads/road_joint_1", body);
         }

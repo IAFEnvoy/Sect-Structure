@@ -1,9 +1,9 @@
 package com.iafenvoy.mxt.sect.registry;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.atlas.ContinentCompassItem;
-import com.iafenvoy.mxt.sect.atlas.ContinentMapItem;
-import com.iafenvoy.mxt.sect.atlas.PlateMapItem;
+import com.iafenvoy.mxt.sect.item.ContinentCompassItem;
+import com.iafenvoy.mxt.sect.item.ContinentMapItem;
+import com.iafenvoy.mxt.sect.item.PlateMapItem;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 

@@ -1,0 +1,124 @@
+package com.iafenvoy.mxt.sect.atlas.storage;
+
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasRoad;
+import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
+import com.iafenvoy.mxt.sect.world.road.SectStairway;
+import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.JigsawBlock;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.JigsawBlockInfo;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.util.*;
+
+public final class AtlasInfrastructure extends SavedData {
+    public record Reading(long root, Optional<BlockPos> county, List<AtlasRoad> roads, Optional<AtlasFootprint> footprint) {
+        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.LONG.fieldOf("root").forGetter(Reading::root), BlockPos.CODEC.optionalFieldOf("county").forGetter(Reading::county),
+                AtlasRoad.CODEC.listOf().fieldOf("roads").forGetter(Reading::roads),
+                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Reading::footprint)
+        ).apply(i, Reading::new));
+
+        public Optional<AtlasMarker> marker(AtlasNameRules names, long seed, Identifier dimension) {
+            return this.county.map(pos -> AtlasMarker.county(pos, this.root, names.county(seed, dimension, ChunkPos.unpack(this.root)),
+                    false, this.footprint));
+        }
+    }
+
+    private static final Codec<AtlasInfrastructure> CODEC = Reading.CODEC.listOf().xmap(
+            AtlasInfrastructure::new, data -> List.copyOf(data.readings.values()));
+    private final Map<Long, Reading> readings = new TreeMap<>();
+
+    private AtlasInfrastructure(List<Reading> readings) {
+        readings.forEach(reading -> this.readings.put(reading.root(), reading));
+    }
+
+    public static SavedDataType<AtlasInfrastructure> type(ContinentId id, String suffix) {
+        return type(id, suffix, "infrastructure_v3");
+    }
+
+    public static SavedDataType<AtlasInfrastructure> legacyType(ContinentId id, String suffix) {
+        return type(id, suffix, "infrastructure");
+    }
+
+    private static SavedDataType<AtlasInfrastructure> type(ContinentId id, String suffix, String prefix) {
+        return new SavedDataType<>(Sect.id("atlas/" + prefix + "_" + id.x() + "_" + id.z() + suffix),
+                () -> new AtlasInfrastructure(List.of()), CODEC);
+    }
+
+    public Iterable<Reading> readings() {
+        return this.readings.values();
+    }
+
+    public boolean record(Reading reading) {
+        if (reading.equals(this.readings.put(reading.root(), reading))) return false;
+        this.setDirty();
+        return true;
+    }
+
+    public static Optional<Reading> read(LevelChunk chunk, StructureTemplateManager templates) {
+        Optional<BlockPos> county = Optional.empty();
+        Optional<AtlasFootprint> footprint = Optional.empty();
+        List<AtlasRoad> roads = new ArrayList<>();
+        for (StructureStart start : chunk.getAllStarts().values()) {
+            if (!start.isValid()) continue;
+            if (start.getStructure() instanceof CityStructure) {
+                for (StructurePiece piece : start.getPieces()) {
+                    if (piece instanceof SectStairway stairs) addStairway(roads, stairs);
+                    if (!(piece instanceof PoolElementStructurePiece template) || !(template.getElement() instanceof SinglePoolElement element))
+                        continue;
+                    List<JigsawBlockInfo> sockets = templates.getOrCreate(element.getTemplateLocation()).getJigsaws(template.getPosition(), template.getRotation());
+                    Optional<JigsawBlockInfo> center = sockets.stream().filter(socket -> socket.name().equals(Sect.id("city_center"))).findFirst();
+                    if (center.isPresent()) {
+                        county = Optional.of(center.get().info().pos());
+                        footprint = Optional.of(AtlasFootprint.of(piece.getBoundingBox()));
+                        for (JigsawBlockInfo gate : sockets) {
+                            if (!gate.name().equals(Sect.id("city_gate_exit"))) continue;
+                            Direction across = JigsawBlock.getFrontFacing(gate.info().state()).getClockWise();
+                            roads.add(AtlasRoad.of(BoundingBox.fromCorners(center.get().info().pos().relative(across, 3),
+                                    gate.info().pos().relative(across, -3))));
+                        }
+                    } else if (sockets.stream().anyMatch(socket -> socket.name().equals(Sect.id("city_road_end")))) {
+                        roads.add(AtlasRoad.of(piece.getBoundingBox()));
+                    }
+                }
+            }
+        }
+        return county.isEmpty() && roads.isEmpty() ? Optional.empty() : Optional.of(new Reading(chunk.getPos().pack(), county,
+                roads.stream().distinct().sorted(Comparator.comparingInt(AtlasRoad::minX).thenComparingInt(AtlasRoad::minZ)
+                        .thenComparingInt(AtlasRoad::maxX).thenComparingInt(AtlasRoad::maxZ)).toList(), footprint));
+    }
+
+    private static void addStairway(List<AtlasRoad> roads, SectStairway stairs) {
+        Map<Integer, NavigableSet<Integer>> rows = new TreeMap<>();
+        stairs.forEachTread(pos -> rows.computeIfAbsent(pos.getZ(), _ -> new TreeSet<>()).add(pos.getX()));
+        rows.forEach((z, xs) -> {
+            int first = xs.getFirst(), last = first;
+            for (int x : xs.tailSet(first, false)) {
+                if (x != last + 1) {
+                    roads.add(new AtlasRoad(first, z, last, z));
+                    first = x;
+                }
+                last = x;
+            }
+            roads.add(new AtlasRoad(first, z, last, z));
+        });
+    }
+}

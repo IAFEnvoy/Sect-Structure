@@ -4,7 +4,7 @@
 
 ## 当前首次访问的开销
 
-当前代码按需建立大陆计划。第一次采样陆地会初始化 199 × 199 的划域网格。大陆包围框内一部分水域采样会触发 32 格精度的内陆湖连通性判定，海侧查询也可能首次计算离岸岛屿。玩家发现大陆后自动生成并保存整张地图属于拟议功能。[大陆采样](../src/main/java/com/iafenvoy/mxt/sect/worldgen/dimension/CultivationRealmPlan.java) · [划域](../src/main/java/com/iafenvoy/mxt/sect/worldgen/dimension/DomainGrid.java) · [湖泊判定](../src/main/java/com/iafenvoy/mxt/sect/worldgen/dimension/InlandLakes.java)
+当前代码按需建立大陆计划。第一次采样陆地会初始化 199 × 199 的划域网格。大陆包围框内一部分水域采样会触发 32 格精度的内陆湖连通性判定，海侧查询也可能首次计算离岸岛屿。玩家发现大陆后自动生成并保存整张地图属于拟议功能。[大陆采样](../src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/CultivationRealmPlan.java) · [划域](../src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/DomainGrid.java) · [湖泊判定](../src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/InlandLakes.java)
 
 下表是单线程墙钟时间中位数，单位为毫秒。每个「首次」样本都从新大陆计划开始。全图采样包含该大陆及离岸岛屿的包络，用实际 `CultivationRealmPlan.sample` 计算群系、高度等列信息，将群系和域编号写入内存。热图测试复用大陆计划，重新画每个像素。
 
