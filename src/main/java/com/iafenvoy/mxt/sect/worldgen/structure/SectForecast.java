@@ -19,23 +19,25 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CancellationException;
 
-/** Enumerates placement cells and estimates land suitability without assembling pieces or reading chunks. */
+/**
+ * Enumerates placement cells and estimates land suitability without assembling pieces or reading chunks.
+ */
 public final class SectForecast {
     // The default placements fit at maximum continent size. Bound work for unusually dense data packs.
     private static final int MAX_CELLS_PER_AXIS = 400;
-    private record Entry(Tier tier, Structure structure, CultivationSiting siting) {}
+
+    private record Entry(Tier tier, Structure structure, CultivationSiting siting) {
+    }
+
     private record Grid(RandomSpreadStructurePlacement placement, RandomSpreadStructurePlacement jitter,
-                        int spacing, Entry entry) {}
-    public record Candidate(Tier tier, ChunkPos root, BlockPos position) {}
+                        int spacing, Entry entry) {
+    }
+
+    public record Candidate(Tier tier, ChunkPos root, BlockPos position) {
+    }
 
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmBiomeSource biomes;
@@ -78,7 +80,9 @@ public final class SectForecast {
         this.grids = List.copyOf(grids);
     }
 
-    /** Used only for recording loaded roots. A failed estimate still gets a chance to appear when observed. */
+    /**
+     * Used only for recording loaded roots. A failed estimate still gets a chance to appear when observed.
+     */
     public boolean mayStartAt(ChunkPos root) {
         return this.grids.stream().anyMatch(grid -> grid.placement.isStructureChunk(this.state, root.x(), root.z()));
     }
@@ -144,12 +148,15 @@ public final class SectForecast {
     static boolean plausibleTerrain(CultivationRealmPlan plan, int x, int z, double height) {
         double low = height, high = height;
         // A forgiving four-corner check at the footprint of a plaza. The real fitter uses density and templates.
-        for (int dz = -20; dz <= 20; dz += 40) for (int dx = -20; dx <= 20; dx += 40) {
-            double floor = plan.sample(x + dx, z + dz).floor();
-            if (floor < CultivationRealmPlan.SEA - 4) return false;
-            low = Math.min(low, floor);
-            high = Math.max(high, floor);
-        }
+        for (int dz = -20; dz <= 20; dz += 40)
+            for (int dx = -20; dx <= 20; dx += 40) {
+                CultivationRealmPlan.Column column = plan.sample(x + dx, z + dz);
+                double floor = column.floor();
+                if (floor < CultivationRealmPlan.SEA - 4
+                        || column.inlandLake() && floor < CultivationRealmPlan.INLAND_LAKE_LEVEL - 1) return false;
+                low = Math.min(low, floor);
+                high = Math.max(high, floor);
+            }
         return high - low <= SectTerraces.DISTRICT_MAX_CUT + SectTerraces.DISTRICT_MAX_FILL + 8;
     }
 }

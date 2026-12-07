@@ -12,6 +12,7 @@ import com.iafenvoy.mxt.sect.registry.SectItems;
 import com.iafenvoy.mxt.sect.worldgen.dimension.*;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectForecast;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectRetreatPiece;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.*;
@@ -41,7 +42,7 @@ import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -70,6 +71,18 @@ final class CultivationRealmGameTests {
 
         long seed = 41777;
         Identifier dimension = Sect.id("cultivation");
+        Set<String> countySuffixes = new HashSet<>();
+        for (int x = -16; x <= 16; x++) {
+            ChunkPos root = new ChunkPos(x, 7);
+            AtlasName county = rules.county(seed, dimension, root);
+            helper.assertTrue(county.equals(restored.county(seed, dimension, root)), "County name changed after the vocabulary was saved");
+            countySuffixes.add(county.zh().substring(county.zh().length() - 1));
+        }
+        helper.assertTrue(countySuffixes.equals(Set.of("县", "城")), "County vocabulary must use both county and city suffixes");
+        JsonObject beforeCounties = encoded.getAsJsonObject().deepCopy();
+        beforeCounties.remove("counties");
+        helper.assertTrue(AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, beforeCounties).getOrThrow().counties().isEmpty(),
+                "Old vocabulary snapshots must load before adding county names");
         Identifier structure = Sect.id("large");
         ContinentId origin = new ContinentId(0, 0);
         AtlasName continent = rules.continent(seed, dimension, origin);
@@ -489,8 +502,8 @@ final class CultivationRealmGameTests {
             CultivationRealmPlan.Site land = continentSized.site(site.gridX(), site.gridZ());
             CultivationRealmPlan.Site count = domainCounted.site(site.gridX(), site.gridZ());
             helper.assertTrue(land.centerX() == site.centerX() && land.centerZ() == site.centerZ()
-                            && count.centerX() == site.centerX() && count.centerZ() == site.centerZ()
-                            && land.domainCount() == site.domainCount(), "Plate influence moved centers or changed the wrong setting");
+                    && count.centerX() == site.centerX() && count.centerZ() == site.centerZ()
+                    && land.domainCount() == site.domainCount(), "Plate influence moved centers or changed the wrong setting");
             double area = entry.getValue() * step * (double) step;
             if (area > 1.15 * referenceArea && site.domainCount() < 20) {
                 helper.assertTrue(land.landScale() > site.landScale() && count.domainCount() > site.domainCount(),
@@ -547,7 +560,7 @@ final class CultivationRealmGameTests {
         helper.succeed();
     }
 
-    private static CultivationRealm defaultGenerator(GameTestHelper helper) {
+    static CultivationRealm defaultGenerator(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
         // The vanilla GameTest server drops datapack dimensions when baking its flat test preset.
@@ -594,6 +607,43 @@ final class CultivationRealmGameTests {
         helper.assertTrue(highest - lowest >= 30 && shaped >= 60 && overhangs > 0,
                 "Expected eroded spurs and hollow rock above the planned slope");
         helper.assertTrue(hollow >= 12, "Expected dry noise caves beneath the mountain");
+
+        ChunkPos root = new ChunkPos(210, -53);
+        Holder<Structure> medium = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("medium")));
+        StructureStart start = medium.value().generate(medium, AtlasService.DIMENSION, level.registryAccess(), generator,
+                generator.getBiomeSource(), random, level.getStructureManager(), 41777, root, 0, level, medium.value().biomes()::contains);
+        helper.assertTrue(start.isValid() && start.getPieces().size() >= 20,
+                "Expected a complete medium sect to fit the reference lowland at " + root);
+        helper.succeed();
+    }
+
+    static void lakeWater(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        CultivationRealm generator = defaultGenerator(helper);
+        long seed = 41777;
+        RandomState random = RandomState.create(generator.generatorSettings().value(), level.registryAccess().lookupOrThrow(Registries.NOISE), seed);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        int lakeLevel = CultivationRealmPlan.INLAND_LAKE_LEVEL;
+        int lakeX = -195112, lakeZ = -253160;
+        Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator,
+                generator.getBiomeSource(), random, level.getStructureManager(), seed, ChunkPos.containing(new BlockPos(lakeX, 0, lakeZ)),
+                level, _ -> true);
+        SectTerrain.Ground ground = SectTerrain.ground(context);
+
+        for (int x = lakeX - 16; x <= lakeX + 16; x++) {
+            helper.assertTrue(ground.at(x, lakeZ) == lakeLevel - 1 && ground.waterDepth(x, lakeZ) >= 7,
+                    "Lake water changed across a chunk boundary at " + x);
+        }
+        int shoreZ = -254032, bankZ = -254084;
+        NoiseColumn column = generator.getBaseColumn(lakeX, shoreZ, level, random);
+        helper.assertTrue(ground.solidAt(lakeX, shoreZ) >= CultivationRealmPlan.SEA && ground.waterDepth(lakeX, shoreZ) > 0
+                        && column.getBlock(lakeLevel - 1).is(Blocks.WATER) && column.getBlock(lakeLevel).isAir(),
+                "High lake shore dried out");
+        helper.assertTrue(plan.inlandLakeWaterStart(lakeX, bankZ) == lakeLevel && ground.solidAt(lakeX, bankZ) >= lakeLevel,
+                "Expected a dry bank above the raised lake");
+        int seaSurface = generator.getBaseHeight(-3528, -6600, Heightmap.Types.WORLD_SURFACE_WG, level, random);
+        helper.assertTrue(seaSurface == CultivationRealmPlan.SEA, "Open sea inherited the inland water level");
         helper.succeed();
     }
 
@@ -627,7 +677,7 @@ final class CultivationRealmGameTests {
         }
         int small = tiers.getOrDefault(SectInfo.Tier.SMALL, 0);
         int medium = tiers.getOrDefault(SectInfo.Tier.MEDIUM, 0);
-        helper.assertTrue(0 < medium && medium < small && small < 120 && medium < 55,
+        helper.assertTrue(0 < small && small < 40 && 0 < medium && medium < 55,
                 "The origin continent exceeded its small and medium sect density budget: " + tiers);
         CultivationRealmPlan.Site neighbor = plan.nearestSite((int) continent.centerX(), (int) continent.centerZ(), continent);
         List<SectForecast.Candidate> neighboring = survey.survey(plan.independentSurvey(), neighbor);
@@ -661,35 +711,35 @@ final class CultivationRealmGameTests {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
         CultivationRealm generator = defaultGenerator(helper);
-        long seed = 41777;
+        long seed = -7495830396461031125L;
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
         ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
-        ChunkPos root = new ChunkPos(155, -62);
+        ChunkPos root = new ChunkPos(19, 0);
         ProtoChunk chunk = new ProtoChunk(root, UpgradeData.EMPTY,
                 LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height()),
                 PalettedContainerFactory.create(registries), null);
         Structure small = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(
                 ResourceKey.create(Registries.STRUCTURE, Sect.id("small"))).value();
+        Structure medium = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(
+                ResourceKey.create(Registries.STRUCTURE, Sect.id("medium"))).value();
 
         // The GameTest level disables structure starts. Use an enabled manager for this isolated protochunk.
         StructureManager structureManager = new StructureManager(level, new WorldOptions(seed, true, false), null);
         generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), AtlasService.DIMENSION);
         StructureStart start = chunk.getStartForStructure(small);
-        helper.assertTrue(start != null && start.isValid() && start.getPieces().getFirst() instanceof SectRetreatPiece,
-                "Rejected named sect must keep a valid start under its original structure ID");
-        SectRetreatPiece piece = (SectRetreatPiece) start.getPieces().getFirst();
-        BoundingBox box = piece.getBoundingBox();
-        helper.assertTrue(piece.template().getSize().equals(new Vec3i(7, 8, 7))
-                        && box.minX() >= root.getMinBlockX() && box.maxX() <= root.getMaxBlockX()
-                        && box.minZ() >= root.getMinBlockZ() && box.maxZ() <= root.getMaxBlockZ(),
-                "Retreat template must fit inside the starting chunk");
+        helper.assertTrue(start != null && start.isValid()
+                        && start.getPieces().stream().filter(PoolElementStructurePiece.class::isInstance).count() > 3
+                        && start.getPieces().stream().noneMatch(SectRetreatPiece.class::isInstance),
+                "Rejected medium sect must place a complete small layout");
+        helper.assertTrue(chunk.getStartForStructure(medium) == null, "Reduced layout must be registered only as small");
+        GameTestSupport.checkReferences(helper, root, start.getBoundingBox());
         StructurePieceSerializationContext serialization = StructurePieceSerializationContext.fromLevel(level);
         StructureStart restored = StructureStart.loadStaticStart(serialization, start.createTag(serialization, root), seed);
         helper.assertTrue(restored != null && restored.isValid() && restored.getChunkPos().equals(root)
-                        && restored.getPieces().getFirst() instanceof SectRetreatPiece loaded
-                        && loaded.getLocatorPosition().equals(piece.getLocatorPosition()),
-                "Retreat lost its identity or locator when saved");
+                        && restored.getPieces().size() == start.getPieces().size()
+                        && restored.getStructure() == small,
+                "Small fallback lost its identity or layout when saved");
         generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), AtlasService.DIMENSION);
         helper.assertTrue(chunk.getStartForStructure(small) == start, "Retried generation replaced an existing retreat");
         helper.succeed();
@@ -803,8 +853,9 @@ final class CultivationRealmGameTests {
                 "Long offshore island lost its narrow profile");
         for (int x = -195176; x <= -195048; x += 32) {
             CultivationRealmPlan.Column lake = plan.sample(x, -253160);
-            helper.assertTrue(lake.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA && lake.floor() >= CultivationRealmPlan.SEA - 13.5
-                    && lake.floor() < CultivationRealmPlan.SEA, "Closed lake must stay shallow through its center");
+            helper.assertTrue(lake.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA && lake.inlandLake()
+                            && lake.floor() >= CultivationRealmPlan.LOWEST_LAKE_WATER && lake.floor() < CultivationRealmPlan.INLAND_LAKE_LEVEL - 7,
+                    "Closed lake must stay shallow through its center");
         }
         for (CultivationRealmPlan.Zone zone : CultivationRealmPlan.Zone.values())
             if (!zone.isForbidden()) helper.assertTrue(samples.containsKey(zone), "Missing geographic zone: " + zone);
@@ -821,7 +872,8 @@ final class CultivationRealmGameTests {
             helper.assertTrue(column.getBlock(floor).blocksMotion() && column.getBlock(surface + 1).isAir(),
                     "Height/column mismatch at " + x + ", " + z);
             if (planned.floor() < CultivationRealmPlan.SEA - 1) {
-                helper.assertTrue(Math.abs(floor - planned.floor()) <= 1 && surface == CultivationRealmPlan.SEA - 1
+                int waterLevel = planned.inlandLake() ? CultivationRealmPlan.INLAND_LAKE_LEVEL : CultivationRealmPlan.SEA;
+                helper.assertTrue(Math.abs(floor - planned.floor()) <= 1 && surface == waterLevel - 1
                         && column.getBlock(surface).is(Blocks.WATER), "Aquifers disrupted the planned water at " + x + ", " + z);
             }
         }
@@ -881,6 +933,27 @@ final class CultivationRealmGameTests {
         int dz = 32 * Long.signum(near.centerZ() - origin.centerZ());
         helper.assertTrue(origin.equals(plan.plateAt(x - dx, z - dz)) && near.equals(plan.plateAt(x + dx, z + dz)),
                 "The open-ocean bisector must change plate ownership");
+        PlateCartography.Chart chart = plan.independentSurvey().plateChart(x, z);
+        helper.assertTrue(new HashSet<>(chart.sites()).containsAll(List.of(origin, near)) && chart.edges().size() > 1,
+                "A map opened over deep ocean must show both surrounding plates and their borders");
+        helper.assertTrue(chart.land().length == PlateCartography.SIZE * PlateCartography.SIZE
+                        && chart.land()[PlateCartography.SIZE * (PlateCartography.SIZE / 2) + PlateCartography.SIZE / 2] == PlateCartography.OCEAN,
+                "Plate map must show deep ocean at the bisector");
+        for (PlateCartography.Edge edge : chart.edges()) {
+            double length = Math.hypot(edge.toX() - edge.fromX(), edge.toZ() - edge.fromZ());
+            if (length < 200) continue;
+            int mx = (edge.fromX() + edge.toX()) / 2, mz = (edge.fromZ() + edge.toZ()) / 2;
+            int nx = (int) Math.round(24 * (edge.toZ() - edge.fromZ()) / length);
+            int nz = (int) Math.round(24 * (edge.toX() - edge.fromX()) / length);
+            CultivationRealmPlan.Site a = plan.plateAt(mx + nx, mz - nz);
+            CultivationRealmPlan.Site b = plan.plateAt(mx - nx, mz + nz);
+            helper.assertTrue(!Objects.equals(a, b),
+                    "The chart drew a boundary without a change of Voronoi owner: " + edge + " is in " + a
+                            + " at " + mx + ", " + mz + " with normal " + nx + ", " + nz);
+        }
+        PlateCartography.Chart border = plan.independentSurvey().plateChart(Level.MAX_LEVEL_SIZE - 256, Level.MAX_LEVEL_SIZE - 256);
+        helper.assertTrue(border.land()[border.land().length - 1] == PlateCartography.OUTSIDE,
+                "The plate map must distinguish the area beyond the world limit");
         for (int direction : new int[]{-1, 1}) {
             CultivationRealmPlan.Column open = plan.sample(x + direction * dx, z + direction * dz);
             helper.assertTrue(open.zone() == CultivationRealmPlan.Zone.ENDLESS_SEA && open.floor() < 40,

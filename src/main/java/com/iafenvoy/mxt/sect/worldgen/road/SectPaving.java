@@ -2,6 +2,8 @@ package com.iafenvoy.mxt.sect.worldgen.road;
 
 import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
+import com.iafenvoy.mxt.sect.worldgen.structure.CityStructure;
+import com.iafenvoy.mxt.sect.worldgen.structure.CountyRoadStructure;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -58,7 +60,8 @@ public final class SectPaving {
         Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
             Structure structure = entry.getKey();
-            if (!structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES))
+            if (!(structure instanceof CountyRoadStructure || structure instanceof CityStructure)
+                    && !structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES))
                 continue;
             for (LongIterator references = entry.getValue().iterator(); references.hasNext(); ) {
                 ChunkPos origin = ChunkPos.unpack(references.nextLong());

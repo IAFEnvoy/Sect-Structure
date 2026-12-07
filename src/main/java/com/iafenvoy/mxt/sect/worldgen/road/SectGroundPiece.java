@@ -20,10 +20,13 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.jspecify.annotations.NonNull;
 
+import java.util.OptionalLong;
+
 public final class SectGroundPiece extends StructurePiece {
     public static final int FOUNDATION_DEPTH = 2 * SectTerrain.RETAINING_DEPTH, PIER_SPACING = 7;
     private final int bottom, deck;
     private final boolean bridge, alongX;
+    private OptionalLong districtRoot = OptionalLong.empty();
 
     public SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis) {
         this(template, bridge, axis, SectTerrain.RETAINING_DEPTH);
@@ -31,6 +34,10 @@ public final class SectGroundPiece extends StructurePiece {
 
     public static SectGroundPiece road(BoundingBox template, boolean bridge, Direction.Axis axis) {
         return new SectGroundPiece(template, bridge, axis, LargeSectStructure.DECK_HEIGHT + SectTerrain.MAX_ROAD_CUT);
+    }
+
+    public static SectGroundPiece county(BoundingBox template, int cut) {
+        return new SectGroundPiece(template, false, Direction.Axis.Z, LargeSectStructure.DECK_HEIGHT + cut + 3);
     }
 
     private SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis, int clearanceFromBase) {
@@ -47,6 +54,15 @@ public final class SectGroundPiece extends StructurePiece {
         this.deck = tag.getIntOr("deck", this.bottom + 1);
         this.bridge = tag.getBooleanOr("bridge", false);
         this.alongX = tag.getBooleanOr("along_x", this.boundingBox.getXSpan() > this.boundingBox.getZSpan());
+        this.districtRoot = tag.getLong("district_root").map(OptionalLong::of).orElseGet(OptionalLong::empty);
+    }
+
+    public OptionalLong districtRoot() {
+        return this.districtRoot;
+    }
+
+    public void setDistrictRoot(long root) {
+        this.districtRoot = OptionalLong.of(root);
     }
 
     int deckY() {
@@ -59,6 +75,7 @@ public final class SectGroundPiece extends StructurePiece {
         tag.putInt("deck", this.deck);
         tag.putBoolean("bridge", this.bridge);
         tag.putBoolean("along_x", this.alongX);
+        this.districtRoot.ifPresent(root -> tag.putLong("district_root", root));
     }
 
     @Override

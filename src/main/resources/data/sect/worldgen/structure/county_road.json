@@ -1,0 +1,7 @@
+{
+  "type": "sect:county_road",
+  "biomes": "#sect:has_structure/lowland",
+  "step": "top_layer_modification",
+  "spawn_overrides": {},
+  "terrain_adaptation": "none"
+}

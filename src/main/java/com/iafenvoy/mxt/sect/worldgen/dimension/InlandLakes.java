@@ -5,7 +5,9 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 
-/** Water cut off from the exterior ocean by the mainland coastline. No chunks or domain ownership are needed. */
+/**
+ * Water cut off from the exterior ocean by the mainland coastline. No chunks or domain ownership are needed.
+ */
 final class InlandLakes {
     private static final int STEP = 32, TILE = 32;
     private final int firstX, firstZ, width;
@@ -21,9 +23,10 @@ final class InlandLakes {
         double[] margins = new double[Integer.numberOfTrailingZeros(TILE) + 1];
         for (int i = 0; i < margins.length; i++)
             margins[i] = shore.errorWithin(Math.sqrt(.5) * ((1 << i) - 1) * STEP);
-        for (int z = 0; z < height; z += TILE) for (int x = 0; x < this.width; x += TILE) {
-            this.classify(shore, x, z, margins.length - 1, margins);
-        }
+        for (int z = 0; z < height; z += TILE)
+            for (int x = 0; x < this.width; x += TILE) {
+                this.classify(shore, x, z, margins.length - 1, margins);
+            }
         this.removeOcean();
     }
 
@@ -38,10 +41,10 @@ final class InlandLakes {
             return;
         }
         int half = side / 2;
-        this.classify(shore,x,z,depth-1,margins);
-        this.classify(shore,x+half,z,depth-1,margins);
-        this.classify(shore,x,z+half,depth-1,margins);
-        this.classify(shore,x+half,z+half,depth-1,margins);
+        this.classify(shore, x, z, depth - 1, margins);
+        this.classify(shore, x + half, z, depth - 1, margins);
+        this.classify(shore, x, z + half, depth - 1, margins);
+        this.classify(shore, x + half, z + half, depth - 1, margins);
     }
 
     // Flood horizontal runs from the padded exterior. The stack holds one seed per neighbouring water run.
@@ -66,9 +69,12 @@ final class InlandLakes {
             pending.add(row * this.width + next);
     }
 
-    boolean contains(int x, int z) {
-        int col = Math.floorDiv(x + STEP / 2, STEP) - this.firstX;
-        int row = Math.floorDiv(z + STEP / 2, STEP) - this.firstZ;
-        return this.enclosed[row].get(col);
+    double coverage(int x, int z) {
+        int col = Math.floorDiv(x, STEP) - this.firstX;
+        int row = Math.floorDiv(z, STEP) - this.firstZ;
+        double dx = Math.floorMod(x, STEP) / (double) STEP, dz = Math.floorMod(z, STEP) / (double) STEP;
+        BitSet north = this.enclosed[row], south = this.enclosed[row + 1];
+        return ((north.get(col) ? 1 - dx : 0) + (north.get(col + 1) ? dx : 0)) * (1 - dz)
+                + ((south.get(col) ? 1 - dx : 0) + (south.get(col + 1) ? dx : 0)) * dz;
     }
 }

@@ -17,8 +17,7 @@ public record CultivationRealmSettings(double continentScale, int minDomains, in
                                        double plateDomainInfluence) {
     public static final int MAX_DOMAINS = 100;
     public static final int MIN_CONTINENT_SPACING = 4096;
-    public static final CultivationRealmSettings DEFAULT = new CultivationRealmSettings(
-            1, 4, 40, 285, 68, 3072, 61440, 1.30, 0.35, 0.80);
+    public static final CultivationRealmSettings DEFAULT = new CultivationRealmSettings(1, 4, 40, 285, 68, 3072, 61440, 1.30, 0.35, 0.80);
     static final MapCodec<CultivationRealmSettings> CODEC = RecordCodecBuilder.<CultivationRealmSettings>mapCodec(i -> i.group(
             Codec.doubleRange(0.25, 2).optionalFieldOf("continent_scale", DEFAULT.continentScale)
                     .forGetter(CultivationRealmSettings::continentScale),

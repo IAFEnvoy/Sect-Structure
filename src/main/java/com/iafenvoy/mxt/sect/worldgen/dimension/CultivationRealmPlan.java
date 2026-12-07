@@ -6,6 +6,7 @@ import com.google.common.cache.CacheBuilder;
 import com.mojang.serialization.Codec;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Mth;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
@@ -18,13 +19,19 @@ import java.util.Locale;
 import java.util.Random;
 import java.util.function.Supplier;
 
-/** Seeded geography in block coordinates. All queries, including overview maps, are independent of chunks. */
+/**
+ * Seeded geography in block coordinates. All queries, including overview maps, are independent of chunks.
+ */
 public final class CultivationRealmPlan {
     public static final int SPACING = CultivationRealmSettings.DEFAULT.continentSpacing();
     public static final int CONTINENT_SEARCH_RADIUS = 9;
     static final int MAINLAND_LIMIT = 24576; // At the reference size of 14 domains.
     static final int ISLAND_BELT = 4608;
     public static final int SEA = 63; // First air block over still water.
+    public static final int INLAND_LAKE_LEVEL = SEA + 8; // First air block over a closed lake.
+    public static final int LOWEST_LAKE_WATER = INLAND_LAKE_LEVEL - 14;
+    private static final double LAKE_RIM = INLAND_LAKE_LEVEL + 2.5;
+    private static final int LAKE_BANK_WIDTH = 64;
     private final long seed;
     private final CultivationRealmSettings settings;
     private final ContinentPlates plates;
@@ -45,10 +52,16 @@ public final class CultivationRealmPlan {
         this.seaPhase = new Random(seed).nextDouble() * Math.TAU;
     }
 
-    public String atlasCacheSuffix() { return this.settings.atlasCacheSuffix(); }
+    public String atlasCacheSuffix() {
+        return this.settings.atlasCacheSuffix();
+    }
 
-    /** Independent caches for background surveys that must not hold chunk-generation locks. */
-    public CultivationRealmPlan independentSurvey() { return new CultivationRealmPlan(this.seed, this.settings); }
+    /**
+     * Independent caches for background surveys that must not hold chunk-generation locks.
+     */
+    public CultivationRealmPlan independentSurvey() {
+        return new CultivationRealmPlan(this.seed, this.settings);
+    }
 
     public record Site(int gridX, int gridZ, long centerX, long centerZ, int domainCount, int reach, double landScale) {
         private boolean contains(long x, long z) {
@@ -57,9 +70,12 @@ public final class CultivationRealmPlan {
         }
     }
 
-    private record Region(int x, int z, List<Site> sites) {}
+    private record Region(int x, int z, List<Site> sites) {
+    }
 
-    /** Radius of a circle with the same dry-land area as this domain. Coordinates are in blocks. */
+    /**
+     * Radius of a circle with the same dry-land area as this domain. Coordinates are in blocks.
+     */
     public record DomainCenter(long x, long z, double radius) {
         public double relativeDistance(int blockX, int blockZ) {
             return Math.hypot(blockX - this.x, blockZ - this.z) / this.radius;
@@ -76,7 +92,9 @@ public final class CultivationRealmPlan {
         return grid.center(land.domainAt(dx, dz, coast, Math.abs(land.river(dx, dz))).id());
     }
 
-    /** Returns the accepted mainland proposed by this cell, or null when another candidate claimed its sea space. */
+    /**
+     * Returns the accepted mainland proposed by this cell, or null when another candidate claimed its sea space.
+     */
     public @Nullable Site site(int gx, int gz) {
         return this.plates.site(gx, gz);
     }
@@ -85,11 +103,24 @@ public final class CultivationRealmPlan {
         return this.site(gx, gz);
     }
 
-    public int placementCell(int coordinate) { return this.plates.cellAt(coordinate); }
+    public int placementCell(int coordinate) {
+        return this.plates.cellAt(coordinate);
+    }
 
-    /** Finds the Voronoi owner of land or deep ocean without constructing terrain or loading chunks. */
+    /**
+     * Finds the Voronoi owner of land or deep ocean without constructing terrain or loading chunks.
+     */
     public @Nullable Site plateAt(int x, int z) {
         return this.plates.nearest(x, z, null);
+    }
+
+    public PlateCartography.Chart plateChart(int x, int z) {
+        PlateCartography.Region region = this.plates.chart(x, z);
+        List<Continent> continents = region.sites().stream().filter(site ->
+                Math.abs(site.centerX() - x) <= region.reach() + site.reach()
+                        && Math.abs(site.centerZ() - z) <= region.reach() + site.reach()).map(this::newContinent).toList();
+        return new PlateCartography.Chart(region.reach(), region.sites(), region.edges(),
+                PlateCartography.drawLand(region, x, z, continents));
     }
 
     private static long key(int gx, int gz) {
@@ -120,11 +151,12 @@ public final class CultivationRealmPlan {
             long west = this.plates.cellStart(gx), north = this.plates.cellStart(gz);
             int size = this.plates.cellSize(), radius = this.plates.cellsForReach();
             ArrayList<Site> sites = new ArrayList<>();
-            for (int dz = -radius; dz <= radius; dz++) for (int dx = -radius; dx <= radius; dx++) {
-                Site site = this.siteInWorld(gx + dx, gz + dz);
-                if (site != null && site.contains(Math.clamp(site.centerX, west, west + size - 1),
-                        Math.clamp(site.centerZ, north, north + size - 1))) sites.add(site);
-            }
+            for (int dz = -radius; dz <= radius; dz++)
+                for (int dx = -radius; dx <= radius; dx++) {
+                    Site site = this.siteInWorld(gx + dx, gz + dz);
+                    if (site != null && site.contains(Math.clamp(site.centerX, west, west + size - 1),
+                            Math.clamp(site.centerZ, north, north + size - 1))) sites.add(site);
+                }
             return new Region(gx, gz, List.copyOf(sites));
         });
         this.recentRegion = region;
@@ -148,10 +180,22 @@ public final class CultivationRealmPlan {
         private final String serializedName = this.name().toLowerCase(Locale.ROOT);
         private final ResourceKey<Biome> defaultBiome;
 
-        Zone(ResourceKey<Biome> defaultBiome) { this.defaultBiome = defaultBiome; }
-        public ResourceKey<Biome> defaultBiome() { return this.defaultBiome; }
-        public boolean isForbidden() { return FORBIDDEN_ZONES.contains(this); }
-        @Override public @NonNull String getSerializedName() { return this.serializedName; }
+        Zone(ResourceKey<Biome> defaultBiome) {
+            this.defaultBiome = defaultBiome;
+        }
+
+        public ResourceKey<Biome> defaultBiome() {
+            return this.defaultBiome;
+        }
+
+        public boolean isForbidden() {
+            return FORBIDDEN_ZONES.contains(this);
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.serializedName;
+        }
     }
 
     public enum Theme {
@@ -159,11 +203,33 @@ public final class CultivationRealmPlan {
 
         final double travelCost;
 
-        Theme(double travelCost) { this.travelCost = travelCost; }
+        Theme(double travelCost) {
+            this.travelCost = travelCost;
+        }
     }
 
-    /** Solid surface Y. Islands have a continent of origin but no mainland domain. */
-    public record Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme, boolean island) {}
+    /**
+     * Solid surface Y. Islands have a continent of origin but no mainland domain.
+     */
+    public record Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
+                         boolean island, boolean inlandLake) {
+        public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme, boolean island) {
+            this(floor, zone, continent, domain, theme, island, false);
+        }
+    }
+
+    /**
+     * First water block above the planned bed, or the lake level where there is no water column.
+     */
+    public int inlandLakeWaterStart(int x, int z) {
+        Continent land = this.continentAt(x, z);
+        if (land == null) return INLAND_LAKE_LEVEL;
+        int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
+        double coast = land.coast(dx, dz);
+        if (coast >= 0 || land.mainland.lakeCoverage(dx, dz) < .5) return INLAND_LAKE_LEVEL;
+        Column column = this.sample(x, z);
+        return column.inlandLake ? Math.min(INLAND_LAKE_LEVEL, Mth.ceil(column.floor + .5)) : INLAND_LAKE_LEVEL;
+    }
 
     private @Nullable Continent continentAt(int x, int z) {
         Site site = this.siteAt(x, z);
@@ -181,15 +247,16 @@ public final class CultivationRealmPlan {
         if (land == null) return ocean(seabed);
         int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
         double coast = land.coast(dx, dz);
+        double lakeCoverage = coast < LAKE_BANK_WIDTH ? land.mainland.lakeCoverage(dx, dz) : 0;
         if (coast < 0) {
             double width = land.shallowSeaWidth(dx, dz);
-            boolean shallow = coast >= -width;
+            boolean lake = lakeCoverage >= .5, shallow = coast >= -width || lake;
             double mainlandFloor = shelf(coast, width, seabed);
-            if (!shallow && land.mainland.isLake(dx, dz)) {
-                shallow = true;
-                // Continue the shallow shelf across the lake bed, meeting its rim at the same height and slope.
-                double shoal = 2 + 2 * Math.sin(dx / 190.0) * Math.cos(dz / 240.0);
-                mainlandFloor = SEA - 13.5 + shoal * smooth((-coast - width) / width);
+            if (lakeCoverage > 0) {
+                double depth = 14 + 2 * Math.sin(dx / 190.0) * Math.cos(dz / 240.0);
+                // A bank follows the shoreline. A second lip closes gaps at the coarse lake-mask boundary.
+                double bank = Math.min(smooth(-coast / 96), smooth((lakeCoverage - .5) / .35));
+                mainlandFloor = Mth.lerp(smooth(lakeCoverage * 2), mainlandFloor, LAKE_RIM - depth * bank);
             }
             for (Island island : land.islands.get()) {
                 double ix = dx - island.x, iz = dz - island.z;
@@ -199,29 +266,37 @@ public final class CultivationRealmPlan {
                 if (distance <= -2 * land.islandShelfWidth) continue;
                 double floor = distance < 0 ? Math.max(mainlandFloor, shelf(distance, land.islandShelfWidth, seabed))
                         : SEA - 0.5 + land.localRelief.island(dx, dz, distance);
+                if (lake) floor = Math.max(floor, distance < 0 ? mainlandFloor : LAKE_RIM);
                 Zone zone = distance < -land.islandShelfWidth && !shallow ? Zone.ENDLESS_SEA : distance < 0 ? Zone.SHALLOW_SEA
                         : distance < 12 ? Zone.TIDAL_SHORE : Zone.CLOUD_PINE_HIGHLANDS;
-                return new Column(floor, zone, land.site, -1, null, distance >= 0);
+                return new Column(floor, zone, land.site, -1, null, distance >= 0, lake && distance < 0);
             }
-            return shallow ? new Column(mainlandFloor, Zone.SHALLOW_SEA, land.site, -1, null, false) : ocean(mainlandFloor);
+            return shallow ? new Column(mainlandFloor, Zone.SHALLOW_SEA, land.site, -1, null, false, lake) : ocean(mainlandFloor);
         }
-        return land.column(dx, dz, coast);
+        double lakeBank = smooth(lakeCoverage * 2) * (1 - smooth(coast / LAKE_BANK_WIDTH));
+        return land.column(dx, dz, coast, lakeBank);
     }
 
-    /** Finds the terrain envelope inside its Voronoi plate. Land and shelf disks fit entirely inside their plates. */
+    /**
+     * Finds the terrain envelope inside its Voronoi plate. Land and shelf disks fit entirely inside their plates.
+     */
     public @Nullable Site siteAt(int x, int z) {
         int gx = this.placementCell(x), gz = this.placementCell(z);
         for (Site site : this.region(gx, gz).sites) if (site.contains(x, z)) return site;
         return null;
     }
 
-    /** Classifies mainland without sampling the height field or assigning domains. */
+    /**
+     * Classifies mainland without sampling the height field or assigning domains.
+     */
     public @Nullable Site mainlandAt(int x, int z) {
         Continent land = this.continentAt(x, z);
         return land != null && land.coast(x - land.site.centerX, z - land.site.centerZ) >= 0 ? land.site : null;
     }
 
-    /** Lists mainland centers in the command's square search area. */
+    /**
+     * Lists mainland centers in the command's square search area.
+     */
     public List<Site> nearbySites(int x, int z) {
         int gx = this.placementCell(x), gz = this.placementCell(z);
         ArrayList<Site> sites = new ArrayList<>();
@@ -233,7 +308,9 @@ public final class CultivationRealmPlan {
         return List.copyOf(sites);
     }
 
-    /** Finds the closest mainland center, optionally excluding the current one. */
+    /**
+     * Finds the closest mainland center, optionally excluding the current one.
+     */
     public @Nullable Site nearestSite(int x, int z, @Nullable Site excluded) {
         return this.plates.nearest(x, z, excluded);
     }
@@ -274,7 +351,7 @@ public final class CultivationRealmPlan {
 
     // The tips of the curved spine lie a diameter apart. The circular envelope bounds the full shore.
     record Island(int x, int z, double radius, double cos, double sin,
-                          double width, double bend, double twist, double waist) {
+                  double width, double bend, double twist, double waist) {
         double coast(double dx, double dz) {
             double u = dx * this.cos + dz * this.sin, v = dz * this.cos - dx * this.sin;
             double t = Math.clamp(u / this.radius, -1, 1);
@@ -327,7 +404,8 @@ public final class CultivationRealmPlan {
                     int ix = (int) Math.round(distance * cx), iz = (int) Math.round(distance * cz);
                     if (!this.mainland.openWater(ix, iz, radius + 64)) continue;
                     if (result.stream().anyMatch(other ->
-                            Math.hypot(ix - other.x, iz - other.z) < radius + other.radius + 4 * this.islandShelfWidth)) continue;
+                            Math.hypot(ix - other.x, iz - other.z) < radius + other.radius + 4 * this.islandShelfWidth))
+                        continue;
                     result.add(new Island(ix, iz, radius, Math.cos(angle), Math.sin(angle),
                             random.nextDouble(0.23, 0.88), random.nextDouble(-0.56, 0.56),
                             random.nextDouble(-0.8, 0.8), random.nextDouble(0, 0.64)));
@@ -371,7 +449,7 @@ public final class CultivationRealmPlan {
             return this.domains.get().sample(gx, gz);
         }
 
-        Column column(int dx, int dz, double coast) {
+        Column column(int dx, int dz, double coast, double lakeBank) {
             double river = Math.abs(this.river(dx, dz));
             DomainGrid.Sample domain = this.domainAt(dx, dz, coast, river);
             double upland = this.localRelief.land(dx, dz, this.ridge(dx, dz), domain.relief(), domain.desertWeight());
@@ -379,6 +457,7 @@ public final class CultivationRealmPlan {
             double relief = (SEA - 0.5) + smooth(coast / 115) * upland;
             double bed = SEA - 5.5 + 5 * smooth(river / 19);
             double floor = bed + (relief - bed) * bank;
+            floor += Math.max(0, LAKE_RIM - floor) * lakeBank;
             Zone zone;
             if (river < 20 && floor < SEA) zone = domain.theme() == Theme.FROZEN ? Zone.FROZEN_RIVER : Zone.GREEN_RIVER;
             else if (coast < 24) zone = Zone.TIDAL_SHORE;
@@ -386,7 +465,8 @@ public final class CultivationRealmPlan {
             else {
                 double climateHeight = floor + this.localRelief.climateEdge(dx, dz);
                 if (domain.theme() == Theme.DESERT) zone = climateHeight > 112 ? Zone.SUNBAKED_MESA : Zone.OCHRE_DUNES;
-                else if (domain.theme() == Theme.FROZEN) zone = climateHeight > 135 ? Zone.FROSTSTONE_PEAKS : Zone.FROSTPINE_VALLEY;
+                else if (domain.theme() == Theme.FROZEN)
+                    zone = climateHeight > 135 ? Zone.FROSTSTONE_PEAKS : Zone.FROSTPINE_VALLEY;
                 else if (climateHeight > 160) zone = Zone.FROSTSTONE_PEAKS;
                 else if (climateHeight > 90) zone = Zone.CLOUD_PINE_HIGHLANDS;
                 else zone = Zone.BAMBOO_VALLEY;

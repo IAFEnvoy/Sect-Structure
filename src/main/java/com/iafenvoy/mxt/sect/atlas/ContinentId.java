@@ -17,23 +17,16 @@ public record ContinentId(int x, int z, int layout) {
     static final String LAYOUT_SUFFIX = "_plates" + CURRENT_LAYOUT;
     private static final int MAX_GRID = Math.ceilDiv(Level.MAX_LEVEL_SIZE, CultivationRealmSettings.MIN_CONTINENT_SPACING);
     private static final Codec<Integer> COORD = Codec.intRange(-MAX_GRID, MAX_GRID);
-    public static final Codec<ContinentId> CODEC =
-            RecordCodecBuilder.create(
-                    i ->
-                            i.group(
-                                            COORD.fieldOf("x").forGetter(ContinentId::x),
-                                            COORD.fieldOf("z").forGetter(ContinentId::z),
-                                            Codec.intRange(0, CURRENT_LAYOUT).optionalFieldOf("layout", 0).forGetter(ContinentId::layout))
-                                    .apply(i, ContinentId::new));
-    public static final StreamCodec<ByteBuf, ContinentId> STREAM =
-            StreamCodec.composite(
-                    ByteBufCodecs.INT,
-                    ContinentId::x,
-                    ByteBufCodecs.INT,
-                    ContinentId::z,
-                    ByteBufCodecs.VAR_INT,
-                    ContinentId::layout,
-                    ContinentId::new);
+    public static final Codec<ContinentId> CODEC = RecordCodecBuilder.create(i -> i.group(
+            COORD.fieldOf("x").forGetter(ContinentId::x),
+            COORD.fieldOf("z").forGetter(ContinentId::z),
+            Codec.intRange(0, CURRENT_LAYOUT).optionalFieldOf("layout", 0).forGetter(ContinentId::layout)
+    ).apply(i, ContinentId::new));
+    public static final StreamCodec<ByteBuf, ContinentId> STREAM = StreamCodec.composite(
+            ByteBufCodecs.INT, ContinentId::x,
+            ByteBufCodecs.INT, ContinentId::z,
+            ByteBufCodecs.VAR_INT, ContinentId::layout,
+            ContinentId::new);
 
     public ContinentId(int x, int z) {
         this(x, z, x == 0 && z == 0 ? 0 : CURRENT_LAYOUT);
@@ -48,5 +41,7 @@ public record ContinentId(int x, int z, int layout) {
                 && Math.abs((long) this.x) <= MAX_GRID && Math.abs((long) this.z) <= MAX_GRID;
     }
 
-    String storageSuffix() { return this.layout == CURRENT_LAYOUT ? LAYOUT_SUFFIX : ""; }
+    String storageSuffix() {
+        return this.layout == CURRENT_LAYOUT ? LAYOUT_SUFFIX : "";
+    }
 }

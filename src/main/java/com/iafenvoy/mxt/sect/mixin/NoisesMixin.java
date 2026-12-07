@@ -10,8 +10,10 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(Noises.class)
 public abstract class NoisesMixin {
-    @Unique private static final Identifier CULTIVATION_SEED_SALT = Sect.id("lingyu_seed");
-    @Unique private static final Identifier SNOW_SCOUR_SALT = Sect.id("lingyu/snow_scour");
+    @Unique
+    private static final Identifier CULTIVATION_SEED_SALT = Sect.id("lingyu_seed");
+    @Unique
+    private static final Identifier SNOW_SCOUR_SALT = Sect.id("lingyu/snow_scour");
 
     // Keep published seed streams while the registry and datapacks use the new IDs.
     @ModifyArg(method = "instantiate", at = @At(value = "INVOKE",

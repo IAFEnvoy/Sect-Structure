@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
@@ -49,5 +50,9 @@ public record AtlasName(String zh, String en) {
 
     public String localized(String language) {
         return language.startsWith("zh_") ? this.zh : this.en;
+    }
+
+    public Component chartItemName() {
+        return Component.translatableWithFallback("atlas.sect.named_chart_item", "Chart of %2$s", this.zh, this.en);
     }
 }

@@ -4,7 +4,7 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.Identifier;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
@@ -15,25 +15,31 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.TemplateStructurePiece;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import org.jspecify.annotations.NonNull;
 
 /**
- * The compact temple used when a named site's regular layout cannot be placed.
+ * Loads single-building retreats saved by earlier versions.
  */
 public final class SectRetreatPiece extends TemplateStructurePiece {
     static final int RADIUS = 3;
     private static final int FOUNDATION_DEPTH = 32;
-    static final Identifier TEMPLATE = Sect.id("halls/retreat");
-
-    SectRetreatPiece(StructureTemplateManager templates, BlockPos origin) {
-        super(SectStructurePieceTypes.RETREAT.get(), 0, templates, TEMPLATE, TEMPLATE.toString(), new StructurePlaceSettings(), origin);
-    }
+    private static final String PIECE_ID = Sect.id("retreat").toString();
 
     public SectRetreatPiece(StructureTemplateManager templates, CompoundTag tag) {
         super(SectStructurePieceTypes.RETREAT.get(), tag, templates, ignored -> new StructurePlaceSettings());
+    }
+
+    public static boolean isLegacyStart(StructureStart start) {
+        return start.getPieces().size() == 1 && start.getPieces().getFirst() instanceof SectRetreatPiece;
+    }
+
+    public static boolean isLegacyStart(CompoundTag start) {
+        ListTag children = start.getListOrEmpty("Children");
+        return children.size() == 1 && children.getCompoundOrEmpty(0).getStringOr("id", "").equals(PIECE_ID);
     }
 
     @Override

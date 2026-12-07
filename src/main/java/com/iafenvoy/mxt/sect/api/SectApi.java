@@ -26,7 +26,9 @@ public final class SectApi {
         return AtlasService.continentAt(level, blockX, blockZ);
     }
 
-    /** Resolves the Voronoi plate of a land or ocean position without loading any chunks. */
+    /**
+     * Resolves the Voronoi plate of a land or ocean position without loading any chunks.
+     */
     public static Optional<ContinentId> plateAt(ServerLevel level, int blockX, int blockZ) {
         ServerChunkCache chunks = level.getChunkSource();
         if (!(chunks.getGenerator() instanceof CultivationRealm)) return Optional.empty();

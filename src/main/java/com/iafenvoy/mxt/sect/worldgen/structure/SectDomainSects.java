@@ -15,17 +15,18 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.CancellationException;
 
-/** Allocates campus starts from the placement grid before any chunks are generated. */
+/**
+ * Allocates campus starts from the placement grid before any chunks are generated.
+ */
 final class SectDomainSects {
-    private record Key(long seed, CultivationRealmPlan.Site site, CultivationRealmBiomeSource biomes) {}
-    private record Ranked(Candidate candidate, double score) {}
+    private record Key(long seed, CultivationRealmPlan.Site site, CultivationRealmBiomeSource biomes) {
+    }
+
+    private record Ranked(Candidate candidate, double score) {
+    }
 
     private static final Comparator<Ranked> ORDER = Comparator.comparingDouble(Ranked::score)
             .thenComparingInt(entry -> entry.candidate.root().x()).thenComparingInt(entry -> entry.candidate.root().z());
@@ -79,7 +80,8 @@ final class SectDomainSects {
 
                 // A score below one passed the original roll. Use other suitable large sites to fill the quota.
                 Ranked ranked = new Ranked(new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z)), roll / chance);
-                if (tier == Tier.ENORMOUS) enormous.merge(column.domain(), ranked, (first, next) -> ORDER.compare(first, next) <= 0 ? first : next);
+                if (tier == Tier.ENORMOUS)
+                    enormous.merge(column.domain(), ranked, (first, next) -> ORDER.compare(first, next) <= 0 ? first : next);
                 else large.computeIfAbsent(column.domain(), ignored -> new ArrayList<>()).add(ranked);
             }
         }

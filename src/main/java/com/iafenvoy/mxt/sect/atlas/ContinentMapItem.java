@@ -29,8 +29,7 @@ public final class ContinentMapItem extends Item {
 
     @Override
     public @NonNull InteractionResult use(@NonNull Level level, @NonNull Player player, @NonNull InteractionHand hand) {
-        if (player instanceof ServerPlayer serverPlayer)
-            AtlasService.use(serverPlayer, player.getItemInHand(hand));
+        if (player instanceof ServerPlayer serverPlayer) AtlasService.use(serverPlayer, player.getItemInHand(hand));
         return InteractionResult.SUCCESS;
     }
 }

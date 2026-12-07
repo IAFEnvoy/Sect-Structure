@@ -1,8 +1,8 @@
 {
   "type": "sect:jigsaw",
   "cultivation_siting": {
-    "center_chance": 0.16,
-    "edge_chance": 0.16,
+    "center_chance": 0.05,
+    "edge_chance": 0.05,
     "inner_radius": 0,
     "outer_radius": 1
   },

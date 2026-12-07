@@ -2,9 +2,7 @@ package com.iafenvoy.mxt.sect.client;
 
 import com.iafenvoy.mxt.sect.atlas.AtlasMarker;
 import com.iafenvoy.mxt.sect.worldgen.dimension.ContinentCartography;
-
 import net.minecraft.client.gui.Font;
-
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -12,7 +10,8 @@ import java.util.Comparator;
 import java.util.List;
 
 final class MapLabelLayout {
-    record Domain(int index, int x, int z, int area) {}
+    record Domain(int index, int x, int z, int area) {
+    }
 
     static List<Domain> domains(byte[] pixels, int count) {
         // A two-pass distance transform finds a label anchor inside each domain, away from its
@@ -30,8 +29,8 @@ final class MapLabelLayout {
                 distance[i] =
                         1
                                 + Math.min(
-                                        pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0,
-                                        pixels[(i - width) * 2] == owner ? distance[i - width] : 0);
+                                pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0,
+                                pixels[(i - width) * 2] == owner ? distance[i - width] : 0);
                 area[domain]++;
                 sumX[domain] += x;
                 sumZ[domain] += z;
@@ -74,6 +73,13 @@ final class MapLabelLayout {
     private final Font font;
     private final int x, y, side;
     private final List<Label> labels = new ArrayList<>();
+    private final List<Icon> icons = new ArrayList<>();
+
+    private record Icon(int x, int y, int radius) {
+        boolean overlaps(int left, int top, int right, int bottom) {
+            return this.x - this.radius < right && this.x + this.radius > left && this.y - 5 < bottom && this.y + 5 > top;
+        }
+    }
 
     MapLabelLayout(Font font, int x, int y, int side) {
         this.font = font;
@@ -93,12 +99,23 @@ final class MapLabelLayout {
             this.place(new Label(name, centerX - width / 2, centerY - 15, width, -1, mark));
     }
 
+    void sideMarker(AtlasMarker mark, String name, int centerX, int centerY) {
+        int width = this.font.width(name);
+        if (!this.place(new Label(name, centerX + 8, centerY - 4, width, -1, mark)))
+            this.place(new Label(name, centerX - 8 - width, centerY - 4, width, -1, mark));
+    }
+
+    void reserveIcon(int x, int y, int radius) {
+        this.icons.add(new Icon(x, y, radius));
+    }
+
     private boolean place(Label candidate) {
         int left = candidate.x, top = candidate.y;
         int right = left + candidate.width, bottom = top + 9;
         if (left < this.x + 3 || right > this.x + this.side - 3 || top < this.y + 3 || bottom > this.y + this.side - 3)
             return false;
         if (left < this.x + 20 && top < this.y + 24) return false;
+        for (Icon icon : this.icons) if (icon.overlaps(left - 2, top - 1, right + 2, bottom)) return false;
         for (Label label : this.labels) if (label.overlaps(left, top, right, bottom)) return false;
         this.labels.add(candidate);
         return true;

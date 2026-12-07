@@ -3,6 +3,8 @@ package com.iafenvoy.mxt.sect.worldgen.structure;
 import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
@@ -25,6 +27,10 @@ import java.util.function.Supplier;
 
 public final class SectStructureSpacing {
     private static final int VILLAGE_BUFFER = 48;
+    static final int COUNTY_SECT_BUFFER = 192;
+    private static final List<ResourceKey<StructureSet>> LOCAL_SECTS = List.of(
+            ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("small")),
+            ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("medium")));
     private static final int JIGSAW_REACH = 8 * 16;
     private static final Cache<FootprintKey, List<BoundingBox>> FOOTPRINTS = CacheBuilder.newBuilder().maximumSize(2_048).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Structure.GenerationContext context;
@@ -44,6 +50,21 @@ public final class SectStructureSpacing {
 
     public static boolean clear(Structure.GenerationContext context, List<BoundingBox> footprint) {
         return new SectStructureSpacing(context).clear(footprint);
+    }
+
+    static boolean clearCity(Structure.GenerationContext context, List<BoundingBox> footprint) {
+        SectStructureSpacing spacing = new SectStructureSpacing(context);
+        return footprint.stream().allMatch(box -> spacing.clear(box, BuiltinStructureSets.VILLAGES, 0)
+                && spacing.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0));
+    }
+
+    static boolean clearCity(Structure.GenerationContext context, BoundingBox footprint) {
+        return clearCity(context, List.of(footprint));
+    }
+
+    static boolean clearOfLocalSects(Structure.GenerationContext context, BoundingBox footprint, int buffer) {
+        SectStructureSpacing spacing = new SectStructureSpacing(context);
+        return LOCAL_SECTS.stream().allMatch(key -> spacing.clear(footprint, key, buffer));
     }
 
     boolean clear(List<BoundingBox> footprint) {
@@ -85,6 +106,12 @@ public final class SectStructureSpacing {
         StructurePlacement placement = set.value().placement();
         if (!placement.applyAdditionalChunkRestrictions(chunk.x(), chunk.z(), this.context.seed())) return List.of();
         boolean outpost = set.is(BuiltinStructureSets.PILLAGER_OUTPOSTS);
+        if (set.is(BuiltinStructureSets.VILLAGES) && this.context.chunkGenerator() instanceof CultivationRealm) {
+            if (!placement.applyInteractionsWithOtherStructures(this.placementState.get(), chunk.x(), chunk.z()))
+                return List.of();
+            return CultivationSettlements.select(set.value(), this.context.seed(), chunk, structure -> this.candidate(chunk, structure))
+                    .map(choice -> List.of(choice.pieces().calculateBoundingBox())).orElseGet(List::of);
+        }
         if (outpost) {
             ChunkGeneratorStructureState state = this.placementState.get();
             if (!state.possibleStructureSets().contains(set) || !placement.applyInteractionsWithOtherStructures(state, chunk.x(), chunk.z()))
@@ -93,9 +120,7 @@ public final class SectStructureSpacing {
         List<BoundingBox> bounds = new ArrayList<>();
         for (StructureSet.StructureSelectionEntry entry : set.value().structures()) {
             Structure structure = entry.structure().value();
-            Structure.GenerationContext candidate = new Structure.GenerationContext(this.context.registryAccess(), this.context.chunkGenerator(),
-                    this.context.biomeSource(), this.context.randomState(), this.context.structureTemplateManager(), this.context.seed(),
-                    chunk, this.context.heightAccessor(), structure.biomes()::contains);
+            Structure.GenerationContext candidate = this.candidate(chunk, structure);
             Optional<Structure.GenerationStub> start = structure.findValidGenerationPoint(candidate);
             if (start.isPresent()) {
                 StructurePiecesBuilder pieces = start.get().getPiecesBuilder();
@@ -108,6 +133,12 @@ public final class SectStructureSpacing {
             }
         }
         return bounds;
+    }
+
+    private Structure.GenerationContext candidate(ChunkPos chunk, Structure structure) {
+        return new Structure.GenerationContext(this.context.registryAccess(), this.context.chunkGenerator(),
+                this.context.biomeSource(), this.context.randomState(), this.context.structureTemplateManager(), this.context.seed(),
+                chunk, this.context.heightAccessor(), structure.biomes()::contains);
     }
 
     private record TerrainKey(RegistryAccess registries, ChunkGenerator generator, BiomeSource biomes,

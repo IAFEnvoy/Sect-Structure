@@ -89,6 +89,18 @@ public final class LargeSectStructure extends Structure {
         return !this.district;
     }
 
+    public OptionalLong districtRoot(GenerationContext context) {
+        Link link = SectPlacementLinks.get(context).forStructure(this);
+        if (link == null || !this.district) return OptionalLong.empty();
+        long districtChunk = context.chunkPos().pack();
+        for (ChunkPos root : link.candidateRoots(context.seed(), context.chunkPos(), true)) {
+            Optional<PlannedSite> planned = site(context, root, link, true);
+            if (planned.isPresent() && planned.get().districts().get(districtChunk) > 0)
+                return OptionalLong.of(root.pack());
+        }
+        return OptionalLong.empty();
+    }
+
     CultivationSiting siting() {
         return this.siting;
     }
@@ -109,7 +121,15 @@ public final class LargeSectStructure extends Structure {
             if (stage == 0) continue;
             BlockPos center = plan.plazas().get(stage);
             return Optional.of(new GenerationStub(center, builder -> district(context, plan, stage, SectTerrain.ground(context), site.frontage())
-                    .ifPresent(stub -> stub.getPiecesBuilder().build().pieces().forEach(builder::addPiece))));
+                    .ifPresent(stub -> {
+                        List<StructurePiece> pieces = stub.getPiecesBuilder().build().pieces();
+                        for (StructurePiece piece : pieces)
+                            if (piece instanceof SectGroundPiece ground) {
+                                ground.setDistrictRoot(root.pack());
+                                break;
+                            }
+                        pieces.forEach(builder::addPiece);
+                    })));
         }
         return Optional.empty();
     }
@@ -214,13 +234,23 @@ public final class LargeSectStructure extends Structure {
     }
 
     public static boolean clearOfDistricts(GenerationContext context, BoundingBox bounds) {
+        return clearOfDistricts(context, List.of(bounds));
+    }
+
+    public static boolean clearOfDistricts(GenerationContext context, List<BoundingBox> footprint) {
+        return clearOfDistricts(context, footprint, SECT_BUFFER);
+    }
+
+    static boolean clearOfDistricts(GenerationContext context, List<BoundingBox> footprint, int buffer) {
         // Check the same layout the large sect would generate, even if its districts have not loaded yet.
-        BoundingBox reserved = bounds.inflatedBy(SECT_BUFFER, 0, SECT_BUFFER);
+        List<BoundingBox> reservations = footprint.stream().map(box -> box.inflatedBy(buffer, 0, buffer)).toList();
+        BoundingBox search = BoundingBox.encapsulatingBoxes(reservations).orElseThrow();
         for (Link link : SectPlacementLinks.get(context).all()) {
-            for (ChunkPos root : link.rootsNear(context.seed(), reserved)) {
+            for (ChunkPos root : link.rootsNear(context.seed(), search)) {
                 Optional<PlannedSite> site = site(context, root, link);
                 if (site.isPresent() && site.get().reservations().stream()
-                        .anyMatch(box -> reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ())))
+                        .anyMatch(box -> reservations.stream().anyMatch(reserved ->
+                                reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))))
                     return false;
             }
         }

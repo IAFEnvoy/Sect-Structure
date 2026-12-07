@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "#sect:has_structure/lowland",
+    "minecraft:windswept_forest"
+  ]
+}

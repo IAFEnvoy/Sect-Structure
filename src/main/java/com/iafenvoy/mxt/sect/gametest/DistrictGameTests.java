@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
 import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
+import com.iafenvoy.mxt.sect.worldgen.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.worldgen.road.SectStairway;
 import com.iafenvoy.mxt.sect.worldgen.road.SectWallPiece;
 import com.iafenvoy.mxt.sect.worldgen.structure.LargeSectStructure;
@@ -293,6 +294,11 @@ final class DistrictGameTests {
         StructureStart rootStart = rootAccess.getStartForStructure(enormous.value());
         helper.assertTrue(outerStart != null && outerStart.isValid() && rootStart != null && rootStart.isValid(),
                 "The enormous starts returned by locate must actually generate");
+        SectGroundPiece ownedGround = outerStart.getPieces().stream().filter(SectGroundPiece.class::isInstance)
+                .map(SectGroundPiece.class::cast).filter(piece -> piece.districtRoot().isPresent()).findFirst().orElseThrow();
+        SectGroundPiece restored = new SectGroundPiece(ownedGround.createTag(StructurePieceSerializationContext.fromLevel(level)));
+        helper.assertTrue(restored.districtRoot().orElseThrow() == root.pack(),
+                "An outlying district must keep its primary structure's identity through save and reload");
         checkReferences(helper, outerChunk, outerStart.getBoundingBox());
         checkReferences(helper, root, rootStart.getBoundingBox());
         Sect.LOGGER.info("Enormous test root={} outer={} distance={} districts={}", root, outerChunk,

@@ -1,0 +1,16 @@
+{
+  "type": "sect:city",
+  "biomes": "#sect:has_structure/county",
+  "step": "surface_structures",
+  "spawn_overrides": {},
+  "terrain_adaptation": "none",
+  "start_pool": "sect:city/county",
+  "start_jigsaw_name": "sect:city_center",
+  "start_height": {
+    "absolute": -2
+  },
+  "project_start_to_heightmap": "WORLD_SURFACE_WG",
+  "size": 1,
+  "max_distance_from_center": 80,
+  "use_expansion_hack": false
+}

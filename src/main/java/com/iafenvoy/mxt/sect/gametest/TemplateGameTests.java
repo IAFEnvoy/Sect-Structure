@@ -55,7 +55,8 @@ final class TemplateGameTests {
                 SinglePoolElement element = (SinglePoolElement) entry.getFirst();
                 Identifier id = element.getTemplateLocation();
                 helper.assertTrue(manager.get(id).isPresent(), "Missing template " + id);
-                templates.computeIfAbsent(family(id), ignored -> new HashSet<>()).add(id);
+                if (!id.getPath().startsWith("city/"))
+                    templates.computeIfAbsent(family(id), ignored -> new HashSet<>()).add(id);
             }
         });
         Set<String> plazaBases = Set.of("small_plaza", "medium_plaza", "arrival");

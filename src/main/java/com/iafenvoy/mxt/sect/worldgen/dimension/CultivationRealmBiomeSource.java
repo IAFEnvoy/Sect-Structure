@@ -21,12 +21,7 @@ import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import org.jspecify.annotations.NonNull;
 
-import java.util.Arrays;
-import java.util.EnumMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -68,13 +63,22 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
         this.dripstoneBiomes = Set.copyOf(dripstoneAreas);
     }
 
-    public List<Identifier> biomeIds() { return this.biomeIds; }
-    public boolean hasBiomeOverrides() { return !this.overrides.isEmpty(); }
-    public Holder<Biome> biomeForZone(CultivationRealmPlan.Zone zone) { return this.biomes.get(zone); }
+    public List<Identifier> biomeIds() {
+        return this.biomeIds;
+    }
+
+    public boolean hasBiomeOverrides() {
+        return !this.overrides.isEmpty();
+    }
+
+    public Holder<Biome> biomeForZone(CultivationRealmPlan.Zone zone) {
+        return this.biomes.get(zone);
+    }
 
     public Function<Holder<Biome>, BiomeGenerationSettings> withCultivationFeatures(
             Function<Holder<Biome>, BiomeGenerationSettings> original) {
-        record Settings(BiomeGenerationSettings original, BiomeGenerationSettings merged) {}
+        record Settings(BiomeGenerationSettings original, BiomeGenerationSettings merged) {
+        }
         ConcurrentHashMap<Holder<Biome>, Settings> cache = new ConcurrentHashMap<>();
         return biome -> {
             BiomeGenerationSettings settings = original.apply(biome);
@@ -97,8 +101,15 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
         };
     }
 
-    @Override protected @NonNull MapCodec<CultivationRealmBiomeSource> codec() { return CODEC; }
-    @Override protected @NonNull Stream<Holder<Biome>> collectPossibleBiomes() { return this.biomes.values().stream(); }
+    @Override
+    protected @NonNull MapCodec<CultivationRealmBiomeSource> codec() {
+        return CODEC;
+    }
+
+    @Override
+    protected @NonNull Stream<Holder<Biome>> collectPossibleBiomes() {
+        return this.biomes.values().stream();
+    }
 
     @Override
     public @NonNull Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ, Climate.@NonNull Sampler sampler) {
@@ -119,7 +130,8 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
                 Arrays.fill(this.zones, null);
             }
             int i = (x & 3) + 4 * (z & 3);
-            if (this.zones[i] == null) this.zones[i] = this.plan.sample(QuartPos.toBlock(x), QuartPos.toBlock(z)).zone();
+            if (this.zones[i] == null)
+                this.zones[i] = this.plan.sample(QuartPos.toBlock(x), QuartPos.toBlock(z)).zone();
             return this.zones[i];
         }
     }

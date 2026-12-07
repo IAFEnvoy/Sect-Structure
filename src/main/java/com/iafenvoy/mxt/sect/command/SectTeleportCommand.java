@@ -13,13 +13,16 @@ import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
@@ -27,11 +30,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 public final class SectTeleportCommand {
@@ -56,7 +55,7 @@ public final class SectTeleportCommand {
     }
 
     private static int teleport(CommandSourceStack source, ServerLevel level, Collection<ServerPlayer> players) throws CommandSyntaxException {
-        var chunks = level.getChunkSource();
+        ServerChunkCache chunks = level.getChunkSource();
         if (!(chunks.getGenerator() instanceof CultivationRealm)) throw WRONG_DIMENSION.create();
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(chunks.randomState().sampler());
         CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
@@ -64,7 +63,8 @@ public final class SectTeleportCommand {
             BlockPos origin = level.getWorldBorder().clampToBounds(player.blockPosition());
             pending = pending.thenCompose(ignored -> findLanding(level, player, plan, origin))
                     .handleAsync((landing, failure) -> {
-                        if (failure != null) Sect.LOGGER.warn("Failed to find a landing in {}", level.dimension().identifier(), failure);
+                        if (failure != null)
+                            Sect.LOGGER.warn("Failed to find a landing in {}", level.dimension().identifier(), failure);
                         String dimension = level.dimension().identifier().toString();
                         if (landing == null || !tryTeleport(level, player, landing))
                             source.sendFailure(text("no_landing", player.getDisplayName(), dimension));
@@ -93,7 +93,7 @@ public final class SectTeleportCommand {
             if (landing != null || !canTeleport(player)) return CompletableFuture.completedFuture(landing);
             // A narrowed border or modified terrain may block the closest mainland's center.
             List<BlockPos> fallback = new ArrayList<>();
-            var border = level.getWorldBorder();
+            WorldBorder border = level.getWorldBorder();
             plan.nearbySites(origin.getX(), origin.getZ()).stream()
                     .filter(site -> !site.equals(nearest) && border.isWithinBounds(site.centerX(), site.centerZ(), site.reach()))
                     .sorted(Comparator.comparingDouble(site -> Math.hypot(site.centerX() - origin.getX(), site.centerZ() - origin.getZ())))
@@ -109,9 +109,11 @@ public final class SectTeleportCommand {
         int count = anchors.size();
         for (BlockPos offset : BlockPos.spiralAround(BlockPos.ZERO, MAINLAND_SEARCH_RINGS, Direction.EAST, Direction.SOUTH)) {
             BlockPos pos = start.offset(offset.getX() * MAINLAND_SEARCH_STEP, 0, offset.getZ() * MAINLAND_SEARCH_STEP);
-            if (!level.getWorldBorder().isWithinBounds(pos) || !site.equals(plan.mainlandAt(pos.getX(), pos.getZ()))) continue;
+            if (!level.getWorldBorder().isWithinBounds(pos) || !site.equals(plan.mainlandAt(pos.getX(), pos.getZ())))
+                continue;
             CultivationRealmPlan.Column column = plan.sample(pos.getX(), pos.getZ());
-            if (column.floor() >= CultivationRealmPlan.SEA && column.theme() != CultivationRealmPlan.Theme.FORBIDDEN) anchors.add(pos);
+            if (column.floor() >= CultivationRealmPlan.SEA && column.theme() != CultivationRealmPlan.Theme.FORBIDDEN)
+                anchors.add(pos);
             if (anchors.size() - count >= MAINLAND_LIMIT) break;
         }
         if (anchors.size() == count && level.getWorldBorder().isWithinBounds(start)
@@ -138,15 +140,16 @@ public final class SectTeleportCommand {
         LevelChunk chunk = level.getChunkSource().getChunkNow(position.getX() >> 4, position.getZ() >> 4);
         if (!canTeleport(player) || chunk == null || !safe(level, player, chunk, position,
                 player.getDimensions(Pose.STANDING).makeBoundingBox(target))) return false;
-        if (!player.teleportTo(level, target.x, target.y, target.z, Set.of(), player.getYRot(), player.getXRot(), true)) return false;
+        if (!player.teleportTo(level, target.x, target.y, target.z, Set.of(), player.getYRot(), player.getXRot(), true))
+            return false;
         player.stopFallFlying();
         player.resetFallDistance();
         return true;
     }
 
     private static @Nullable BlockPos safeSurface(ServerLevel level, ServerPlayer player, BlockPos anchor) {
-        var chunks = level.getChunkSource();
-        var dimensions = player.getDimensions(Pose.STANDING);
+        ServerChunkCache chunks = level.getChunkSource();
+        EntityDimensions dimensions = player.getDimensions(Pose.STANDING);
         for (BlockPos candidate : BlockPos.spiralAround(anchor, LANDING_RADIUS, Direction.EAST, Direction.SOUTH)) {
             int x = candidate.getX(), z = candidate.getZ();
             LevelChunk chunk = chunks.getChunkNow(x >> 4, z >> 4);
@@ -160,7 +163,8 @@ public final class SectTeleportCommand {
 
     private static boolean safe(ServerLevel level, ServerPlayer player, LevelChunk chunk, BlockPos feet, AABB body) {
         BlockPos floor = feet.below();
-        if (!level.isInWorldBounds(floor) || body.maxY >= level.getMaxY() + 1 || !level.getWorldBorder().isWithinBounds(body)) return false;
+        if (!level.isInWorldBounds(floor) || body.maxY >= level.getMaxY() + 1 || !level.getWorldBorder().isWithinBounds(body))
+            return false;
         BlockState state = chunk.getBlockState(floor);
         if (!state.isFaceSturdy(level, floor, Direction.UP) || unsafe(player, state)
                 || !level.noCollision(player.level() == level ? player : null, body, true)) return false;

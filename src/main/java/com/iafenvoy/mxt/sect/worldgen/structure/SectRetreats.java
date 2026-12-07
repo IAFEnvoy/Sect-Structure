@@ -1,72 +1,96 @@
 package com.iafenvoy.mxt.sect.worldgen.structure;
 
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmTerrain;
-import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.block.JigsawBlock;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
-import net.minecraft.world.level.levelgen.structure.StructurePiece;
-import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 import java.util.List;
+import java.util.Optional;
 
 public final class SectRetreats {
-    private SectRetreats() {}
+    private static final Identifier GATE = Sect.id("gate"), HALL = Sect.id("hall");
+    private static final List<ChunkPos> OFFSETS = List.of(new ChunkPos(0, 0), new ChunkPos(-1, 0), new ChunkPos(1, 0),
+            new ChunkPos(0, -1), new ChunkPos(0, 1), new ChunkPos(-1, -1), new ChunkPos(1, -1),
+            new ChunkPos(-1, 1), new ChunkPos(1, 1), new ChunkPos(-2, 0), new ChunkPos(2, 0),
+            new ChunkPos(0, -2), new ChunkPos(0, 2));
 
-    /** Supplies a valid start after vanilla and Sect's regular layout have had their chance. */
-    public static void generate(ChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
-                                ChunkAccess chunk, StructureTemplateManager templates, SectForecast forecast) {
-        RandomState random = state.randomState();
-        ChunkPos root = chunk.getPos();
-        List<SectForecast.Candidate> candidates = forecast.at(root, CultivationRealmTerrain.plan(random.sampler()));
-        if (candidates.isEmpty()) return;
-        int height = templates.getOrCreate(SectRetreatPiece.TEMPLATE).getSize().getY();
-        Registry<Structure> structures = registries.lookupOrThrow(Registries.STRUCTURE);
-        for (SectForecast.Candidate candidate : candidates) {
-            Structure structure = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, candidate.tier().structure())).value();
-            StructureStart start = chunk.getStartForStructure(structure);
-            if (start != null && start.isValid()) continue;
-            Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
-                    templates, state.getLevelSeed(), root, chunk, structure.biomes()::contains);
-            SectTerrain.Ground terrain = SectTerrain.ground(context);
-            if (height <= 0 || chunk.getHeight() <= height + 1) continue;
-            // Four separate pads fit inside a root when different structure grids pick the same chunk.
-            int tier = candidate.tier().ordinal();
-            int x = root.getMinBlockX() + ((tier & 1) == 0 ? 4 : 12);
-            int z = root.getMinBlockZ() + ((tier & 2) == 0 ? 4 : 12);
-            BlockPos origin = origin(chunk, terrain, x, z, height);
-            SectRetreatPiece piece = new SectRetreatPiece(templates, origin);
-            chunk.setStartForStructure(structure, new StructureStart(structure, root,
-                    start == null ? 0 : start.getReferences(), new PiecesContainer(List.of(piece))));
-        }
+    private SectRetreats() {
     }
 
-    private static BlockPos origin(ChunkAccess chunk, SectTerrain.Ground terrain, int x, int z, int height) {
-        int radius = SectRetreatPiece.RADIUS;
-        int deck = terrain.at(x, z);
-        for (int dz = -radius; dz <= radius; dz += 2 * radius)
-            for (int dx = -radius; dx <= radius; dx += 2 * radius)
-                deck = Math.max(deck, terrain.at(x + dx, z + dz) - 2);
-        int minY = chunk.getMinY() + 1, maxY = chunk.getMaxY() - height + 1;
-        for (StructureStart start : chunk.getAllStarts().values()) {
-            if (!start.isValid()) continue;
-            for (StructurePiece existing : start.getPieces()) {
-                BoundingBox box = existing.getBoundingBox();
-                if (box.intersects(x - radius, z - radius, x + radius, z + radius) && box.maxY() + 1 <= maxY)
-                    deck = Math.max(deck, box.maxY() + 1);
-            }
+    /**
+     * Gives rejected forecast starts a chance to place the complete small layout.
+     */
+    static Optional<CultivationSettlements.Choice> plan(ChunkGenerator generator, RegistryAccess registries,
+                                                        ChunkGeneratorStructureState state, ChunkPos root, LevelHeightAccessor height,
+                                                        StructureTemplateManager templates, SectForecast forecast) {
+        RandomState random = state.randomState();
+        if (forecast.at(root, CultivationRealmTerrain.plan(random.sampler())).isEmpty()) return Optional.empty();
+
+        Registry<Structure> structures = registries.lookupOrThrow(Registries.STRUCTURE);
+        Holder.Reference<Structure> holder = structures.get(ResourceKey.create(Registries.STRUCTURE, Tier.SMALL.structure())).orElse(null);
+        if (holder == null || !(holder.value() instanceof SectJigsawStructure small)) return Optional.empty();
+
+        for (ChunkPos offset : OFFSETS) {
+            ChunkPos anchor = new ChunkPos(root.x() + offset.x(), root.z() + offset.z());
+            Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
+                    templates, state.getLevelSeed(), anchor, height, small.biomes()::contains);
+            Optional<PiecesContainer> layout = small.findLayout(context)
+                    .map(stub -> stub.getPiecesBuilder().build())
+                    .filter(pieces -> complete(context, pieces));
+            if (layout.isEmpty()) continue;
+            PiecesContainer pieces = layout.get();
+            BoundingBox bounds = pieces.calculateBoundingBox();
+            if (!withinReferences(root, bounds)) continue;
+            return Optional.of(new CultivationSettlements.Choice(small, pieces.pieces().getFirst().getLocatorPosition().immutable(), pieces));
         }
-        return new BlockPos(x - radius, Math.clamp(deck, minY, maxY), z - radius);
+        return Optional.empty();
+    }
+
+    private static boolean withinReferences(ChunkPos root, BoundingBox box) {
+        return Math.floorDiv(box.minX(), 16) >= root.x() - 8 && Math.floorDiv(box.maxX(), 16) <= root.x() + 8
+                && Math.floorDiv(box.minZ(), 16) >= root.z() - 8 && Math.floorDiv(box.maxZ(), 16) <= root.z() + 8;
+    }
+
+    private static boolean complete(Structure.GenerationContext context, PiecesContainer pieces) {
+        List<PoolElementStructurePiece> templates = pieces.pieces().stream()
+                .filter(PoolElementStructurePiece.class::isInstance).map(PoolElementStructurePiece.class::cast).toList();
+        if (templates.size() < 3) return false;
+        PoolElementStructurePiece plaza = templates.getFirst();
+        List<StructureTemplate.JigsawBlockInfo> sockets = plaza.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), plaza.getPosition(),
+                plaza.getRotation(), RandomSource.create(0));
+        boolean gate = false, hall = false;
+        for (StructureTemplate.JigsawBlockInfo socket : sockets) {
+            Identifier pool = socket.pool().identifier();
+            if (!pool.equals(GATE) && !pool.equals(HALL)) continue;
+            BlockPos entrance = socket.info().pos().relative(JigsawBlock.getFrontFacing(socket.info().state()));
+            if (templates.subList(1, templates.size()).stream().noneMatch(piece -> piece.getBoundingBox().isInside(entrance)
+                    && piece.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), piece.getPosition(),
+                            piece.getRotation(), RandomSource.create(0)).stream()
+                    .anyMatch(peer -> peer.info().pos().equals(entrance) && JigsawBlock.canAttach(socket, peer))))
+                continue;
+            gate |= pool.equals(GATE);
+            hall |= pool.equals(HALL);
+        }
+        return gate && hall;
     }
 }

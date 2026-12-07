@@ -1,14 +1,10 @@
 package com.iafenvoy.mxt.sect.worldgen.dimension;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.List;
-import java.util.PriorityQueue;
-import java.util.Random;
+import java.util.*;
 
-/** All domains, including smaller forbidden lands, grow together over the same ridges and river. */
+/**
+ * All domains, including smaller forbidden lands, grow together over the same ridges and river.
+ */
 final class DomainGrid {
     private static final int BASE_STEP = 256, HALF = CultivationRealmPlan.MAINLAND_LIMIT / BASE_STEP + 3;
     private static final int WIDTH = HALF * 2 + 1, SIZE = WIDTH * WIDTH;
@@ -39,7 +35,8 @@ final class DomainGrid {
             Collections.shuffle(palette, random);
             int next = 0;
             for (int id = 0; id < count; id++)
-                if (this.themes[id] == CultivationRealmPlan.Theme.FORBIDDEN) this.forbiddenZones[id] = palette.get(next++ % palette.size());
+                if (this.themes[id] == CultivationRealmPlan.Theme.FORBIDDEN)
+                    this.forbiddenZones[id] = palette.get(next++ % palette.size());
         }
         this.grow(seeds, coast, ridge, river);
         this.centers = this.landCenters(land.site, count, coast);
@@ -116,11 +113,17 @@ final class DomainGrid {
         return result;
     }
 
-    CultivationRealmPlan.DomainCenter center(int id) { return this.centers[id]; }
+    CultivationRealmPlan.DomainCenter center(int id) {
+        return this.centers[id];
+    }
 
-    List<CultivationRealmPlan.Theme> themes() { return List.of(this.themes); }
+    List<CultivationRealmPlan.Theme> themes() {
+        return List.of(this.themes);
+    }
 
-    CultivationRealmPlan.Zone forbiddenZone(int id) { return this.forbiddenZones[id]; }
+    CultivationRealmPlan.Zone forbiddenZone(int id) {
+        return this.forbiddenZones[id];
+    }
 
     private CultivationRealmPlan.Theme[] assignThemes(int[] seeds, Random random) {
         int count = seeds.length;
@@ -152,7 +155,8 @@ final class DomainGrid {
         return result;
     }
 
-    private record Visit(int cell, double cost) {}
+    private record Visit(int cell, double cost) {
+    }
 
     private void grow(int[] seeds, double[] coast, double[] ridge, double[] river) {
         Arrays.fill(this.owner, -1);
@@ -210,16 +214,25 @@ final class DomainGrid {
         }
         for (int pass : passes) {
             if (pass < 0) continue;
-            for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) {
-                int cell = pass + dz * WIDTH + dx;
-                if (cell >= 0 && cell < SIZE) this.relief[cell] *= CultivationRealmPlan.smooth(Math.hypot(dx, dz) / 2.4);
-            }
+            for (int dz = -2; dz <= 2; dz++)
+                for (int dx = -2; dx <= 2; dx++) {
+                    int cell = pass + dz * WIDTH + dx;
+                    if (cell >= 0 && cell < SIZE)
+                        this.relief[cell] *= CultivationRealmPlan.smooth(Math.hypot(dx, dz) / 2.4);
+                }
         }
     }
 
-    private int x(int cell) { return (cell % WIDTH - HALF) * this.step; }
-    private int z(int cell) { return (cell / WIDTH - HALF) * this.step; }
-    record Sample(int id, CultivationRealmPlan.Theme theme, double relief, double desertWeight) {}
+    private int x(int cell) {
+        return (cell % WIDTH - HALF) * this.step;
+    }
+
+    private int z(int cell) {
+        return (cell / WIDTH - HALF) * this.step;
+    }
+
+    record Sample(int id, CultivationRealmPlan.Theme theme, double relief, double desertWeight) {
+    }
 
     Sample sample(int x, int z) {
         int cell = (Math.floorDiv(z, this.step) + HALF) * WIDTH + Math.floorDiv(x, this.step) + HALF;
@@ -236,7 +249,10 @@ final class DomainGrid {
             for (int i = 0; i < this.centers.length; i++) {
                 long dx = this.centers[i].x() - this.centerX - x, dz = this.centers[i].z() - this.centerZ - z;
                 long distance = dx * dx + dz * dz;
-                if (distance < best) { best = distance; id = i; }
+                if (distance < best) {
+                    best = distance;
+                    id = i;
+                }
             }
         }
         double desert = this.desertWeight(oa, wa) + this.desertWeight(ob, wb) + this.desertWeight(oc, wc);
@@ -244,9 +260,17 @@ final class DomainGrid {
     }
 
     private static int dominant(int a, double wa, int b, double wb, int c, double wc) {
-        if (a == b) { wa += wb; wb = 0; }
-        if (a == c) { wa += wc; wc = 0; }
-        else if (b == c) { wb += wc; wc = 0; }
+        if (a == b) {
+            wa += wb;
+            wb = 0;
+        }
+        if (a == c) {
+            wa += wc;
+            wc = 0;
+        } else if (b == c) {
+            wb += wc;
+            wc = 0;
+        }
         if (a < 0) wa = -1;
         if (b < 0) wb = -1;
         if (c < 0) wc = -1;

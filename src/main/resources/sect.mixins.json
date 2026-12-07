@@ -9,6 +9,7 @@
     "LakeFeatureMixin",
     "NoiseBasedChunkGeneratorAccessor",
     "NoiseChunkAccessor",
+    "NoiseChunkMixin",
     "NoisesMixin",
     "OreFeatureMixin",
     "ServerLevelMixin",

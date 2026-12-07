@@ -1,0 +1,4 @@
+{
+  "paving": ["minecraft:dirt_path", "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:cobblestone"],
+  "steps": ["minecraft:cobblestone_slab", "minecraft:andesite_slab", "minecraft:mossy_cobblestone_slab"]
+}

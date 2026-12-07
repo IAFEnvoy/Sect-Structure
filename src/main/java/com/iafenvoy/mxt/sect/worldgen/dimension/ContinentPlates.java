@@ -7,12 +7,11 @@ import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.Random;
+import java.util.*;
 
-/** Deterministic Poisson disk sampling by Matérn type-II thinning, with nearest-center Voronoi plates. */
+/**
+ * Deterministic Poisson disk sampling by Matérn type-II thinning, with nearest-center Voronoi plates.
+ */
 final class ContinentPlates {
     private static final double POISSON_STOP = Math.exp(-1);
     private static final double MAX_PLATE_SCALE = 1.5;
@@ -53,7 +52,9 @@ final class ContinentPlates {
         return (long) cell * this.cellSize - this.cellSize / 2;
     }
 
-    int cellSize() { return this.cellSize; }
+    int cellSize() {
+        return this.cellSize;
+    }
 
     @Nullable Site site(int gx, int gz) {
         Center center = this.centerInWorld(gx, gz);
@@ -158,6 +159,49 @@ final class ContinentPlates {
         return closest == null ? null : this.site(closest.gridX, closest.gridZ);
     }
 
+    PlateCartography.Region chart(int x, int z) {
+        int reach = 2 * this.minDistance;
+        int limit = Level.MAX_LEVEL_SIZE;
+        double left = Math.max(-limit, x - reach), right = Math.min(limit, x + reach);
+        double top = Math.max(-limit, z - reach), bottom = Math.min(limit, z + reach);
+        Site owner = this.nearest(x, z, null);
+        if (owner == null) return new PlateCartography.Region(reach, List.of(), List.of());
+        // For any point in the chart, a center beyond this radius is farther away than the player's owner.
+        double radius = Math.hypot(owner.centerX() - x, owner.centerZ() - z) + 2 * Math.sqrt(2) * reach;
+        int rings = Math.ceilDiv((int) Math.ceil(radius), this.cellSize);
+        int gx = this.cellAt(x), gz = this.cellAt(z);
+        ArrayList<Center> centers = new ArrayList<>();
+        for (int ring = 0; ring <= rings; ring++)
+            for (Center center : this.centersInRing(gx, gz, ring))
+                if (center.distanceSquared(x, z) <= radius * radius) centers.add(center);
+
+        ArrayList<Site> sites = new ArrayList<>();
+        LinkedHashSet<PlateCartography.Edge> edges = new LinkedHashSet<>();
+        for (Center center : centers) {
+            List<Vertex> polygon = List.of(new Vertex(left - center.x, top - center.z), new Vertex(right - center.x, top - center.z),
+                    new Vertex(right - center.x, bottom - center.z), new Vertex(left - center.x, bottom - center.z));
+            for (Center other : centers) {
+                if (other == center) continue;
+                double dx = other.x - center.x, dz = other.z - center.z;
+                polygon = clip(polygon, dx, dz, (dx * dx + dz * dz) * 0.5);
+                if (polygon.isEmpty()) break;
+            }
+            if (polygon.isEmpty()) continue;
+            sites.add(this.site(center.gridX, center.gridZ));
+            Vertex previous = polygon.getLast();
+            for (Vertex vertex : polygon) {
+                int ax = (int) Math.round(center.x + previous.x), az = (int) Math.round(center.z + previous.z);
+                int bx = (int) Math.round(center.x + vertex.x), bz = (int) Math.round(center.z + vertex.z);
+                previous = vertex;
+                if ((ax == bx && (ax == left || ax == right)) || (az == bz && (az == top || az == bottom))) continue;
+                if (ax == bx && az == bz) continue;
+                edges.add(ax < bx || ax == bx && az < bz ? new PlateCartography.Edge(ax, az, bx, bz)
+                        : new PlateCartography.Edge(bx, bz, ax, az));
+            }
+        }
+        return new PlateCartography.Region(reach, List.copyOf(sites), List.copyOf(edges));
+    }
+
     private Site sizeSite(Center center) {
         long limit = Level.MAX_LEVEL_SIZE;
         List<Vertex> polygon = List.of(new Vertex(-limit - center.x, -limit - center.z), new Vertex(limit - center.x, -limit - center.z),
@@ -201,7 +245,8 @@ final class ContinentPlates {
         return new Site(center.gridX, center.gridZ, center.x, center.z, domains, reach, landScale);
     }
 
-    private record Vertex(double x, double z) {}
+    private record Vertex(double x, double z) {
+    }
 
     private static List<Vertex> clip(List<Vertex> polygon, double dx, double dz, double bisector) {
         ArrayList<Vertex> clipped = new ArrayList<>(polygon.size() + 1);

@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.atlas;
 
+import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmPlan;
 import com.mojang.serialization.Codec;
@@ -16,8 +17,9 @@ import java.util.function.Predicate;
  * Frozen for a save. Labels use their own hash stream and never consume world generation
  * randomness.
  */
-public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects) {
+public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Optional<Pool> counties) {
     static final int VERSION = 1;
+    private static final Identifier COUNTY = Sect.id("county");
     // Two continents can be at opposite edges of the same search area.
     private static final int CONTINENT_NAME_RADIUS = 2 * CultivationRealmPlan.CONTINENT_SEARCH_RADIUS;
     private static final long RETRY_SALT = 0x9e3779b97f4a7c15L;
@@ -39,8 +41,13 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
                                                     .forGetter(AtlasNameRules::domains),
                                             Pool.CODEC
                                                     .fieldOf("sects")
-                                                    .forGetter(AtlasNameRules::sects))
+                                                    .forGetter(AtlasNameRules::sects),
+                                            Pool.CODEC.optionalFieldOf("counties").forGetter(AtlasNameRules::counties))
                                     .apply(i, AtlasNameRules::new));
+
+    public AtlasNameRules(int version, Pool continent, Domains domains, Pool sects) {
+        this(version, continent, domains, sects, Optional.empty());
+    }
 
     public record Title(AtlasName name, int weight) {
         static final Codec<Title> CODEC =
@@ -212,7 +219,7 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
                                 name -> name.zh().equals("禁地"),
                                 new AtlasName("禁地", "Forbidden Land")));
         if (continentPool == this.continent && domainPools.equals(this.domains)) return this;
-        return new AtlasNameRules(this.version, continentPool, domainPools, this.sects);
+        return new AtlasNameRules(this.version, continentPool, domainPools, this.sects, this.counties);
     }
 
     public List<AtlasName> domains(
@@ -245,6 +252,10 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
     public AtlasName sect(
             long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
         return this.sects.draw(this.sectKey(seed, dimension, structure, chunkX, chunkZ));
+    }
+
+    public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
+        return this.counties.orElseThrow().draw(this.sectKey(seed, dimension, COUNTY, root.x(), root.z()));
     }
 
     /**

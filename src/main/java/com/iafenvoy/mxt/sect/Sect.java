@@ -6,6 +6,7 @@ import com.iafenvoy.mxt.sect.atlas.SectSearchCommand;
 import com.iafenvoy.mxt.sect.command.SectTeleportCommand;
 import com.iafenvoy.mxt.sect.gametest.SectGameTests;
 import com.iafenvoy.mxt.sect.registry.*;
+import com.iafenvoy.mxt.sect.worldgen.road.CountyRoadPalette;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -13,6 +14,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.registries.DataPackRegistryEvent;
 import org.slf4j.Logger;
 
 @Mod(Sect.MOD_ID)
@@ -24,9 +26,11 @@ public class Sect {
         SectItems.REGISTRY.register(bus);
         SectDataComponents.REGISTRY.register(bus);
         bus.addListener(AtlasPackets::register);
+        bus.addListener((DataPackRegistryEvent.NewRegistry event) -> event.dataPackRegistry(CountyRoadPalette.REGISTRY, CountyRoadPalette.CODEC));
         bus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) {
                 event.accept(SectItems.CONTINENT_MAP.get());
+                event.accept(SectItems.PLATE_MAP.get());
                 event.accept(SectItems.CONTINENT_COMPASS.get());
                 event.accept(SectItems.EXPLORER_COMPASS.get());
             }

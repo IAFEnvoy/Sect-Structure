@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.worldgen.structure;
 
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectPlacementLinks.Link;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.BlockPos;
@@ -24,7 +25,7 @@ public final class SectLocate {
     }
 
     public static boolean supports(Structure structure) {
-        return structure instanceof SectJigsawStructure || structure instanceof LargeSectStructure;
+        return structure instanceof SectJigsawStructure || structure instanceof LargeSectStructure || structure instanceof CityStructure;
     }
 
     public static @Nullable Pair<BlockPos, Holder<Structure>> findNearest(ServerLevel level, Map<RandomSpreadStructurePlacement, Set<Holder<Structure>>> placements, BlockPos origin, int maxRadius, StartCheck check) {
@@ -80,6 +81,17 @@ public final class SectLocate {
             if (search.structure == structure && context.chunkPos().equals(search.current)) {
                 return search.check(context, find, alreadyChecked);
             }
+        }
+        return verifyStart(structure, context, find);
+    }
+
+    private static Optional<Structure.GenerationStub> verifyStart(Structure structure, Structure.GenerationContext context,
+                                                                  Supplier<Optional<Structure.GenerationStub>> find) {
+        if (structure instanceof CityStructure && context.chunkGenerator() instanceof CultivationRealm realm
+                && context.heightAccessor() instanceof ServerLevel level) {
+            CultivationSettlements plan = realm.settlements(context.registryAccess(), level.getChunkSource().getGeneratorState());
+            return plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager())
+                    .map(choice -> new Structure.GenerationStub(choice.position(), pieces -> choice.pieces().pieces().forEach(pieces::addPiece)));
         }
         return fitted(find.get());
     }
@@ -233,11 +245,11 @@ public final class SectLocate {
                     Structure.GenerationContext candidate = new Structure.GenerationContext(context.registryAccess(), context.chunkGenerator(),
                             context.biomeSource(), context.randomState(), context.structureTemplateManager(), context.seed(),
                             chunk, context.heightAccessor(), context.validBiome());
-                    return fitted(this.structure.findValidGenerationPoint(candidate));
+                    return verifyStart(this.structure, candidate, () -> this.structure.findValidGenerationPoint(candidate));
                 }, Util.backgroundExecutor().forName("sect_locate")));
             }
             CompletableFuture<Optional<Structure.GenerationStub>> ready = this.checks.remove(context.chunkPos());
-            return ready == null ? fitted(find.get()) : ready.join();
+            return ready == null ? verifyStart(this.structure, context, find) : ready.join();
         }
     }
 }

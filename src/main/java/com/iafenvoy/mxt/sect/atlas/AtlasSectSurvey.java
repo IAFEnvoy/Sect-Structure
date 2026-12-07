@@ -9,16 +9,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
+import java.util.*;
 
 /**
  * An empty reading is a surveyed root where no primary sect generated.
  */
 final class AtlasSectSurvey extends SavedData {
-    record Start(Tier tier, BlockPos position, boolean fallback) {
+    record Start(Tier tier, BlockPos position, boolean fallback, boolean district, Optional<AtlasFootprint> footprint,
+                 Optional<Long> campusRoot) {
         private static final Codec<Tier> TIER = Codec.STRING.comapFlatMap(name -> {
             for (Tier tier : Tier.values())
                 if (tier.name().toLowerCase(Locale.ROOT).equals(name)) return DataResult.success(tier);
@@ -27,14 +25,17 @@ final class AtlasSectSurvey extends SavedData {
         private static final Codec<Start> CODEC = RecordCodecBuilder.create(i -> i.group(
                 TIER.fieldOf("tier").forGetter(Start::tier),
                 BlockPos.CODEC.fieldOf("position").forGetter(Start::position),
-                Codec.BOOL.optionalFieldOf("fallback", false).forGetter(Start::fallback)
+                Codec.BOOL.optionalFieldOf("fallback", false).forGetter(Start::fallback),
+                Codec.BOOL.optionalFieldOf("district", false).forGetter(Start::district),
+                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Start::footprint),
+                Codec.LONG.optionalFieldOf("campus_root").forGetter(Start::campusRoot)
         ).apply(i, Start::new));
     }
 
     private record Reading(long root, List<Start> starts) {
         private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.LONG.fieldOf("root").forGetter(Reading::root),
-                Start.CODEC.listOf(0, Tier.values().length).fieldOf("starts").forGetter(Reading::starts)
+                Start.CODEC.listOf(0, Tier.values().length + 2).fieldOf("starts").forGetter(Reading::starts)
         ).apply(i, Reading::new));
     }
 

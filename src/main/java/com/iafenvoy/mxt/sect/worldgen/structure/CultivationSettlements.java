@@ -1,0 +1,194 @@
+package com.iafenvoy.mxt.sect.worldgen.structure;
+
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.api.SectInfo;
+import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealm;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.structure.*;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+
+/**
+ * Resolves settlement starts from the seed and templates, without generating chunks.
+ */
+public final class CultivationSettlements {
+    record Choice(Structure structure, BlockPos position, PiecesContainer pieces) {
+    }
+
+    private record Key(StructureSet set, ChunkPos root, int minY, int height, StructureTemplateManager templates) {
+    }
+
+    private record FallbackKey(ChunkPos root, int minY, int height, StructureTemplateManager templates) {
+    }
+
+    private final CultivationRealm generator;
+    private final RegistryAccess registries;
+    private final ChunkGeneratorStructureState state;
+    private final List<Holder<StructureSet>> sets, counties;
+    private final SectForecast forecast;
+    private final CountySiting countySites;
+    private final Cache<Key, Optional<Choice>> choices = CacheBuilder.newBuilder().maximumSize(1024)
+            .expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<FallbackKey, Optional<Choice>> fallbacks = CacheBuilder.newBuilder().maximumSize(512)
+            .expireAfterAccess(Duration.ofMinutes(5)).build();
+
+    public CultivationSettlements(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
+        this.generator = generator;
+        this.registries = registries;
+        this.state = state;
+        this.sets = state.possibleStructureSets().stream().filter(CultivationSettlements::managed)
+                .sorted(Comparator.comparingInt(CultivationSettlements::priority)).toList();
+        this.counties = this.sets.stream().filter(set -> priority(set) == 2).toList();
+        this.forecast = generator.sectForecast(registries, state);
+        this.countySites = new CountySiting(registries, state, generator.getBiomeSource());
+    }
+
+    CountySiting countySites() {
+        return this.countySites;
+    }
+
+    public static boolean managed(Holder<StructureSet> set) {
+        return set.is(BuiltinStructureSets.VILLAGES) || set.value().structures().stream().anyMatch(entry -> {
+            Structure structure = entry.structure().value();
+            return structure instanceof CityStructure || structure instanceof SectJigsawStructure || structure instanceof LargeSectStructure;
+        });
+    }
+
+    private static int priority(Holder<StructureSet> set) {
+        if (set.is(BuiltinStructureSets.VILLAGES)) return 0;
+        return set.value().structures().stream().anyMatch(entry -> entry.structure().value() instanceof CityStructure) ? 2 : 1;
+    }
+
+    public void generate(ChunkAccess chunk, StructureTemplateManager templates) {
+        for (Holder<StructureSet> set : this.sets) {
+            if (priority(set) == 2) continue;
+            if (set.value().structures().stream().anyMatch(entry -> {
+                StructureStart start = chunk.getStartForStructure(entry.structure().value());
+                return start != null && start.isValid();
+            })) continue;
+            this.at(set, chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
+        }
+        if (chunk.getAllStarts().values().stream().noneMatch(start -> start.isValid() && this.isPrimary(start.getStructure()))) {
+            this.fallback(chunk.getPos(), chunk, templates).ifPresent(choice -> {
+                BoundingBox bounds = choice.pieces().calculateBoundingBox();
+                if (chunk.getAllStarts().values().stream().filter(StructureStart::isValid)
+                        .noneMatch(start -> start.getBoundingBox().intersects(bounds))) commit(chunk, choice);
+            });
+        }
+        this.county(chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
+    }
+
+    private static void commit(ChunkAccess chunk, Choice choice) {
+        StructureStart old = chunk.getStartForStructure(choice.structure());
+        if (old != null && old.isValid()) return;
+        int references = old == null ? 0 : old.getReferences();
+        chunk.setStartForStructure(choice.structure(), new StructureStart(choice.structure(), chunk.getPos(), references, choice.pieces()));
+    }
+
+    private boolean isPrimary(Structure structure) {
+        return structure instanceof SectJigsawStructure || structure instanceof LargeSectStructure large && large.isPrimary();
+    }
+
+    private Optional<Choice> fallback(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        if (!this.forecast.mayStartAt(root)) return Optional.empty();
+        return this.fallbacks.asMap().computeIfAbsent(new FallbackKey(root, height.getMinY(), height.getHeight(), templates), key -> {
+            for (Holder<StructureSet> set : this.sets) {
+                if (priority(set) == 2 || set.value().structures().stream().noneMatch(entry -> this.isPrimary(entry.structure().value())))
+                    continue;
+                if (this.at(set, root, height, templates).filter(choice -> this.isPrimary(choice.structure())).isPresent())
+                    return Optional.empty();
+            }
+            return SectRetreats.plan(this.generator, this.registries, this.state, root, height, templates, this.forecast);
+        });
+    }
+
+    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
+    }
+
+    public List<PlannedSect> sectsAt(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        ArrayList<PlannedSect> found = new ArrayList<>();
+        Registry<Structure> registry = this.registries.lookupOrThrow(Registries.STRUCTURE);
+        for (Holder<StructureSet> set : this.sets) {
+            if (priority(set) != 1 || set.value().structures().stream().noneMatch(entry -> this.isPrimary(entry.structure().value())))
+                continue;
+            this.at(set, root, height, templates).filter(choice -> this.isPrimary(choice.structure())).ifPresent(choice -> {
+                for (SectInfo.Tier tier : SectInfo.Tier.values())
+                    if (tier.structure().equals(registry.getKey(choice.structure()))) {
+                        BlockPos position = choice.pieces().pieces().getFirst().getLocatorPosition().immutable();
+                        found.add(new PlannedSect(tier, position));
+                    }
+            });
+        }
+        if (found.isEmpty()) this.fallback(root, height, templates)
+                .ifPresent(choice -> found.add(new PlannedSect(SectInfo.Tier.SMALL, choice.position())));
+        return List.copyOf(found);
+    }
+
+    public Optional<BlockPos> countyPosition(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        return this.county(root, height, templates).map(Choice::position);
+    }
+
+    Optional<Choice> county(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        return this.counties.stream().flatMap(set -> this.at(set, root, height, templates).stream())
+                .filter(choice -> choice.structure instanceof CityStructure).findFirst();
+    }
+
+    private Optional<Choice> at(Holder<StructureSet> set, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        if (!set.value().placement().isStructureChunk(this.state, root.x(), root.z())) return Optional.empty();
+        return this.choices.asMap().computeIfAbsent(new Key(set.value(), root, height.getMinY(), height.getHeight(), templates),
+                key -> selectChoice(set.value(), this.state.getLevelSeed(), root, structure -> {
+                    Structure.GenerationContext context = new Structure.GenerationContext(this.registries, this.generator,
+                            this.generator.getBiomeSource(), this.state.randomState(), templates, this.state.getLevelSeed(), root,
+                            height, structure.biomes()::contains);
+                    Optional<Structure.GenerationStub> stub = structure instanceof CityStructure city
+                            ? this.countySites.at(city, root).flatMap(site -> city.fitCounty(context, site))
+                            : structure.findValidGenerationPoint(context);
+                    return choice(structure, stub);
+                }));
+    }
+
+    static Optional<Choice> select(StructureSet set, long seed, ChunkPos root, Function<Structure, Structure.GenerationContext> context) {
+        return selectChoice(set, seed, root, structure -> choice(structure, structure.findValidGenerationPoint(context.apply(structure))));
+    }
+
+    private static Optional<Choice> selectChoice(StructureSet set, long seed, ChunkPos root, Function<Structure, Optional<Choice>> fit) {
+        if (set.structures().size() == 1) return fit.apply(set.structures().getFirst().structure().value());
+        ArrayList<StructureSet.StructureSelectionEntry> candidates = new ArrayList<>(set.structures());
+        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0));
+        random.setLargeFeatureSeed(seed, root.x(), root.z());
+        int weight = candidates.stream().mapToInt(StructureSet.StructureSelectionEntry::weight).sum();
+        while (!candidates.isEmpty()) {
+            int roll = random.nextInt(weight), index = 0;
+            while ((roll -= candidates.get(index).weight()) >= 0) index++;
+            StructureSet.StructureSelectionEntry entry = candidates.remove(index);
+            Optional<Choice> choice = fit.apply(entry.structure().value());
+            if (choice.isPresent()) return choice;
+            weight -= entry.weight();
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<Choice> choice(Structure structure, Optional<Structure.GenerationStub> start) {
+        return start
+                .map(stub -> new Choice(structure, stub.position().immutable(), stub.getPiecesBuilder().build()))
+                .filter(choice -> !choice.pieces().isEmpty());
+    }
+}

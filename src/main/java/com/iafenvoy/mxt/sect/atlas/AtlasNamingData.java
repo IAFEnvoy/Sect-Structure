@@ -19,13 +19,12 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Function;
 
-/** Merged data-pack vocabulary is copied to the dimension save when naming is enabled. */
+/**
+ * Merged data-pack vocabulary is copied to the dimension save when naming is enabled.
+ */
 public final class AtlasNamingData extends SavedData {
     private static final String ROOT = "atlas/names/";
     private static final SavedDataType<AtlasNamingData> TYPE =
@@ -34,7 +33,7 @@ public final class AtlasNamingData extends SavedData {
                     level -> new AtlasNamingData(read(level.getServer().getResourceManager())),
                     ignored -> AtlasNameRules.CODEC.xmap(AtlasNamingData::fromSave, d -> d.rules));
 
-    private final AtlasNameRules rules;
+    private AtlasNameRules rules;
     private final Cache<ContinentId, AtlasName> continents = CacheBuilder.newBuilder().maximumSize(2048).build();
 
     private AtlasNamingData(AtlasNameRules rules) {
@@ -49,7 +48,14 @@ public final class AtlasNamingData extends SavedData {
     }
 
     static AtlasNamingData get(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(TYPE);
+        AtlasNamingData data = level.getDataStorage().computeIfAbsent(TYPE);
+        AtlasNameRules rules = data.rules;
+        if (rules.counties().isEmpty()) {
+            Pool counties = readPool(level.getServer().getResourceManager(), "counties");
+            data.rules = new AtlasNameRules(rules.version(), rules.continent(), rules.domains(), rules.sects(), Optional.of(counties));
+            data.setDirty();
+        }
+        return data;
     }
 
     AtlasNameRules rules() {
@@ -65,7 +71,8 @@ public final class AtlasNamingData extends SavedData {
         AtlasNameRules.Domains domains = new AtlasNameRules.Domains(readPool(resources, "domains/temperate"),
                 readPool(resources, "domains/frozen"), readPool(resources, "domains/desert"),
                 readPool(resources, "domains/forbidden"));
-        return new AtlasNameRules(AtlasNameRules.VERSION, continent, domains, readPool(resources, "sects"))
+        return new AtlasNameRules(AtlasNameRules.VERSION, continent, domains, readPool(resources, "sects"),
+                Optional.of(readPool(resources, "counties")))
                 .withGeographicSuffixes();
     }
 

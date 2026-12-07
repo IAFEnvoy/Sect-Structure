@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.registry;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.worldgen.structure.CultivationSpreadPlacement;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectPlacement;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacementType;
@@ -12,4 +13,5 @@ public final class SectStructurePlacementTypes {
 
     public static final DeferredHolder<StructurePlacementType<?>, StructurePlacementType<SectPlacement>> SECT = REGISTRY.register("sect_placement", () -> () -> SectPlacement.CODEC);
     public static final DeferredHolder<StructurePlacementType<?>, StructurePlacementType<SectPlacement>> DISTINCT = REGISTRY.register("sect_distinct", () -> () -> SectPlacement.DISTINCT_CODEC);
+    public static final DeferredHolder<StructurePlacementType<?>, StructurePlacementType<CultivationSpreadPlacement>> CULTIVATION_SPREAD = REGISTRY.register("cultivation_spread", () -> () -> CultivationSpreadPlacement.CODEC);
 }

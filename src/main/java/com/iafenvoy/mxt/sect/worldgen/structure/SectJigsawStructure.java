@@ -1,13 +1,13 @@
 package com.iafenvoy.mxt.sect.worldgen.structure;
 
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
-import com.iafenvoy.mxt.sect.worldgen.road.SectStreetLayout;
-import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.worldgen.dimension.CultivationSiting;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
+import com.iafenvoy.mxt.sect.worldgen.road.SectStreetLayout;
+import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -34,16 +34,22 @@ public final class SectJigsawStructure extends Structure {
         this.siting = siting;
     }
 
-    CultivationSiting siting() { return this.siting; }
+    CultivationSiting siting() {
+        return this.siting;
+    }
 
     @Override
     protected @NonNull Optional<GenerationStub> findGenerationPoint(@NonNull GenerationContext context) {
         if (!this.siting.allows(context, context.chunkPos())) return Optional.empty();
+        return this.findLayout(context);
+    }
+
+    Optional<GenerationStub> findLayout(GenerationContext context) {
         GenerationContext jigsawContext = context.biomeSource() instanceof CultivationRealmBiomeSource ? context
                 : new GenerationContext(context.registryAccess(), context.chunkGenerator(), context.biomeSource(),
-                        context.randomState(), context.structureTemplateManager(), context.random(), context.seed(),
-                        context.chunkPos(), context.heightAccessor(),
-                        biome -> context.validBiome().test(biome) && CultivationSiting.permitsPrimaryBiome(context, biome));
+                context.randomState(), context.structureTemplateManager(), context.random(), context.seed(),
+                context.chunkPos(), context.heightAccessor(),
+                biome -> context.validBiome().test(biome) && CultivationSiting.permitsPrimaryBiome(context, biome));
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         for (int attempt = 0; attempt < 3; attempt++) {

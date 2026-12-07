@@ -1,7 +1,8 @@
 package com.iafenvoy.mxt.sect.worldgen.dimension;
 
+import com.iafenvoy.mxt.sect.worldgen.structure.CountyRoads;
+import com.iafenvoy.mxt.sect.worldgen.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.worldgen.structure.SectForecast;
-import com.iafenvoy.mxt.sect.worldgen.structure.SectRetreats;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -40,6 +41,11 @@ public final class CultivationRealm extends NoiseBasedChunkGenerator {
     }
 
     private volatile Forecast forecast;
+
+    private record Settlements(ChunkGeneratorStructureState state, CultivationSettlements plan) {
+    }
+
+    private volatile Settlements settlements;
 
     private CultivationRealm(CultivationRealmBiomeSource biomes, Holder<NoiseGeneratorSettings> settings,
                              CultivationRealmSettings geography, long salt) {
@@ -88,12 +94,22 @@ public final class CultivationRealm extends NoiseBasedChunkGenerator {
         return value;
     }
 
+    public CultivationSettlements settlements(RegistryAccess registries, ChunkGeneratorStructureState state) {
+        Settlements cached = this.settlements;
+        if (cached != null && cached.state() == state) return cached.plan();
+        CultivationSettlements plan = new CultivationSettlements(this, registries, state);
+        this.settlements = new Settlements(state, plan);
+        return plan;
+    }
+
     @Override
     public void createStructures(@NonNull RegistryAccess registries, @NonNull ChunkGeneratorStructureState state, @NonNull StructureManager structures,
                                  @NonNull ChunkAccess chunk, @NonNull StructureTemplateManager templates, @NonNull ResourceKey<Level> dimension) {
         super.createStructures(registries, state, structures, chunk, templates, dimension);
-        if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures())
-            SectRetreats.generate(this, registries, state, chunk, templates, this.sectForecast(registries, state));
+        if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures()) {
+            this.settlements(registries, state).generate(chunk, templates);
+            CountyRoads.generate(this, registries, state, chunk, templates);
+        }
     }
 
     @Override

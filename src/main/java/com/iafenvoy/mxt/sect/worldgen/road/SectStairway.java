@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.worldgen.road;
 
+import com.iafenvoy.mxt.sect.atlas.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerraces;
 import com.iafenvoy.mxt.sect.worldgen.terrain.SectTerrain;
@@ -23,6 +24,7 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public final class SectStairway extends StructurePiece {
@@ -34,14 +36,29 @@ public final class SectStairway extends StructurePiece {
     private static final int CORNER_LAMP = 1 << 8;
     private final int[] treads;
     private final boolean slabs;
+    private final int clearance;
+    private final @Nullable CountyRoute countyRoute;
+
+    public record CountyRoute(long county, long destination, List<AtlasRoadSegment> segments) {
+    }
 
     public SectStairway(List<Tread> surface) {
         this(surface, true);
     }
 
     public SectStairway(List<Tread> surface, boolean slabs) {
+        this(surface, slabs, null);
+    }
+
+    public SectStairway(List<Tread> surface, boolean slabs, @Nullable CountyRoute countyRoute) {
+        this(surface, slabs, countyRoute, slabs ? SectTerrain.MAX_ROAD_CUT : HEADROOM);
+    }
+
+    private SectStairway(List<Tread> surface, boolean slabs, @Nullable CountyRoute countyRoute, int clearance) {
         super(SectStructurePieceTypes.STAIRWAY.get(), 0, bounds(surface));
         this.slabs = slabs;
+        this.clearance = clearance;
+        this.countyRoute = countyRoute;
         this.treads = new int[surface.size() * 4];
         for (int i = 0; i < surface.size(); i++) {
             Tread tread = surface.get(i);
@@ -59,6 +76,15 @@ public final class SectStairway extends StructurePiece {
         super(SectStructurePieceTypes.STAIRWAY.get(), tag);
         this.treads = tag.getIntArray("treads").orElseThrow();
         this.slabs = tag.getBooleanOr("slabs", false);
+        this.clearance = tag.getIntOr("clearance", this.slabs ? SectTerrain.MAX_ROAD_CUT : HEADROOM);
+        this.countyRoute = tag.getLong("county_destination").flatMap(destination -> tag.getIntArray("county_trace")
+                .filter(trace -> trace.length > 0 && trace.length % 4 == 0)
+                .map(trace -> {
+                    List<AtlasRoadSegment> segments = new ArrayList<>(trace.length / 4);
+                    for (int i = 0; i < trace.length; i += 4)
+                        segments.add(new AtlasRoadSegment(trace[i], trace[i + 1], trace[i + 2], trace[i + 3]));
+                    return new CountyRoute(tag.getLongOr("county_root", 0), destination, List.copyOf(segments));
+                })).orElse(null);
         if (!tag.getBooleanOr("rail_shapes", false)) this.restoreRailShapes();
     }
 
@@ -67,6 +93,25 @@ public final class SectStairway extends StructurePiece {
         tag.putIntArray("treads", this.treads);
         tag.putBoolean("rail_shapes", true);
         tag.putBoolean("slabs", this.slabs);
+        if (this.clearance != (this.slabs ? SectTerrain.MAX_ROAD_CUT : HEADROOM))
+            tag.putInt("clearance", this.clearance);
+        if (this.countyRoute != null) {
+            tag.putLong("county_root", this.countyRoute.county());
+            tag.putLong("county_destination", this.countyRoute.destination());
+            int[] trace = new int[this.countyRoute.segments().size() * 4];
+            int i = 0;
+            for (AtlasRoadSegment segment : this.countyRoute.segments()) {
+                trace[i++] = segment.fromX();
+                trace[i++] = segment.fromZ();
+                trace[i++] = segment.toX();
+                trace[i++] = segment.toZ();
+            }
+            tag.putIntArray("county_trace", trace);
+        }
+    }
+
+    public @Nullable CountyRoute countyRoute() {
+        return this.countyRoute;
     }
 
     private void restoreRailShapes() {
@@ -85,17 +130,19 @@ public final class SectStairway extends StructurePiece {
     @Override
     public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunk, @NonNull ChunkPos position, @NonNull BlockPos pivot) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        CountyRoadPalette.Styles styles = this.countyRoute == null ? null : CountyRoadPalette.styles(level.registryAccess());
         for (int i = 0; i < this.treads.length; i += 4) {
             int x = this.treads[i], y = this.treads[i + 1], z = this.treads[i + 2], flags = this.treads[i + 3];
             if (!chunk.intersects(x, z, x, z)) continue;
-            SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y,
-                    y + (this.slabs ? SectTerrain.MAX_ROAD_CUT : HEADROOM), true);
+            SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y, y + this.clearance, true);
             BlockPos.MutableBlockPos floor = cursor.set(x, y, z);
             level.setBlock(floor.below(2), Blocks.ANDESITE.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(floor.below(), Blocks.STONE_BRICKS.defaultBlockState(), Block.UPDATE_CLIENTS);
             int rise = flags & 7;
             BlockState surface = Blocks.POLISHED_ANDESITE.defaultBlockState();
-            if (rise != 0)
+            if (styles != null)
+                surface = CountyRoadPalette.surface(styles, level.getSeed(), this.countyRoute, floor, rise != 0);
+            else if (rise != 0)
                 surface = this.slabs ? Blocks.POLISHED_ANDESITE_SLAB.defaultBlockState() : Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.from3DDataValue(rise - 1));
             level.setBlock(floor, surface, Block.UPDATE_CLIENTS);
         }
@@ -118,6 +165,11 @@ public final class SectStairway extends StructurePiece {
             if (this.treads[i] == pos.getX() && this.treads[i + 1] == pos.getY() && this.treads[i + 2] == pos.getZ())
                 return true;
         return false;
+    }
+
+    public void forEachTread(Consumer<BlockPos> consumer) {
+        for (int i = 0; i < this.treads.length; i += 4)
+            consumer.accept(new BlockPos(this.treads[i], this.treads[i + 1], this.treads[i + 2]));
     }
 
     static Optional<SectStairway> detour(Structure.GenerationContext context, List<BoundingBox> obstacles, List<SectStreetLayout.End> ends, SectTerrain.Ground terrain) {
@@ -198,6 +250,30 @@ public final class SectStairway extends StructurePiece {
         return fit(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(), waypoints.getLast().getY(), terrain, allowed, SectTerraces.DISTRICT_MAX_FILL - SectTerraces.MAX_FILL);
     }
 
+    public static Optional<Route> connectCountyRoad(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
+        GradedPath path = grade(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(),
+                waypoints.getLast().getY(), terrain, allowed, 2, false, true, 1, true);
+        return path == null ? Optional.empty() : rasterize(path.rows(), path.heights(), terrain, false, 1, true);
+    }
+
+    public static Route countyApproach(BlockPos start, BlockPos end, SectTerrain.Ground terrain) {
+        Direction heading = direction(start, end);
+        int length = start.atY(0).distManhattan(end.atY(0));
+        List<Row> rows = new ArrayList<>(length + 1);
+        int[] heights = new int[length + 1];
+        for (int i = 0; i <= length; i++) {
+            BlockPos center = start.atY(0).relative(heading, i);
+            heights[i] = start.getY() + Math.round((end.getY() - start.getY()) * (float) i / length);
+            int height = heights[i];
+            rows.add(new Row(center, heading, row(center, heading, false, false, HALF_WIDTH), new Land(height, height, height)));
+        }
+        return rasterize(rows, heights, terrain, false).orElseThrow();
+    }
+
+    public static SectStairway countyApproachPiece(Route approach, int cut) {
+        return new SectStairway(approach.surface(), true, null, cut + HEADROOM);
+    }
+
     public static Optional<Route> compactLink(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
         GradedPath path = grade(waypoints.stream().map(pos -> pos.atY(0)).toList(), waypoints.getFirst().getY(),
                 waypoints.getLast().getY(), terrain, allowed, 0, true, true);
@@ -269,17 +345,32 @@ public final class SectStairway extends StructurePiece {
 
     private static @Nullable GradedPath grade(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain,
                                               Predicate<BlockPos> allowed, int terrainAllowance, boolean narrow, boolean levelEntry) {
+        return grade(waypoints, startY, endY, terrain, allowed, terrainAllowance, narrow, levelEntry, HALF_WIDTH, false);
+    }
+
+    private static @Nullable GradedPath grade(List<BlockPos> waypoints, int startY, int endY, SectTerrain.Ground terrain,
+                                              Predicate<BlockPos> allowed, int terrainAllowance, boolean narrow, boolean levelEntry,
+                                              int halfWidth, boolean county) {
         if (waypoints.size() < 2) return null;
         List<BlockPos> line = new ArrayList<>();
+        List<Direction> headings = new ArrayList<>();
         List<Integer> bends = new ArrayList<>();
         for (int i = 0; i < waypoints.size() - 1; i++) {
             BlockPos from = waypoints.get(i), to = waypoints.get(i + 1);
-            if ((from.getX() == to.getX()) == (from.getZ() == to.getZ())) return null;
-            Direction heading = direction(from, to);
+            int dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
+            int length = Math.max(Math.abs(dx), Math.abs(dz));
+            if (length == 0 || !county && dx != 0 && dz != 0) return null;
+            Direction heading = Math.abs(dx) >= Math.abs(dz)
+                    ? (dx > 0 ? Direction.EAST : Direction.WEST) : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
             if (i > 0) bends.add(line.size());
-            for (BlockPos tile = from; !tile.equals(to); tile = tile.relative(heading)) line.add(tile);
+            for (int step = 0; step < length; step++) {
+                line.add(from.offset((int) Math.round(dx * (double) step / length), 0,
+                        (int) Math.round(dz * (double) step / length)));
+                headings.add(heading);
+            }
         }
         line.add(waypoints.getLast());
+        headings.add(headings.getLast());
 
         int sign = endY >= startY ? 1 : -1;
         List<Row> rows = new ArrayList<>(line.size());
@@ -290,8 +381,8 @@ public final class SectStairway extends StructurePiece {
         int fill = narrow ? SWITCHBACK_FILL : SectTerraces.MAX_FILL + terrainAllowance;
         for (int i = 0; i < line.size(); i++) {
             BlockPos center = line.get(i);
-            Direction heading = direction(center, i + 1 == line.size() ? line.get(i - 1) : line.get(i + 1));
-            List<BlockPos> floor = row(center, heading, bends.contains(i), narrow);
+            Direction heading = headings.get(i);
+            List<BlockPos> floor = row(center, heading, bends.contains(i), narrow, halfWidth);
             Land land = sample(floor, terrain, allowed);
             if (land == null) return null;
             rows.add(new Row(center, heading, floor, land));
@@ -325,10 +416,10 @@ public final class SectStairway extends StructurePiece {
         return bends.stream().noneMatch(bend -> Math.abs(bend - index) <= landing);
     }
 
-    private static List<BlockPos> row(BlockPos center, Direction heading, boolean bend, boolean narrow) {
+    private static List<BlockPos> row(BlockPos center, Direction heading, boolean bend, boolean narrow, int halfWidth) {
         ArrayList<BlockPos> result = new ArrayList<>();
-        int min = narrow ? -1 : -HALF_WIDTH;
-        int max = narrow ? 2 : HALF_WIDTH;
+        int min = narrow ? -1 : -halfWidth;
+        int max = narrow ? 2 : halfWidth;
         if (bend)
             for (int dx = min; dx <= max; dx++)
                 for (int dz = min; dz <= max; dz++)
@@ -404,6 +495,11 @@ public final class SectStairway extends StructurePiece {
     }
 
     private static Optional<Route> rasterize(List<Row> rows, int[] heights, SectTerrain.Ground terrain, boolean narrow) {
+        return rasterize(rows, heights, terrain, narrow, HALF_WIDTH, false);
+    }
+
+    private static Optional<Route> rasterize(List<Row> rows, int[] heights, SectTerrain.Ground terrain, boolean narrow,
+                                             int halfWidth, boolean county) {
         Map<BlockPos, Tread> floor = new HashMap<>();
         List<BlockPos> line = new ArrayList<>(rows.size());
         Set<BlockPos> openings = new HashSet<>();
@@ -415,14 +511,14 @@ public final class SectStairway extends StructurePiece {
             line.add(row.center().atY(y));
             Direction rise = null;
             if (i > 0 && heights[i - 1] < y)
-                rise = direction(rows.get(i - 1).center(), row.center());
+                rise = row.heading();
             else if (i + 1 < rows.size() && heights[i + 1] < y)
-                rise = direction(rows.get(i + 1).center(), row.center());
+                rise = row.heading().getOpposite();
             for (BlockPos tile : row.floor()) {
                 int dx = tile.getX() - row.center().getX();
                 int dz = tile.getZ() - row.center().getZ();
                 int across = row.heading().getAxis() == Direction.Axis.X ? dz : dx;
-                boolean border = narrow ? across == -1 || across == 2 : Math.abs(dx) == HALF_WIDTH || Math.abs(dz) == HALF_WIDTH;
+                boolean border = narrow ? across == -1 || across == 2 : Math.abs(dx) == halfWidth || Math.abs(dz) == halfWidth;
                 Tread tread = new Tread(tile.atY(y), border ? null : rise, -1);
                 Tread previous = floor.putIfAbsent(tile, tread);
                 if (previous != null && previous.position().getY() != y) return Optional.empty();
@@ -430,7 +526,7 @@ public final class SectStairway extends StructurePiece {
         }
         floor.replaceAll((column, tread) -> {
             if (openings.contains(column)) return tread;
-            boolean lamp = tread.rise() == null && innerCorner(column, tread.position().getY(), floor);
+            boolean lamp = !county && tread.rise() == null && innerCorner(column, tread.position().getY(), floor);
             int dropSides = 0;
             for (Direction direction : Direction.Plane.HORIZONTAL) {
                 BlockPos outside = column.relative(direction);
