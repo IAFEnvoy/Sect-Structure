@@ -82,16 +82,14 @@ public final class SectSearchCommand {
     }
 
     private static Stream<Match> matches(Stream<SectInfo> entries) {
-        return entries.map(sect -> new Match(sect.name(), sect.position().getX(), sect.position().getZ(),
-                sect.status() == SectInfo.Status.PLANNED));
+        return entries.map(sect -> new Match(sect.name(), sect.position().getX(), sect.position().getZ(), sect.status() == SectInfo.Status.PLANNED));
     }
 
     private static int report(CommandSourceStack source, String query, Stream<Match> matches) {
         Vec3 origin = source.getPosition();
         List<Match> results = matches
                 .filter(match -> normalize(match.name.zh()).contains(query) || normalize(match.name.en()).contains(query))
-                .sorted(Comparator.comparingDouble((Match match) -> match.distance(origin))
-                        .thenComparingInt(Match::x).thenComparingInt(Match::z))
+                .sorted(Comparator.comparingDouble((Match match) -> match.distance(origin)).thenComparingInt(Match::x).thenComparingInt(Match::z))
                 .limit(RESULT_LIMIT).toList();
         if (results.isEmpty()) source.sendFailure(text("not_found", query));
         for (Match match : results) {
@@ -100,8 +98,7 @@ public final class SectSearchCommand {
                             .withClickEvent(new ClickEvent.SuggestCommand("/tp @s " + match.x + " ~ " + match.z))
                             .withHoverEvent(new HoverEvent.ShowText(Component.translatable("chat.coordinates.tooltip"))));
             MutableComponent name = Component.translatableWithFallback("commands.sect.search.name", "%2$s", match.name.zh(), match.name.en());
-            source.sendSuccess(() -> text(match.planned ? "planned_result" : "result",
-                    name, coordinates, (int) match.distance(origin)), false);
+            source.sendSuccess(() -> text(match.planned ? "planned_result" : "result", name, coordinates, (int) match.distance(origin)), false);
         }
         return results.size();
     }

@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.registry.structure;
+package com.iafenvoy.mxt.sect.registry;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
@@ -6,7 +6,6 @@ import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.enclosure.SectWallPiece;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectFrontage;
-import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreatPiece;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
@@ -22,5 +21,4 @@ public final class SectStructurePieceTypes {
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> WALL = REGISTRY.register("wall", () -> SectWallPiece::new);
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> ROAD_ENTRANCE = REGISTRY.register("road_entrance", () -> SectFrontage.Entrance::new);
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> ROAD_LAMP = REGISTRY.register("road_lamp", () -> SectRoadLamp::new);
-    public static final DeferredHolder<StructurePieceType, StructurePieceType.StructureTemplateType> RETREAT = REGISTRY.register("retreat", () -> SectRetreatPiece::new);
 }

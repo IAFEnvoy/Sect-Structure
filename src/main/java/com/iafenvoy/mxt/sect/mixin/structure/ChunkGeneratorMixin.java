@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.mixin.structure;
 
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
@@ -49,7 +49,7 @@ public abstract class ChunkGeneratorMixin {
             target = "Lnet/minecraft/world/level/chunk/ChunkGeneratorStructureState;possibleStructureSets()Ljava/util/List;"))
     private List<Holder<StructureSet>> sect$filterCultivationStructureSets(List<Holder<StructureSet>> sets,
                                                                            @Local(argsOnly = true) ChunkGeneratorStructureState state, @Local(argsOnly = true) ChunkAccess chunk) {
-        if (!((Object) this instanceof CultivationRealm)) return sets;
+        if (!((Object) this instanceof CultivationRealmChunkGenerator)) return sets;
         if (!CultivationSiting.permitsNaturalStructure(state.getLevelSeed(), chunk.getPos(),
                 CultivationRealmTerrain.plan(state.randomState().sampler()))) return List.of();
         return sets.stream().filter(set -> !CultivationSettlements.managed(set)).toList();

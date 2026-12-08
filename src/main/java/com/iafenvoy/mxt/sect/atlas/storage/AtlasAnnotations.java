@@ -13,18 +13,15 @@ import java.util.List;
 import java.util.Map;
 
 public final class AtlasAnnotations extends SavedData {
-    public static final Codec<AtlasAnnotations> CODEC = AtlasMarker.CODEC.listOf().xmap(AtlasAnnotations::new, a -> List.copyOf(a.marks.values()));
+    public static final Codec<AtlasAnnotations> CODEC = AtlasMarker.PIN_CODEC.listOf().xmap(AtlasAnnotations::new, a -> List.copyOf(a.marks.values()));
     private final Map<Key, AtlasMarker> marks = new LinkedHashMap<>();
-    private int pinCount;
 
     private AtlasAnnotations() {
         this(List.of());
     }
 
     private AtlasAnnotations(List<AtlasMarker> list) {
-        for (AtlasMarker m : list)
-            if (this.marks.put(new Key(m.x(), m.z(), m.kind()), m) == null && m.kind() == AtlasMarker.PIN)
-                this.pinCount++;
+        for (AtlasMarker mark : list) this.marks.put(new Key(mark.x(), mark.z()), mark);
     }
 
     public static SavedDataType<AtlasAnnotations> type(ContinentId id, String seedSuffix) {
@@ -32,16 +29,14 @@ public final class AtlasAnnotations extends SavedData {
     }
 
     public boolean update(AtlasMarker m) {
-        Key key = new Key(m.x(), m.z(), m.kind());
-        if (m.kind() == AtlasMarker.PIN && m.label().isEmpty()) {
+        Key key = new Key(m.x(), m.z());
+        if (m.label().isEmpty()) {
             if (this.marks.remove(key) == null) return false;
-            this.pinCount--;
         } else {
-            if (m.kind() == AtlasMarker.PIN && !this.marks.containsKey(key) && this.pinCount >= 128)
+            if (!this.marks.containsKey(key) && this.marks.size() >= 128)
                 return false;
             AtlasMarker before = this.marks.put(key, m);
             if (m.equals(before)) return false;
-            if (before == null && m.kind() == AtlasMarker.PIN) this.pinCount++;
         }
         this.setDirty();
         return true;
@@ -51,6 +46,6 @@ public final class AtlasAnnotations extends SavedData {
         return this.marks.values();
     }
 
-    private record Key(int x, int z, int kind) {
+    private record Key(int x, int z) {
     }
 }

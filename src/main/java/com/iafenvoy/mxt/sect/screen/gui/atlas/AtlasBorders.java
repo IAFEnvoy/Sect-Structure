@@ -83,12 +83,10 @@ final class AtlasBorders {
         neighbors.forEach((point, adjacent) -> {
             if (adjacent.size() == 2) {
                 Point previous = adjacent.getFirst(), next = adjacent.getLast();
-                bends.put(point, new Point((previous.x() + 2 * point.x() + next.x()) * .25f,
-                        (previous.z() + 2 * point.z() + next.z()) * .25f));
+                bends.put(point, new Point((previous.x() + 2 * point.x() + next.x()) * .25f, (previous.z() + 2 * point.z() + next.z()) * .25f));
             }
         });
-        return edges.stream().map(edge -> new Edge(bends.getOrDefault(edge.from(), edge.from()),
-                bends.getOrDefault(edge.to(), edge.to()), edge.first(), edge.second())).toList();
+        return edges.stream().map(edge -> new Edge(bends.getOrDefault(edge.from(), edge.from()), bends.getOrDefault(edge.to(), edge.to()), edge.first(), edge.second())).toList();
     }
 
     void draw(GuiGraphicsExtractor graphics, int left, int top, int size, double u, double v, double zoom, int owner) {
@@ -98,8 +96,7 @@ final class AtlasBorders {
         if (owner >= FIRST_DOMAIN) this.draw(graphics, left, top, size, x0, z0, scale, owner, true);
     }
 
-    private void draw(GuiGraphicsExtractor graphics, int left, int top, int size, float x0, float z0, float scale,
-                      int owner, boolean active) {
+    private void draw(GuiGraphicsExtractor graphics, int left, int top, int size, float x0, float z0, float scale, int owner, boolean active) {
         float width = active ? 1.5f : 1.0f;
         float radius = width * .5f;
         int color = active ? HIGHLIGHT : INK;
@@ -108,8 +105,8 @@ final class AtlasBorders {
             if (edge.touches(owner) != active) continue;
             float x = x0 + edge.from().x() * scale, endX = x0 + edge.to().x() * scale;
             float z = z0 + edge.from().z() * scale, endZ = z0 + edge.to().z() * scale;
-            if (Math.max(x, endX) + radius < left || Math.min(x, endX) - radius > left + size
-                    || Math.max(z, endZ) + radius < top || Math.min(z, endZ) - radius > top + size) continue;
+            if (Math.max(x, endX) + radius < left || Math.min(x, endX) - radius > left + size || Math.max(z, endZ) + radius < top || Math.min(z, endZ) - radius > top + size)
+                continue;
             float dx = endX - x, dz = endZ - z;
             pose.pushMatrix();
             pose.translate(x, z).rotate((float) Math.atan2(dz, dx)).translate(-radius, -radius);

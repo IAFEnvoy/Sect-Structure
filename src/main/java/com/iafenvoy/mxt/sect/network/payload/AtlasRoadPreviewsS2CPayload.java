@@ -24,18 +24,17 @@ public record AtlasRoadPreviewsS2CPayload(ContinentId id, List<RoadPreview> rout
     }
 
     public record RoadPreview(long county, long destination, List<AtlasRoadSegment> segments,
-                              List<AtlasRoadSegment> forecast, List<Long> pavedChunks, boolean surveyed) {
+                              List<AtlasRoadSegment> forecast, List<Long> pavedChunks) {
         private static final StreamCodec<ByteBuf, RoadPreview> STREAM = StreamCodec.composite(
                 ByteBufCodecs.LONG, RoadPreview::county,
                 ByteBufCodecs.LONG, RoadPreview::destination,
                 AtlasRoadSegment.STREAM_CODEC.apply(ByteBufCodecs.list(16384)), RoadPreview::segments,
                 AtlasRoadSegment.STREAM_CODEC.apply(ByteBufCodecs.list(512)), RoadPreview::forecast,
                 ByteBufCodecs.LONG.apply(ByteBufCodecs.list(8192)), RoadPreview::pavedChunks,
-                ByteBufCodecs.BOOL, RoadPreview::surveyed,
                 RoadPreview::new);
 
         public static RoadPreview remove(long county, long destination) {
-            return new RoadPreview(county, destination, List.of(), List.of(), List.of(), false);
+            return new RoadPreview(county, destination, List.of(), List.of(), List.of());
         }
     }
 }

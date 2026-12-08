@@ -15,8 +15,8 @@ import com.iafenvoy.mxt.sect.gametest.GameTestSupport;
 import com.iafenvoy.mxt.sect.network.payload.PlateMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -24,7 +24,6 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
-import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreatPiece;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
@@ -89,8 +88,8 @@ public final class CultivationRealmGameTests {
         JsonObject legacy = encoded.getAsJsonObject().deepCopy();
         JsonObject legacyDomains = legacy.getAsJsonObject("domains");
         legacyDomains.add("blazing_forbidden", legacyDomains.remove("forbidden"));
-        helper.assertTrue(rules.equals(AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, legacy).getOrThrow()),
-                "Renamed forbidden land theme lost the saved naming rules");
+        helper.assertTrue(AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, legacy).error().isPresent(),
+                "The obsolete forbidden-domain field must be rejected");
 
         long seed = 41777;
         Identifier dimension = Sect.id("cultivation");
@@ -112,8 +111,8 @@ public final class CultivationRealmGameTests {
         JsonObject beforeCounties = encoded.getAsJsonObject().deepCopy();
         beforeCounties.remove("counties");
         beforeCounties.remove("villages");
-        helper.assertTrue(AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, beforeCounties).getOrThrow().counties().isEmpty(),
-                "Old vocabulary snapshots must load before adding county names");
+        helper.assertTrue(AtlasNameRules.CODEC.parse(JsonOps.INSTANCE, beforeCounties).error().isPresent(),
+                "The current vocabulary requires county and village pools");
         Identifier structure = Sect.id("large");
         ContinentId origin = new ContinentId(0, 0);
         AtlasName continent = rules.continent(seed, dimension, origin);
@@ -154,7 +153,7 @@ public final class CultivationRealmGameTests {
                 List.of(new AtlasNameRules.Title(new AtlasName("域", "Realm"), 1)));
         AtlasNameRules.Pool pavilion = new AtlasNameRules.Pool(only.prefixes(), only.roots(),
                 List.of(new AtlasNameRules.Title(new AtlasName("阁", "Pavilion"), 1)));
-        AtlasNameRules limited = new AtlasNameRules(1, only, new AtlasNameRules.Domains(only, only, only, only), pavilion);
+        AtlasNameRules limited = new AtlasNameRules(1, only, new AtlasNameRules.Domains(only, only, only, only), pavilion, only, only);
         List<AtlasName> unique = limited.domains(seed, dimension, origin, Collections.nCopies(40, CultivationRealmPlan.Theme.TEMPERATE));
         helper.assertTrue(unique.stream().map(AtlasName::zh).distinct().count() == 40
                         && unique.stream().map(AtlasName::en).distinct().count() == 40
@@ -174,7 +173,7 @@ public final class CultivationRealmGameTests {
         AtlasNameRules.Title title = new AtlasNameRules.Title(new AtlasName("大陆", "Continent"), 1);
         AtlasNameRules.Pool single = new AtlasNameRules.Pool(List.of(new AtlasName("赤", "Crimson")),
                 List.of(new AtlasName("岳", "Peak")), List.of(title));
-        AtlasNameRules limited = new AtlasNameRules(1, single, rules.domains(), single);
+        AtlasNameRules limited = new AtlasNameRules(1, single, rules.domains(), single, rules.counties(), rules.villages());
         List<ContinentId> sites = plan.nearbySites(0, 0).stream().map(ContinentId::of).toList();
         ArrayList<ContinentId> expected = new ArrayList<>();
         for (int z = -9; z <= 9; z++)
@@ -199,7 +198,7 @@ public final class CultivationRealmGameTests {
         // Force an English-only collision between different Chinese names, across multiple sect tiers.
         AtlasNameRules.Pool sectWords = new AtlasNameRules.Pool(List.of(new AtlasName("青", "Jade"), new AtlasName("白", "Ｊａｄｅ")),
                 List.of(new AtlasName("云", "Cloud")), List.of(new AtlasNameRules.Title(new AtlasName("阁", "Pavilion"), 1)));
-        AtlasNameRules naming = new AtlasNameRules(1, single, rules.domains(), sectWords);
+        AtlasNameRules naming = new AtlasNameRules(1, single, rules.domains(), sectWords, rules.counties(), rules.villages());
         ArrayList<SectInfo.Id> starts = new ArrayList<>();
         for (SectInfo.Tier tier : SectInfo.Tier.values())
             for (int i = -12; i <= 12; i++) starts.add(new SectInfo.Id(tier.structure(), new ChunkPos(i, -i)));
@@ -234,6 +233,10 @@ public final class CultivationRealmGameTests {
         JsonElement encoded = ItemStack.CODEC.encodeStart(ops, map).getOrThrow();
         ItemStack restored = ItemStack.CODEC.parse(ops, encoded).getOrThrow();
         helper.assertTrue(id.equals(restored.get(SectDataComponents.CONTINENT)), "Item lost its continent binding");
+        JsonObject obsoleteOrigin = ContinentId.CODEC.encodeStart(JsonOps.INSTANCE, new ContinentId(0, 0)).getOrThrow().getAsJsonObject();
+        obsoleteOrigin.remove("layout");
+        helper.assertTrue(ContinentId.CODEC.parse(JsonOps.INSTANCE, obsoleteOrigin).error().isPresent(),
+                "An origin chart still requires the current layout version");
         ResourceKey<Level> custom = ResourceKey.create(Registries.DIMENSION, Sect.id("custom_cultivation"));
         ContinentId other = new ContinentId(id.x(), id.z(), custom);
         helper.assertFalse(id.equals(other), "Continent identities with the same coordinates must differ by dimension");
@@ -287,23 +290,23 @@ public final class CultivationRealmGameTests {
     public static void salt(GameTestHelper helper) {
         RegistryAccess registries = helper.getLevel().registryAccess();
         RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
-        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
+        Codec<CultivationRealmChunkGenerator> codec = CultivationRealmChunkGenerator.CODEC.codec();
         JsonObject definition = JsonParser.parseString("{\"settings\": \"sect:cultivation_realm\"}").getAsJsonObject();
-        CultivationRealm defaults = codec.parse(ops, definition).getOrThrow();
+        CultivationRealmChunkGenerator defaults = codec.parse(ops, definition).getOrThrow();
         definition.addProperty("salt", 0L);
-        CultivationRealm zero = codec.parse(ops, definition).getOrThrow();
+        CultivationRealmChunkGenerator zero = codec.parse(ops, definition).getOrThrow();
         long worldSeed = 41777L;
         helper.assertTrue(defaults.saltedSeed(worldSeed) == worldSeed && zero.saltedSeed(worldSeed) == worldSeed,
                 "Omitting salt or setting it to zero must preserve the world seed");
 
         definition.addProperty("salt", -309872659431L);
-        CultivationRealm salted = codec.parse(ops, definition).getOrThrow();
+        CultivationRealmChunkGenerator salted = codec.parse(ops, definition).getOrThrow();
         JsonElement encoded = codec.encodeStart(ops, salted).getOrThrow();
-        CultivationRealm restored = codec.parse(ops, encoded).getOrThrow();
+        CultivationRealmChunkGenerator restored = codec.parse(ops, encoded).getOrThrow();
         helper.assertTrue(definition.equals(encoded) && restored.salt() == -309872659431L,
                 "The generator did not preserve a 64-bit salt on save");
         definition.addProperty("salt", 309872659431L);
-        CultivationRealm otherSalt = codec.parse(ops, definition).getOrThrow();
+        CultivationRealmChunkGenerator otherSalt = codec.parse(ops, definition).getOrThrow();
 
         Registry<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
         long seed = salted.saltedSeed(worldSeed);
@@ -324,14 +327,14 @@ public final class CultivationRealmGameTests {
     public static void domainLimits(GameTestHelper helper) {
         RegistryAccess registries = helper.getLevel().registryAccess();
         RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
-        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
+        Codec<CultivationRealmChunkGenerator> codec = CultivationRealmChunkGenerator.CODEC.codec();
         Registry<NormalNoise.NoiseParameters> noises = registries.lookupOrThrow(Registries.NOISE);
         long seed = 41777L;
         JsonObject small = JsonParser.parseString("""
                 {"settings": "sect:cultivation_realm", "continent_scale": 0.25, "min_domains": 1,
                  "max_domains": 1, "continent_spacing": 4096, "min_ocean_gap": 0}
                 """).getAsJsonObject();
-        CultivationRealm dense = codec.parse(ops, small).getOrThrow();
+        CultivationRealmChunkGenerator dense = codec.parse(ops, small).getOrThrow();
         helper.assertTrue(small.equals(codec.encodeStart(ops, dense).getOrThrow()),
                 "Continent spacing or domain limits were lost on save");
         CultivationRealmPlan densePlan = CultivationRealmTerrain.plan(RandomState.create(dense.generatorSettings().value(), noises, seed).sampler());
@@ -341,7 +344,7 @@ public final class CultivationRealmGameTests {
                 "A continent with one domain must have ordinary mainland");
 
         small.addProperty("continent_spacing", 1048576);
-        CultivationRealm sparse = codec.parse(ops, small).getOrThrow();
+        CultivationRealmChunkGenerator sparse = codec.parse(ops, small).getOrThrow();
         CultivationRealmPlan sparsePlan = CultivationRealmTerrain.plan(RandomState.create(sparse.generatorSettings().value(), noises, seed).sampler());
         CultivationRealmPlan.Site denseNeighbor = densePlan.nearestSite(0, 0, singleSite);
         CultivationRealmPlan.Site sparseNeighbor = sparsePlan.nearestSite(0, 0, singleSite);
@@ -357,7 +360,7 @@ public final class CultivationRealmGameTests {
         helper.assertTrue(remote.x() > 458 && remote.equals(ContinentId.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow()),
                 "The old continent grid limit prevented saving a bound item");
 
-        CultivationRealm large = codec.parse(ops, JsonParser.parseString("""
+        CultivationRealmChunkGenerator large = codec.parse(ops, JsonParser.parseString("""
                 {"settings": "sect:cultivation_realm", "continent_scale": 2, "min_domains": 100,
                  "max_domains": 100, "continent_spacing": 4096, "min_ocean_gap": 16384}
                 """)).getOrThrow();
@@ -410,8 +413,8 @@ public final class CultivationRealmGameTests {
                   "shallow_sea": "minecraft:lukewarm_ocean", "endless_sea": "minecraft:lukewarm_ocean",
                   "forbidden_land": "minecraft:nether_wastes", "forbidden_warped_forest": "minecraft:warped_forest"}}
                 """).getAsJsonObject();
-        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
-        CultivationRealm generator = codec.parse(ops, definition).getOrThrow();
+        Codec<CultivationRealmChunkGenerator> codec = CultivationRealmChunkGenerator.CODEC.codec();
+        CultivationRealmChunkGenerator generator = codec.parse(ops, definition).getOrThrow();
         generator.validate();
         JsonObject incompatible = definition.deepCopy();
         incompatible.addProperty("settings", "minecraft:overworld");
@@ -442,8 +445,8 @@ public final class CultivationRealmGameTests {
         }
         JsonObject reference = definition.deepCopy();
         reference.remove("shallow_sea_width");
-        CultivationRealm narrow = codec.parse(ops, reference).getOrThrow();
-        CultivationRealm defaults = codec.parse(ops, JsonParser.parseString("""
+        CultivationRealmChunkGenerator narrow = codec.parse(ops, reference).getOrThrow();
+        CultivationRealmChunkGenerator defaults = codec.parse(ops, JsonParser.parseString("""
                 {"settings": "sect:cultivation_realm"}
                 """)).getOrThrow();
         long seed = 41777;
@@ -519,7 +522,7 @@ public final class CultivationRealmGameTests {
                 {"settings": "sect:cultivation_realm", "continent_scale": 2.0,
                  "min_domains": 40, "max_domains": 40, "min_ocean_gap": 16384}
                 """);
-        CultivationRealm largest = codec.parse(ops, largeDefinition).getOrThrow();
+        CultivationRealmChunkGenerator largest = codec.parse(ops, largeDefinition).getOrThrow();
         CultivationRealmPlan largePlan = CultivationRealmTerrain.plan(RandomState.create(largest.generatorSettings().value(), noises, seed).sampler());
         CultivationRealmPlan.Site largeSite = largePlan.site(0, 0);
         helper.assertTrue(largeSite.domainCount() == 40 && largeSite.reach() > CultivationRealmPlan.SPACING,
@@ -595,7 +598,7 @@ public final class CultivationRealmGameTests {
 
     private static CultivationRealmPlan configuredPlan(JsonObject fields, RegistryOps<JsonElement> ops,
                                                        Registry<NormalNoise.NoiseParameters> noises) {
-        CultivationRealm generator = CultivationRealm.CODEC.codec().parse(ops, fields).getOrThrow();
+        CultivationRealmChunkGenerator generator = CultivationRealmChunkGenerator.CODEC.codec().parse(ops, fields).getOrThrow();
         return CultivationRealmTerrain.plan(RandomState.create(generator.generatorSettings().value(), noises, 41777).sampler());
     }
 
@@ -621,14 +624,14 @@ public final class CultivationRealmGameTests {
         helper.succeed();
     }
 
-    static CultivationRealm defaultGenerator(GameTestHelper helper) {
+    static CultivationRealmChunkGenerator defaultGenerator(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
         // The vanilla GameTest server drops datapack dimensions when baking its flat test preset.
         ResourceManager resources = level.getServer().getResourceManager();
         try (BufferedReader reader = resources.openAsReader(Sect.id("dimension/cultivation.json"))) {
             LevelStem stem = LevelStem.CODEC.parse(registries.createSerializationContext(JsonOps.INSTANCE), JsonParser.parseReader(reader)).getOrThrow();
-            return (CultivationRealm) stem.generator();
+            return (CultivationRealmChunkGenerator) stem.generator();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
@@ -636,7 +639,7 @@ public final class CultivationRealmGameTests {
 
     public static void relief(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         Registry<NormalNoise.NoiseParameters> noises = level.registryAccess().lookupOrThrow(Registries.NOISE);
         RandomState random = RandomState.create(generator.generatorSettings().value(), noises, 41777);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
@@ -682,7 +685,7 @@ public final class CultivationRealmGameTests {
 
     public static void lakeWater(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         long seed = 41777;
         RandomState random = RandomState.create(generator.generatorSettings().value(), level.registryAccess().lookupOrThrow(Registries.NOISE), seed);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
@@ -734,7 +737,7 @@ public final class CultivationRealmGameTests {
 
     public static void lakeShore(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         RandomState random = RandomState.create(generator.generatorSettings().value(),
                 level.registryAccess().lookupOrThrow(Registries.NOISE), 7675972465229956719L);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
@@ -759,7 +762,7 @@ public final class CultivationRealmGameTests {
 
     public static void waterBiomes(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         RegistryAccess registries = level.registryAccess();
         long seed = 41777;
         RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
@@ -849,7 +852,7 @@ public final class CultivationRealmGameTests {
         helper.succeed();
     }
 
-    private static void checkOceanChambers(GameTestHelper helper, CultivationRealm generator, RandomState random,
+    private static void checkOceanChambers(GameTestHelper helper, CultivationRealmChunkGenerator generator, RandomState random,
                                            CultivationRealmPlan plan, ConfiguredWorldCarver<?> carver, long seed,
                                            List<BlockPos> samples) {
         ServerLevel level = helper.getLevel();
@@ -885,7 +888,7 @@ public final class CultivationRealmGameTests {
         }
     }
 
-    private static void checkEndlessSeaStructures(GameTestHelper helper, CultivationRealm generator, RandomState random,
+    private static void checkEndlessSeaStructures(GameTestHelper helper, CultivationRealmChunkGenerator generator, RandomState random,
                                                   CultivationRealmPlan plan, long seed, int abyssZ) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
@@ -912,7 +915,7 @@ public final class CultivationRealmGameTests {
         helper.fail("Could not find a valid vanilla mineshaft placement to test the endless sea exclusion");
     }
 
-    private static int checkOceanColumn(GameTestHelper helper, CultivationRealm generator, RandomState random,
+    private static int checkOceanColumn(GameTestHelper helper, CultivationRealmChunkGenerator generator, RandomState random,
                                         CultivationRealmPlan plan, BlockPos point, Holder<Biome> expected) {
         int x = point.getX(), z = point.getZ();
         Holder<Biome> biome = generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x), -8, QuartPos.fromBlock(z), random.sampler());
@@ -928,7 +931,7 @@ public final class CultivationRealmGameTests {
 
     public static void estuary(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         RandomState random = RandomState.create(generator.generatorSettings().value(),
                 level.registryAccess().lookupOrThrow(Registries.NOISE), 6956860920541050798L);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
@@ -962,7 +965,7 @@ public final class CultivationRealmGameTests {
 
     public static void tributaries(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         RandomState random = RandomState.create(generator.generatorSettings().value(), level.registryAccess().lookupOrThrow(Registries.NOISE), 41777);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
         CultivationRealmPlan.Site site = Objects.requireNonNull(plan.site(0, 0));
@@ -995,7 +998,7 @@ public final class CultivationRealmGameTests {
 
     public static void riverSources(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         long seed = 41777;
         RandomState random = RandomState.create(generator.generatorSettings().value(),
                 level.registryAccess().lookupOrThrow(Registries.NOISE), seed);
@@ -1062,7 +1065,7 @@ public final class CultivationRealmGameTests {
         };
     }
 
-    private static boolean hasSpring(GameTestHelper helper, CultivationRealm generator, RandomState random,
+    private static boolean hasSpring(GameTestHelper helper, CultivationRealmChunkGenerator generator, RandomState random,
                                      CultivationRealmPlan plan, CultivationRealmPlan.Site site, byte[] chart) {
         int width = ContinentCartography.WIDTH;
         int radius = Math.ceilDiv(site.reach(), width) + 4;
@@ -1092,7 +1095,7 @@ public final class CultivationRealmGameTests {
     public static void sectForecast(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         long seed = 41777;
         RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
         ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
@@ -1109,9 +1112,9 @@ public final class CultivationRealmGameTests {
                 "Every primary sect must belong to one cluster, normally with two or three members and never above the cap");
 
         RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
-        JsonObject definition = CultivationRealm.CODEC.codec().encodeStart(ops, generator).getOrThrow().getAsJsonObject();
+        JsonObject definition = CultivationRealmChunkGenerator.CODEC.codec().encodeStart(ops, generator).getOrThrow().getAsJsonObject();
         definition.addProperty("sect_cluster_max_size", 2);
-        CultivationRealm smaller = CultivationRealm.CODEC.codec().parse(ops, definition).getOrThrow();
+        CultivationRealmChunkGenerator smaller = CultivationRealmChunkGenerator.CODEC.codec().parse(ops, definition).getOrThrow();
         RandomState limitedRandom = RandomState.create(smaller.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
         ChunkGeneratorStructureState limitedState = smaller.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), limitedRandom, seed);
         CultivationRealmPlan limitedPlan = CultivationRealmTerrain.plan(limitedRandom.sampler());
@@ -1177,7 +1180,7 @@ public final class CultivationRealmGameTests {
     public static void sectRetreat(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         long seed = -7495830396461031125L;
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
@@ -1202,8 +1205,7 @@ public final class CultivationRealmGameTests {
         generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), AtlasService.DIMENSION);
         StructureStart start = chunk.getStartForStructure(small);
         helper.assertTrue(start != null && start.isValid()
-                        && start.getPieces().stream().filter(PoolElementStructurePiece.class::isInstance).count() > 3
-                        && start.getPieces().stream().noneMatch(SectRetreatPiece.class::isInstance),
+                        && start.getPieces().stream().filter(PoolElementStructurePiece.class::isInstance).count() > 3,
                 "Rejected medium sect must place a complete small layout");
         helper.assertTrue(chunk.getStartForStructure(medium) == null, "Reduced layout must be registered only as small");
         GameTestSupport.checkReferences(helper, root, start.getBoundingBox());
@@ -1240,7 +1242,7 @@ public final class CultivationRealmGameTests {
     public static void highlandRetreat(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         long seed = -6559830420390047735L;
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
@@ -1265,7 +1267,7 @@ public final class CultivationRealmGameTests {
     }
 
     public static void compass(GameTestHelper helper) {
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         RegistryAccess registries = helper.getLevel().registryAccess();
         RandomState random = RandomState.create(generator.generatorSettings().value(),
                 registries.lookupOrThrow(Registries.NOISE), 41777);
@@ -1313,7 +1315,7 @@ public final class CultivationRealmGameTests {
     public static void geography(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
         RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), 41777);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
         EnumMap<CultivationRealmPlan.Zone, int[]> samples = new EnumMap<>(CultivationRealmPlan.Zone.class);
@@ -1523,7 +1525,7 @@ public final class CultivationRealmGameTests {
         }
     }
 
-    private static void checkSiting(GameTestHelper helper, CultivationRealm generator, RandomState random, CultivationRealmPlan plan) {
+    private static void checkSiting(GameTestHelper helper, CultivationRealmChunkGenerator generator, RandomState random, CultivationRealmPlan plan) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,

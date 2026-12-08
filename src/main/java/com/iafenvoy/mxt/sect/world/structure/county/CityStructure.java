@@ -1,8 +1,8 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.registry.structure.SectStructureTypes;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
@@ -55,7 +55,7 @@ public final class CityStructure extends Structure {
 
     @Override
     protected @NonNull Optional<GenerationStub> findGenerationPoint(@NonNull GenerationContext context) {
-        if (!(context.chunkGenerator() instanceof CultivationRealm realm))
+        if (!(context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm))
             return this.fit(context, null, this.jigsaw.findValidGenerationPoint(context));
         ChunkGeneratorStructureState state = realm.createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET),
                 context.randomState(), context.seed());
@@ -73,7 +73,7 @@ public final class CityStructure extends Structure {
     public Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site, ChunkGeneratorStructureState state) {
         GenerationContext anchor = anchorContext(context, site);
         List<Vec3> roads = List.of();
-        if (context.chunkGenerator() instanceof CultivationRealm realm && realm.countyRoadMaxDistance() > 0) {
+        if (context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm && realm.countyRoadMaxDistance() > 0) {
             ChunkPos root = context.chunkPos();
             CultivationRealmPlan.Site continent = CultivationRealmTerrain.plan(context.randomState().sampler()).siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
             if (continent != null)

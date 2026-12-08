@@ -106,10 +106,8 @@ final class DomainGrid {
             }
         }
         CultivationRealmPlan.DomainCenter[] result = new CultivationRealmPlan.DomainCenter[count];
-        for (int id = 0; id < count; id++) {
-            result[id] = new CultivationRealmPlan.DomainCenter(site.centerX() + this.x(nearest[id]), site.centerZ() + this.z(nearest[id]),
-                    this.step * Math.sqrt(cells[id] / Math.PI));
-        }
+        for (int id = 0; id < count; id++)
+            result[id] = new CultivationRealmPlan.DomainCenter(site.centerX() + this.x(nearest[id]), site.centerZ() + this.z(nearest[id]), this.step * Math.sqrt(cells[id] / Math.PI));
         return result;
     }
 
@@ -179,8 +177,7 @@ final class DomainGrid {
                 if (b < 0 || b >= SIZE || coast[b] < -2 * this.step) continue;
                 boolean crossesChannel = Math.signum(river[a]) != Math.signum(river[b]) && Math.abs(river[a]) + Math.abs(river[b]) < 2 * this.step;
                 double distance = offset == 1 || offset == -1 || Math.abs(offset) == WIDTH ? this.step : this.step * Math.sqrt(2);
-                double travel = distance * (1 + ridge[b] / 110) + 4 * Math.abs(ridge[a] - ridge[b])
-                        + (crossesChannel ? 1800 : 0) + Math.max(0, -coast[b]) * 3;
+                double travel = distance * (1 + ridge[b] / 110) + 4 * Math.abs(ridge[a] - ridge[b]) + (crossesChannel ? 1800 : 0) + Math.max(0, -coast[b]) * 3;
                 double cost = next.cost + travel * this.themes[this.owner[a]].travelCost;
                 if (cost >= costs[b]) continue;
                 costs[b] = cost;

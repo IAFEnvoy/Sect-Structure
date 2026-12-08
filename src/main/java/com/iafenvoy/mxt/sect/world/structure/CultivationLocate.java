@@ -5,13 +5,16 @@ import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.atlas.AtlasService;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSpreadPlacement;
-import com.iafenvoy.mxt.sect.world.structure.sect.*;
+import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectJigsawStructure;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
@@ -57,15 +60,14 @@ public final class CultivationLocate {
         }
     }
 
-    private record Candidate(Target target, ChunkPos root, BlockPos position, double distance) {
+    private record Candidate(Target target, ChunkPos root, BlockPos position, double distanceSqr) {
     }
 
     private final CultivationSettlements settlements;
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmPlan geography;
     private final Cache<Site, Map<Tier, List<ChunkPos>>> sects = CacheBuilder.newBuilder().maximumSize(24).build();
-    private final Cache<ChunkPos, Set<Identifier>> checked = CacheBuilder.newBuilder().maximumSize(4096)
-            .expireAfterWrite(Duration.ofMinutes(5)).build();
+    private final Cache<ChunkPos, Set<Identifier>> checked = CacheBuilder.newBuilder().maximumSize(4096).expireAfterWrite(Duration.ofMinutes(5)).build();
 
     CultivationLocate(CultivationSettlements settlements, ChunkGeneratorStructureState state) {
         this.settlements = settlements;
@@ -93,11 +95,10 @@ public final class CultivationLocate {
             return false;
         if (structure instanceof LargeSectStructure)
             return placement instanceof SectPlacement sect && !sect.isDistrict();
-        return placement instanceof CultivationSpreadPlacement || placement instanceof SectPlacement sect && !sect.isDistrict()
-                || placement.getClass() == RandomSpreadStructurePlacement.class;
+        return placement instanceof CultivationSpreadPlacement || placement instanceof SectPlacement sect && !sect.isDistrict() || placement.getClass() == RandomSpreadStructurePlacement.class;
     }
 
-    public @Nullable Pair<BlockPos, Holder<Structure>> find(CultivationRealm generator, ServerLevel level, List<Holder<Structure>> structures,
+    public @Nullable Pair<BlockPos, Holder<Structure>> find(CultivationRealmChunkGenerator generator, ServerLevel level, List<Holder<Structure>> structures,
                                                             BlockPos origin, int radius) {
         List<Target> targets = structures.stream().map(holder -> {
             RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) this.state.getPlacementsForStructure(holder).getFirst();
@@ -106,14 +107,13 @@ public final class CultivationLocate {
         }).toList();
         int spacing = targets.stream().mapToInt(Target::spacing).max().orElseThrow();
         int reach = (int) Math.min(2L * Level.MAX_LEVEL_SIZE, 16L * spacing * ((long) radius + 1) + LOCATE_MARGIN);
-        List<Site> sites = this.geography.sitesIntersecting(origin.getX(), origin.getZ(), reach).stream()
-                .sorted(Comparator.comparingDouble(site -> siteDistance(origin, site))).toList();
+        List<Site> sites = this.geography.sitesIntersecting(origin.getX(), origin.getZ(), reach).stream().sorted(Comparator.comparingDouble(site -> siteDistance(origin, site))).toList();
         boolean counties = targets.stream().anyMatch(Target::county), sects = targets.stream().anyMatch(target -> !target.county());
         boolean natural = level.structureManager().shouldGenerateStructures() && !SharedConstants.DEBUG_DISABLE_STRUCTURES;
         ChunkPos originChunk = ChunkPos.containing(origin);
         Candidate best = null;
         for (Site site : sites) {
-            if (best != null && siteDistance(origin, site) > best.distance()) break;
+            if (best != null && siteDistance(origin, site) > best.distanceSqr()) break;
             Set<ChunkPos> surveyed = AtlasService.surveyedStructureRoots(level, site, sects, counties);
             Map<Tier, List<ChunkPos>> planned = natural && sects ? this.sects.asMap().computeIfAbsent(site, this::planSects) : Map.of();
             List<Candidate> candidates = new ArrayList<>();
@@ -129,12 +129,11 @@ public final class CultivationLocate {
                 }
                 for (ChunkPos root : roots) {
                     Candidate candidate = candidate(target, root, origin, originChunk, radius);
-                    if (candidate != null && (best == null || candidate.distance() <= best.distance()))
+                    if (candidate != null && (best == null || candidate.distanceSqr() <= best.distanceSqr()))
                         candidates.add(candidate);
                 }
             }
-            candidates.sort(Comparator.comparingDouble(Candidate::distance).thenComparingLong(candidate -> candidate.root().pack())
-                    .thenComparing(candidate -> candidate.target().id()));
+            candidates.sort(Comparator.comparingDouble(Candidate::distanceSqr).thenComparingLong(candidate -> candidate.root().pack()).thenComparing(candidate -> candidate.target().id()));
             if (candidates.isEmpty()) continue;
             SettlementLocateResults results = AtlasService.settlementLocateResults(level, site);
             for (Candidate candidate : candidates) {
@@ -160,10 +159,10 @@ public final class CultivationLocate {
                 || Math.abs(Math.floorDiv(root.z(), spacing) - Math.floorDiv(originChunk.z(), spacing)) > radius)
             return null;
         BlockPos position = target.placement().getLocatePos(root);
-        return new Candidate(target, root, position, distance(origin, position));
+        return new Candidate(target, root, position, distanceSqr(origin, position));
     }
 
-    public static double distance(BlockPos origin, BlockPos position) {
+    public static double distanceSqr(BlockPos origin, BlockPos position) {
         double x = (long) position.getX() - origin.getX(), z = (long) position.getZ() - origin.getZ();
         return x * x + z * z;
     }
@@ -173,7 +172,7 @@ public final class CultivationLocate {
         return radius * radius;
     }
 
-    private Set<Identifier> starts(CultivationRealm generator, ServerLevel level, SettlementLocateResults results, ChunkPos root, boolean natural) {
+    private Set<Identifier> starts(CultivationRealmChunkGenerator generator, ServerLevel level, SettlementLocateResults results, ChunkPos root, boolean natural) {
         ServerChunkCache chunks = level.getChunkSource();
         Registry<Structure> registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         ChunkAccess loaded = chunks.getChunkNow(root.x(), root.z());
@@ -200,7 +199,7 @@ public final class CultivationLocate {
     private static Set<Identifier> readStarts(ChunkAccess chunk, Registry<Structure> registry) {
         Set<Identifier> starts = new HashSet<>();
         for (StructureStart start : chunk.getAllStarts().values()) {
-            if (!start.isValid() || SectRetreatPiece.isLegacyStart(start)) continue;
+            if (!start.isValid()) continue;
             Identifier id = registry.getKey(start.getStructure());
             if (id != null) starts.add(id);
         }
@@ -221,7 +220,7 @@ public final class CultivationLocate {
             return null;
         Set<Identifier> starts = new HashSet<>();
         chunk.getCompoundOrEmpty("structures").getCompoundOrEmpty("starts").forEach((key, tag) -> {
-            if (tag instanceof CompoundTag start && !start.getListOrEmpty("Children").isEmpty() && !SectRetreatPiece.isLegacyStart(start)) {
+            if (tag instanceof CompoundTag start && !start.getListOrEmpty("Children").isEmpty()) {
                 Identifier id = Identifier.tryParse(key);
                 if (id != null) starts.add(id);
             }

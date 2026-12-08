@@ -33,11 +33,8 @@ public final class OceanWorldCarver extends WorldCarver<CarverConfiguration> {
     }
 
     @Override
-    public boolean carve(@NonNull CarvingContext context, @NonNull CarverConfiguration config, @NonNull ChunkAccess chunk,
-                         @NonNull Function<BlockPos, Holder<Biome>> biomeGetter, @NonNull RandomSource random, @NonNull Aquifer aquifer,
-                         @NonNull ChunkPos source, @NonNull CarvingMask mask) {
-        if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION
-                || !(context.randomState().sampler().continentalness() instanceof CultivationRealmTerrain))
+    public boolean carve(@NonNull CarvingContext context, @NonNull CarverConfiguration config, @NonNull ChunkAccess chunk, @NonNull Function<BlockPos, Holder<Biome>> biomeGetter, @NonNull RandomSource random, @NonNull Aquifer aquifer, @NonNull ChunkPos source, @NonNull CarvingMask mask) {
+        if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION || !(context.randomState().sampler().continentalness() instanceof CultivationRealmTerrain))
             return false;
         int centerX = source.getBlockX(random.nextInt(16)), centerZ = source.getBlockZ(random.nextInt(16));
         double length = 14 + 10 * random.nextDouble(), width = 8 + 5 * random.nextDouble();

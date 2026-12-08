@@ -14,19 +14,19 @@ import net.minecraft.network.chat.Component;
 import java.util.EnumMap;
 import java.util.Map;
 
-final class AtlasSettingsScreen extends OptionsSubScreen {
+public final class AtlasSettingsScreen extends OptionsSubScreen {
     private static final Zoom[] ZOOM_LEVELS = Zoom.values();
     private static final OptionInstance.IntRange LEVEL_RANGE = new OptionInstance.IntRange(0, ZOOM_LEVELS.length - 1, false);
     private final ContinentMapScreen map;
     private final Map<Element, OptionInstance<Integer>> controls = new EnumMap<>(Element.class);
     private boolean returning;
 
-    AtlasSettingsScreen(ContinentMapScreen map, Options options) {
+    public AtlasSettingsScreen(ContinentMapScreen map, Options options) {
         super(map, options, Component.translatable("atlas.sect.settings.title"));
         this.map = map;
     }
 
-    ContinentMapScreen map() {
+    public ContinentMapScreen map() {
         return this.map;
     }
 
@@ -63,11 +63,10 @@ final class AtlasSettingsScreen extends OptionsSubScreen {
     @Override
     protected void addFooter() {
         LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
-        footer.addChild(Button.builder(Component.translatable("atlas.sect.settings.reset"),
-                button -> this.controls.forEach((element, option) -> {
-                    option.set(element.defaultZoom().ordinal());
-                    this.resetOption(option);
-                })).width(96).build());
+        footer.addChild(Button.builder(Component.translatable("atlas.sect.settings.reset"), _ -> this.controls.forEach((element, option) -> {
+            option.set(element.defaultZoom().ordinal());
+            this.resetOption(option);
+        })).width(96).build());
         footer.addChild(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose()).width(96).build());
     }
 

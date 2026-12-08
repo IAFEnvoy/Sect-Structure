@@ -37,8 +37,7 @@ final class CultivationRealmRelief {
         double rugged = lowland + foothills + ridge + boundary + mountainDetail + desertWeight * dunes;
         double open = CultivationRealmPlan.smooth((at(this.shoulders, x - 340, z + 780, 1180) + .48) / .58);
         double basin = open * (1 - CultivationRealmPlan.smooth((ridge + boundary * .5 - 34) / 46));
-        double plain = 20 + 4 * at(this.hills, x, z, 1600) + 1.5 * rolling + .7 * fine
-                + .33 * ridge + .55 * boundary + desertWeight * (.8 + .55 * grain);
+        double plain = 20 + 4 * at(this.hills, x, z, 1600) + 1.5 * rolling + .7 * fine + .33 * ridge + .55 * boundary + desertWeight * (.8 + .55 * grain);
         return Math.max(5, rugged + (plain - rugged) * basin);
     }
 
@@ -60,16 +59,12 @@ final class CultivationRealmRelief {
 
     private double seafloor(int x, int z, double scale) {
         double basin = at(this.gullies, x, z, scale * .7);
-        return 5 * at(this.hills, x, z, scale) + 1.4 * at(this.shoulders, x, z, 85)
-                - 2.5 * CultivationRealmPlan.smooth((basin + .25) / .9);
+        return 5 * at(this.hills, x, z, scale) + 1.4 * at(this.shoulders, x, z, 85) - 2.5 * CultivationRealmPlan.smooth((basin + .25) / .9);
     }
 
     double island(int x, int z, double coast) {
         double inland = CultivationRealmPlan.smooth(coast / 82);
-        return Math.max(
-                0,
-                Math.min(50, coast * .24)
-                        + inland * (7 * at(this.hills, x, z, 150) + 1.5 * at(this.gullies, x, z, 58)));
+        return Math.max(0, Math.min(50, coast * .24) + inland * (7 * at(this.hills, x, z, 150) + 1.5 * at(this.gullies, x, z, 58)));
     }
 
     double climateEdge(int x, int z) {
@@ -81,8 +76,7 @@ final class CultivationRealmRelief {
     }
 
     boolean forestPatch(int x, int z) {
-        return at(this.shoulders, x - 1800, z + 2300, 650)
-                + .24 * at(this.hills, x, z, 170) > -.10;
+        return at(this.shoulders, x - 1800, z + 2300, 650) + .24 * at(this.hills, x, z, 170) > -.10;
     }
 
     private static double at(SimplexNoise noise, double x, double z, double length) {

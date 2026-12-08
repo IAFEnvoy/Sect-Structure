@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePlacementTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;

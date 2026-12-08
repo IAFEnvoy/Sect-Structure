@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.terrain;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
 import net.minecraft.core.BlockPos;
@@ -59,10 +59,6 @@ public final class SectTerraceEdge extends StructurePiece {
     public SectTerraceEdge(CompoundTag tag) {
         super(SectStructurePieceTypes.TERRACE_EDGE.get(), tag);
         this.width = tag.getBooleanOr("building", false) ? BUILDING_WIDTH : tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
-        if (this.boundingBox.getYSpan() == MAX_RELIEF + 1) {
-            BoundingBox box = this.boundingBox;
-            this.boundingBox = new BoundingBox(box.minX(), box.minY() - MAX_RELIEF, box.minZ(), box.maxX(), box.maxY(), box.maxZ());
-        }
     }
 
     @Override

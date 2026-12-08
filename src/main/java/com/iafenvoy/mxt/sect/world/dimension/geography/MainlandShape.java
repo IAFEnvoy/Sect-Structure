@@ -43,30 +43,16 @@ final class MainlandShape {
             double x = parent.x + .70 * length * Math.cos(direction),
                     z = parent.z + .70 * length * Math.sin(direction);
             double divisor = Math.max(1, Math.hypot(x, z) / .94);
-            this.masses[i] =
-                    new Ellipse(
-                            x / divisor,
-                            z / divisor,
-                            length,
-                            random.nextDouble(.32, .54),
-                            direction);
+            this.masses[i] = new Ellipse(x / divisor, z / divisor, length, random.nextDouble(.32, .54), direction);
         }
         int bays = random.nextInt(1, 4);
         this.inlets = new Ellipse[bays + (random.nextBoolean() ? 1 : 0)];
         for (int i = 0; i < bays; i++) {
             double direction = angle + random.nextDouble() * Math.TAU;
-            this.inlets[i] =
-                    new Ellipse(
-                            1.14 * Math.cos(direction),
-                            1.14 * Math.sin(direction),
-                            random.nextDouble(.68, .98),
-                            random.nextDouble(.12, .26),
-                            direction + random.nextDouble(-.31, .31));
+            this.inlets[i] = new Ellipse(1.14 * Math.cos(direction), 1.14 * Math.sin(direction), random.nextDouble(.68, .98), random.nextDouble(.12, .26), direction + random.nextDouble(-.31, .31));
         }
-        if (this.inlets.length > bays) {
-            this.inlets[bays] =
-                    new Ellipse(.36 * Math.cos(angle), .36 * Math.sin(angle), .17, .09, angle + .7);
-        }
+        if (this.inlets.length > bays)
+            this.inlets[bays] = new Ellipse(.36 * Math.cos(angle), .36 * Math.sin(angle), .17, .09, angle + .7);
         XoroshiroRandomSource source = new XoroshiroRandomSource(random.nextLong());
         for (int i = 0; i < this.octaves.length; i++) this.octaves[i] = new SimplexNoise(source);
         this.lakes = Suppliers.memoize(() -> new InlandLakes(this, -this.bound, this.bound, -this.bound, this.bound));
@@ -110,9 +96,7 @@ final class MainlandShape {
         for (Ellipse cut : this.inlets) inlet = Math.max(inlet, cut.distance(u, v));
         double noise = 0, amplitude = .145, frequency = 1.47;
         for (SimplexNoise octave : this.octaves) {
-            noise +=
-                    amplitude
-                            * octave.getValue(octave.xo + u * frequency, octave.yo + v * frequency);
+            noise += amplitude * octave.getValue(octave.xo + u * frequency, octave.yo + v * frequency);
             amplitude *= .48;
             frequency *= 2.05;
         }

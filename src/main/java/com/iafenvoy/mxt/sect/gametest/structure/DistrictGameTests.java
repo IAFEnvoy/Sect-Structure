@@ -3,7 +3,7 @@ package com.iafenvoy.mxt.sect.gametest.structure;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePlacementTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
 import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;

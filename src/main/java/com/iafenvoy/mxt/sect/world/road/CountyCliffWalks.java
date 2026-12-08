@@ -20,8 +20,7 @@ final class CountyCliffWalks {
     record Ledge(Direction wall, int lower, int upper, int preferred) {
         Tile tile(SectStairway.Row row, BlockPos tile) {
             int along = this.wall.getAxis() == Direction.Axis.X ? row.center().getZ() : row.center().getX();
-            int across = (tile.getX() - row.center().getX()) * this.wall.getStepX()
-                    + (tile.getZ() - row.center().getZ()) * this.wall.getStepZ();
+            int across = (tile.getX() - row.center().getX()) * this.wall.getStepX() + (tile.getZ() - row.center().getZ()) * this.wall.getStepZ();
             int braceDepth = Math.floorMod(along, BRACE_SPACING) == 0 ? 1 + row.halfWidth() + across : 0;
             return new Tile(this.wall, braceDepth);
         }

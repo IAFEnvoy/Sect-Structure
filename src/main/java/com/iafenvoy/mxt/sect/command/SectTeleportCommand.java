@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.command;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -56,7 +56,7 @@ public final class SectTeleportCommand {
 
     private static int teleport(CommandSourceStack source, ServerLevel level, Collection<ServerPlayer> players) throws CommandSyntaxException {
         ServerChunkCache chunks = level.getChunkSource();
-        if (!(chunks.getGenerator() instanceof CultivationRealm)) throw WRONG_DIMENSION.create();
+        if (!(chunks.getGenerator() instanceof CultivationRealmChunkGenerator)) throw WRONG_DIMENSION.create();
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(chunks.randomState().sampler());
         CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
         for (ServerPlayer player : players) {

@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;

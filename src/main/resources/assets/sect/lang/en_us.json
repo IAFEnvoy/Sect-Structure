@@ -85,7 +85,6 @@
   "atlas.sect.boundary": "Domain border",
   "atlas.sect.sect_count": "Sects: %s",
   "atlas.sect.sect_count_hint": "Click to toggle sect markers. Zoom in for smaller sects. Light icons are estimates.",
-  "atlas.sect.sect_retreat": "Small sect retreat",
   "atlas.sect.pin": "Map pin",
   "atlas.sect.pin_hint": "Click to show or hide your saved pins.",
   "atlas.sect.fit": "Fit",

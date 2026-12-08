@@ -4,7 +4,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
@@ -35,7 +35,6 @@ import java.util.*;
 import java.util.function.Predicate;
 
 public final class CountyRoads {
-    public static final int LOCAL_PLAN_VERSION = 26;
     public static final int PLAN_VERSION = 31;
     private static final ResourceKey<Structure> COUNTY = ResourceKey.create(Registries.STRUCTURE, Sect.id("county"));
     static final ResourceKey<Structure> ROAD = ResourceKey.create(Registries.STRUCTURE, Sect.id("county_road"));
@@ -120,7 +119,7 @@ public final class CountyRoads {
                                                @Nullable ChunkPos village) {
         List<BoundingBox> obstacles = new ArrayList<>(SectStructureSpacing.roadObstacles(context, state, area, village));
         obstacles.addAll(LargeSectStructure.roadReservations(context, area));
-        CountySiting sites = ((CultivationRealm) context.chunkGenerator()).settlements(context.registryAccess(), state).countySites();
+        CountySiting sites = ((CultivationRealmChunkGenerator) context.chunkGenerator()).settlements(context.registryAccess(), state).countySites();
         int reach = Math.max(area.getXSpan(), area.getZSpan()) / 2 + COUNTY_SEARCH_MARGIN + 32;
         for (Map.Entry<Long, BlockPos> entry : sites.nearby(county, site, area.getCenter(), reach)) {
             BlockPos center = entry.getValue();
@@ -173,7 +172,7 @@ public final class CountyRoads {
         }
     }
 
-    public static Preview preview(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+    public static Preview preview(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
                                   LevelHeightAccessor height, StructureTemplateManager templates,
                                   CultivationRealmPlan geography, CultivationRealmPlan.Site site) {
         Holder<Structure> county = county(registries);
@@ -184,7 +183,7 @@ public final class CountyRoads {
         return atGates(generator, registries, state, height, templates, geography, site, rough);
     }
 
-    static Preview atGates(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+    static Preview atGates(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
                            LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography,
                            CultivationRealmPlan.Site site, Preview rough) {
         Holder<Structure> county = county(registries);
@@ -259,7 +258,7 @@ public final class CountyRoads {
         return link.segments.stream().mapToDouble(s -> Math.hypot(s.toX() - s.fromX(), s.toZ() - s.fromZ())).sum();
     }
 
-    private static List<End> forecastGates(CityStructure county, CultivationRealm generator, RegistryAccess registries,
+    private static List<End> forecastGates(CityStructure county, CultivationRealmChunkGenerator generator, RegistryAccess registries,
                                            ChunkGeneratorStructureState state, LevelHeightAccessor height,
                                            StructureTemplateManager templates, ChunkPos root, BlockPos center, List<Vec3> roads) {
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(),
@@ -268,21 +267,6 @@ public final class CountyRoads {
             Direction direction = CityStructure.facing(socket);
             return new End(socket.info().pos().atY(0).relative(direction, GATE_APPROACH_LENGTH), direction);
         }).toList();
-    }
-
-    public static List<AtlasRoadSegment> traceToCountyGates(List<AtlasRoadSegment> trace) {
-        if (trace.isEmpty()) return trace;
-        AtlasRoadSegment first = trace.getFirst(), last = trace.getLast();
-        ArrayList<AtlasRoadSegment> result = new ArrayList<>(trace);
-        int x = Integer.compare(first.toX(), first.fromX()), z = Integer.compare(first.toZ(), first.fromZ());
-        if (x == 0 || z == 0) result.set(0, new AtlasRoadSegment(first.fromX() - x * GATE_APPROACH_LENGTH,
-                first.fromZ() - z * GATE_APPROACH_LENGTH, first.toX(), first.toZ()));
-        x = Integer.compare(last.toX(), last.fromX());
-        z = Integer.compare(last.toZ(), last.fromZ());
-        AtlasRoadSegment end = result.getLast();
-        if (x == 0 || z == 0) result.set(result.size() - 1, new AtlasRoadSegment(end.fromX(), end.fromZ(),
-                end.toX() + x * GATE_APPROACH_LENGTH, end.toZ() + z * GATE_APPROACH_LENGTH));
-        return List.copyOf(result);
     }
 
     private static List<AtlasRoadSegment> trace(List<BlockPos> turns) {
@@ -300,7 +284,7 @@ public final class CountyRoads {
                 .anyMatch(grid -> grid.isStructureChunk(state, root.x(), root.z()));
     }
 
-    static Preview roadForecast(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+    static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
                                 CultivationRealmPlan.Site site) {
         Holder<Structure> county = county(registries);
         if (county == null) return Preview.EMPTY;
@@ -309,7 +293,7 @@ public final class CountyRoads {
         return roadForecast(generator, registries, sites, county, survey, site);
     }
 
-    private static Preview roadForecast(CultivationRealm generator, RegistryAccess registries, CountySiting sites,
+    private static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, CountySiting sites,
                                         Holder<Structure> county, CultivationRealmPlan survey, CultivationRealmPlan.Site site) {
         Map<Long, BlockPos> centers = sites.survey(county, site);
         if (generator.countyRoadMaxDistance() == 0 || registries.lookupOrThrow(Registries.STRUCTURE).get(ROAD).isEmpty())
@@ -384,7 +368,7 @@ public final class CountyRoads {
 
     private static Settlement settlement(Structure.GenerationContext context, ChunkGeneratorStructureState state) {
         return COUNTIES.asMap().computeIfAbsent(new Key(context.chunkGenerator(), context.registryAccess(), state, context.chunkPos()), ignored -> {
-            CultivationSettlements plan = ((CultivationRealm) context.chunkGenerator()).settlements(context.registryAccess(), state);
+            CultivationSettlements plan = ((CultivationRealmChunkGenerator) context.chunkGenerator()).settlements(context.registryAccess(), state);
             return plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager()).map(choice -> {
                 List<StructurePiece> pieces = choice.pieces().pieces();
                 return new Settlement(pieces.stream().filter(piece -> !(piece instanceof SectTerraceEdge))

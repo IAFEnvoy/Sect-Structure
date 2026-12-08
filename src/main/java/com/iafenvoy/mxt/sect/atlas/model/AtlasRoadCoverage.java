@@ -9,38 +9,16 @@ import java.util.function.Predicate;
 
 public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegment> unpaved,
                                 List<AtlasRoadSegment> ferries) {
-    private static final int FORECAST_TOLERANCE = 18;
     private static final int MAX_FIT_SHIFT = 128;
     private static final int SHORE_SAMPLE_STEP = 8;
 
-    public AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegment> unpaved) {
-        this(paved, unpaved, List.of());
-    }
-
-    public static AtlasRoadCoverage forDisplay(List<AtlasRoadSegment> trace, List<Long> chunks, boolean showUnpaved) {
-        AtlasRoadCoverage coverage = split(trace, chunks);
-        return new AtlasRoadCoverage(coverage.paved(), showUnpaved ? coverage.unpaved() : List.of());
-    }
-
     public static AtlasRoadCoverage forDisplay(List<AtlasRoadSegment> trace, List<AtlasRoadSegment> forecast,
-                                               List<Long> chunks, boolean surveyed) {
-        return forDisplay(trace, forecast, chunks, surveyed, List.of());
-    }
-
-    public static AtlasRoadCoverage forDisplay(List<AtlasRoadSegment> trace, List<AtlasRoadSegment> forecast,
-                                               List<Long> chunks, boolean surveyed, Collection<AtlasFootprint> villages) {
-        return forDisplay(trace, forecast, chunks, surveyed, villages, _ -> false);
-    }
-
-    public static AtlasRoadCoverage forDisplay(List<AtlasRoadSegment> trace, List<AtlasRoadSegment> forecast,
-                                               List<Long> chunks, boolean surveyed, Collection<AtlasFootprint> villages,
-                                               LongPredicate checked) {
-        if (!surveyed && forecast.isEmpty()) return forDisplay(trace, chunks, false);
+                                               Collection<AtlasFootprint> villages, LongPredicate checked) {
         List<AtlasRoadSegment> connected = AtlasVillageRoads.connect(trace, villages);
         List<AtlasRoadSegment> pending = remainingForecast(uncheckedCrossings(forecast, checked), connected);
         ArrayList<AtlasRoadSegment> pale = new ArrayList<>();
         for (AtlasRoadSegment segment : pending)
-            splitSegment(segment, checked, false, List.of(), pale);
+            appendUnchecked(segment, checked, pale);
         return new AtlasRoadCoverage(connected.stream().filter(segment -> !segment.ferry()).toList(),
                 List.copyOf(pale), trace.stream().filter(AtlasRoadSegment::ferry).toList());
     }
@@ -197,74 +175,7 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
         return result;
     }
 
-    public static List<AtlasRoadSegment> simplifyForecast(List<AtlasRoadSegment> trace) {
-        if (trace.size() < 2) return trace;
-        ArrayList<AtlasRoadSegment> result = new ArrayList<>();
-        for (int start = 0; start < trace.size(); ) {
-            AtlasRoadSegment segment = trace.get(start);
-            int end = start + 1;
-            if (!segment.ferry()) {
-                while (end < trace.size()) {
-                    AtlasRoadSegment previous = trace.get(end - 1);
-                    AtlasRoadSegment next = trace.get(end);
-                    if (next.ferry() || previous.toX() != next.fromX() || previous.toZ() != next.fromZ()) break;
-                    end++;
-                }
-            }
-            if (end == start + 1) result.add(segment);
-            else simplifyRun(trace, start, end, result);
-            start = end;
-        }
-        return List.copyOf(result);
-    }
-
-    private record Range(int start, int end) {
-    }
-
-    private static void simplifyRun(List<AtlasRoadSegment> trace, int start, int end, List<AtlasRoadSegment> output) {
-        ArrayDeque<Range> ranges = new ArrayDeque<>();
-        ranges.push(new Range(start, end));
-        while (!ranges.isEmpty()) {
-            Range range = ranges.pop();
-            AtlasRoadSegment first = trace.get(range.start());
-            AtlasRoadSegment last = trace.get(range.end() - 1);
-            double dx = (double) last.toX() - first.fromX(), dz = (double) last.toZ() - first.fromZ();
-            double lengthSquared = dx * dx + dz * dz;
-            double farthest = FORECAST_TOLERANCE * FORECAST_TOLERANCE;
-            int split = -1;
-            for (int i = range.start(); i < range.end() - 1; i++) {
-                AtlasRoadSegment point = trace.get(i);
-                double x = (double) point.toX() - first.fromX(), z = (double) point.toZ() - first.fromZ();
-                double t = lengthSquared == 0 ? 0 : Math.clamp((x * dx + z * dz) / lengthSquared, 0, 1);
-                double offX = x - t * dx, offZ = z - t * dz;
-                double distance = offX * offX + offZ * offZ;
-                if (distance > farthest) {
-                    farthest = distance;
-                    split = i + 1;
-                }
-            }
-            if (split >= 0) {
-                ranges.push(new Range(split, range.end()));
-                ranges.push(new Range(range.start(), split));
-            } else if (lengthSquared > 0) {
-                output.add(new AtlasRoadSegment(first.fromX(), first.fromZ(), last.toX(), last.toZ()));
-            } else {
-                output.addAll(trace.subList(range.start(), range.end()));
-            }
-        }
-    }
-
-    public static AtlasRoadCoverage split(List<AtlasRoadSegment> trace, List<Long> chunks) {
-        if (chunks.isEmpty()) return new AtlasRoadCoverage(List.of(), trace);
-        HashSet<Long> visited = new HashSet<>(chunks);
-        ArrayList<AtlasRoadSegment> paved = new ArrayList<>();
-        ArrayList<AtlasRoadSegment> unpaved = new ArrayList<>();
-        for (AtlasRoadSegment segment : trace) splitSegment(segment, visited::contains, true, paved, unpaved);
-        return new AtlasRoadCoverage(paved, unpaved);
-    }
-
-    private static void splitSegment(AtlasRoadSegment segment, LongPredicate coveredChunk, boolean keepCovered,
-                                     List<AtlasRoadSegment> coveredParts, List<AtlasRoadSegment> remainingParts) {
+    private static void appendUnchecked(AtlasRoadSegment segment, LongPredicate checked, List<AtlasRoadSegment> remainingParts) {
         if (segment.ferry()) {
             remainingParts.add(segment);
             return;
@@ -282,13 +193,13 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
             if (to <= from) continue;
             double middle = (from + to) * .5;
             int x = (int) Math.floor(segment.fromX() + dx * middle), z = (int) Math.floor(segment.fromZ() + dz * middle);
-            boolean nextCovered = coveredChunk.test(ChunkPos.pack(x >> 4, z >> 4));
+            boolean nextCovered = checked.test(ChunkPos.pack(x >> 4, z >> 4));
             if (covered == nextCovered) continue;
-            if (!covered || keepCovered) append(covered ? coveredParts : remainingParts, segment, start, from);
+            if (!covered) append(remainingParts, segment, start, from);
             start = from;
             covered = nextCovered;
         }
-        if (!covered || keepCovered) append(covered ? coveredParts : remainingParts, segment, start, 1);
+        if (!covered) append(remainingParts, segment, start, 1);
     }
 
     private static void crossings(int from, int to, List<Double> boundaries) {

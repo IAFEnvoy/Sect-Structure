@@ -787,5 +787,4 @@ public final class SectTerrain {
 
     private record Link(int from, int to, BlockPos start, BlockPos end, Direction heading, Direction destinationExit) {
     }
-
 }

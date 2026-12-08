@@ -28,8 +28,7 @@ final class CountyBridgeSpans {
         }
 
         int height(int row) {
-            return this.deck + (int) Math.round((this.farDeck - this.deck) * (double) (row - this.firstBank)
-                    / (this.lastBank - this.firstBank));
+            return this.deck + (int) Math.round((this.farDeck - this.deck) * (double) (row - this.firstBank) / (this.lastBank - this.firstBank));
         }
     }
 
@@ -45,8 +44,8 @@ final class CountyBridgeSpans {
                 water = Math.max(water, next.land().water());
                 bed = Math.min(bed, next.land().bed());
             }
-            if (first == 0 || last == rows.size() - 1 || last - first + 1 > maxLength
-                    || rows.get(first).center().distSqr(rows.get(last).center()) > maxLength * maxLength) return null;
+            if (first == 0 || last == rows.size() - 1 || last - first + 1 > maxLength || rows.get(first).center().distSqr(rows.get(last).center()) > maxLength * maxLength)
+                return null;
             for (int row = first; row <= last; row++) {
                 BlockPos center = rows.get(row).center();
                 if (!terrain.allowsCountyBridge(center.getX(), center.getZ())) return null;

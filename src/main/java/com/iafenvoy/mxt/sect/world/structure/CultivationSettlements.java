@@ -3,7 +3,7 @@ package com.iafenvoy.mxt.sect.world.structure;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.api.SectInfo;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.county.CountySiting;
@@ -46,7 +46,7 @@ public final class CultivationSettlements {
     private record FallbackKey(ChunkPos root, int minY, int height, StructureTemplateManager templates) {
     }
 
-    private final CultivationRealm generator;
+    private final CultivationRealmChunkGenerator generator;
     private final RegistryAccess registries;
     private final ChunkGeneratorStructureState state;
     private final List<Holder<StructureSet>> sets, counties;
@@ -58,7 +58,7 @@ public final class CultivationSettlements {
     private final Cache<FallbackKey, Optional<Choice>> fallbacks = CacheBuilder.newBuilder().maximumSize(512)
             .expireAfterAccess(Duration.ofMinutes(5)).build();
 
-    public CultivationSettlements(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
+    public CultivationSettlements(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
         this.generator = generator;
         this.registries = registries;
         this.state = state;

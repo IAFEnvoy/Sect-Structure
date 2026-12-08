@@ -26,8 +26,7 @@ public final class PlateCartography {
         int reach = region.reach();
         for (int z = 0; z < SIZE; z++)
             for (int x = 0; x < SIZE; x++)
-                if (Math.abs(centerX + offset(x, reach)) >= Level.MAX_LEVEL_SIZE
-                        || Math.abs(centerZ + offset(z, reach)) >= Level.MAX_LEVEL_SIZE)
+                if (Math.abs(centerX + offset(x, reach)) >= Level.MAX_LEVEL_SIZE || Math.abs(centerZ + offset(z, reach)) >= Level.MAX_LEVEL_SIZE)
                     land[z * SIZE + x] = OUTSIDE;
         double scale = SIZE / (2.0 * reach);
         for (ContinentOutline continent : continents) {

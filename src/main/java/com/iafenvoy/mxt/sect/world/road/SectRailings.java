@@ -79,8 +79,7 @@ final class SectRailings {
         for (Direction direction : Direction.Plane.HORIZONTAL)
             if ((connections & connection(direction)) != 0)
                 state = state.setValue(CrossCollisionBlock.PROPERTY_BY_DIRECTION.get(direction), true);
-        if (level.setBlock(position, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE)
-                && level instanceof WorldGenRegion region)
+        if (level.setBlock(position, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE) && level instanceof WorldGenRegion region)
             region.getChunk(position).markPosForPostprocessing(position);
     }
 

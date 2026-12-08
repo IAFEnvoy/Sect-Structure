@@ -86,8 +86,7 @@ public final class SectPaving {
         Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
             Structure structure = entry.getKey();
-            if (!(structure instanceof CountyRoadStructure || structure instanceof CityStructure)
-                    && !structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES))
+            if (!(structure instanceof CountyRoadStructure || structure instanceof CityStructure) && !structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES))
                 continue;
             for (LongIterator references = entry.getValue().iterator(); references.hasNext(); ) {
                 ChunkPos origin = ChunkPos.unpack(references.nextLong());
@@ -102,8 +101,7 @@ public final class SectPaving {
     private static boolean matchesPaving(@Nullable StructureStart start, BlockPos pos, Predicate<StructurePiece> matches) {
         int x = pos.getX(), z = pos.getZ();
         return start != null && start.isValid() && start.getBoundingBox().intersects(x, z, x, z)
-                && start.getPieces().stream().anyMatch(piece ->
-                piece.getBoundingBox().intersects(x, z, x, z) && matches.test(piece));
+                && start.getPieces().stream().anyMatch(piece -> piece.getBoundingBox().intersects(x, z, x, z) && matches.test(piece));
     }
 
     private static boolean hasDeck(StructurePiece piece, BlockPos deck) {

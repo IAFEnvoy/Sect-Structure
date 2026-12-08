@@ -4,7 +4,7 @@ import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
@@ -125,7 +125,7 @@ public final class SectStructureSpacing {
     private List<BoundingBox> roadFootprints(Holder<StructureSet> set, ChunkGeneratorStructureState state, ChunkPos root) {
         if (!set.value().placement().isStructureChunk(state, root.x(), root.z())
                 || !CultivationSiting.permitsNaturalStructure(this.context, root)) return List.of();
-        Optional<CultivationSettlements.Choice> choice = this.context.chunkGenerator() instanceof CultivationRealm realm
+        Optional<CultivationSettlements.Choice> choice = this.context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm
                 && CultivationSettlements.managed(set)
                 ? realm.settlements(this.context.registryAccess(), state).roadObstacle(set, root,
                 this.context.heightAccessor(), this.context.structureTemplateManager())
@@ -167,7 +167,7 @@ public final class SectStructureSpacing {
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         return footprint.stream().allMatch(box -> spacing.clear(box, BuiltinStructureSets.VILLAGES, 0, context.chunkPos())
                 && spacing.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0)
-                && (context.chunkGenerator() instanceof CultivationRealm || LOCAL_SECTS.stream().allMatch(key -> spacing.clear(box, key, 0))));
+                && (context.chunkGenerator() instanceof CultivationRealmChunkGenerator || LOCAL_SECTS.stream().allMatch(key -> spacing.clear(box, key, 0))));
     }
 
     public static boolean clearCity(Structure.GenerationContext context, BoundingBox footprint) {
@@ -228,7 +228,7 @@ public final class SectStructureSpacing {
         if (!placement.applyAdditionalChunkRestrictions(chunk.x(), chunk.z(), this.context.seed())
                 || !CultivationSiting.permitsNaturalStructure(this.context, chunk)) return List.of();
         boolean outpost = set.is(BuiltinStructureSets.PILLAGER_OUTPOSTS);
-        if (set.is(BuiltinStructureSets.VILLAGES) && this.context.chunkGenerator() instanceof CultivationRealm) {
+        if (set.is(BuiltinStructureSets.VILLAGES) && this.context.chunkGenerator() instanceof CultivationRealmChunkGenerator) {
             if (!placement.applyInteractionsWithOtherStructures(this.placementState.get(), chunk.x(), chunk.z()))
                 return List.of();
             return CultivationSettlements.select(set.value(), this.context.seed(), chunk, structure -> this.candidate(chunk, structure))

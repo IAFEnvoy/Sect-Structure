@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructureTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.road.SectStreetLayout;
 import com.iafenvoy.mxt.sect.world.structure.SectJigsawStart;

@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.placement;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePlacementTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;

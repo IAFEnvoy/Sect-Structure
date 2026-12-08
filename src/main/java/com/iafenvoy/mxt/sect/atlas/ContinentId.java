@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.atlas;
 
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmSettings;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.mojang.serialization.Codec;
@@ -23,7 +23,7 @@ public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension
     public static final Codec<ContinentId> CODEC = RecordCodecBuilder.create(i -> i.group(
             COORD.fieldOf("x").forGetter(ContinentId::x),
             COORD.fieldOf("z").forGetter(ContinentId::z),
-            Codec.intRange(0, CURRENT_LAYOUT).optionalFieldOf("layout", 0).forGetter(ContinentId::layout),
+            Codec.intRange(CURRENT_LAYOUT, CURRENT_LAYOUT).fieldOf("layout").forGetter(ContinentId::layout),
             Level.RESOURCE_KEY_CODEC.fieldOf("dimension").forGetter(ContinentId::dimension)
     ).apply(i, ContinentId::new));
     public static final StreamCodec<ByteBuf, ContinentId> STREAM = StreamCodec.composite(
@@ -34,19 +34,15 @@ public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension
             ContinentId::new);
 
     public ContinentId(int x, int z) {
-        this(x, z, CultivationRealm.DEFAULT_DIMENSION);
-    }
-
-    public ContinentId(int x, int z, int layout) {
-        this(x, z, layout, CultivationRealm.DEFAULT_DIMENSION);
+        this(x, z, CultivationRealmChunkGenerator.DEFAULT_DIMENSION);
     }
 
     public ContinentId(int x, int z, ResourceKey<Level> dimension) {
-        this(x, z, x == 0 && z == 0 ? 0 : CURRENT_LAYOUT, dimension);
+        this(x, z, CURRENT_LAYOUT, dimension);
     }
 
     public static ContinentId of(CultivationRealmPlan.Site site) {
-        return of(site, CultivationRealm.DEFAULT_DIMENSION);
+        return of(site, CultivationRealmChunkGenerator.DEFAULT_DIMENSION);
     }
 
     public static ContinentId of(CultivationRealmPlan.Site site, ResourceKey<Level> dimension) {
@@ -54,11 +50,11 @@ public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension
     }
 
     public boolean withinWorldGrid() {
-        return (this.layout == CURRENT_LAYOUT || this.x == 0 && this.z == 0)
+        return this.layout == CURRENT_LAYOUT
                 && Math.abs((long) this.x) <= MAX_GRID && Math.abs((long) this.z) <= MAX_GRID;
     }
 
     public String storageSuffix() {
-        return this.layout == CURRENT_LAYOUT ? LAYOUT_SUFFIX : "";
+        return this.x == 0 && this.z == 0 ? "" : LAYOUT_SUFFIX;
     }
 }

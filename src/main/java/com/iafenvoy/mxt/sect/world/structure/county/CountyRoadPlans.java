@@ -4,7 +4,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadCoverage;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
@@ -39,7 +39,7 @@ public final class CountyRoadPlans {
     private CountyRoadPlans() {
     }
 
-    public static CountyRoads.Preview forecast(CultivationRealm generator, RegistryAccess registries,
+    public static CountyRoads.Preview forecast(CultivationRealmChunkGenerator generator, RegistryAccess registries,
                                                ChunkGeneratorStructureState state, Site site) {
         return world(state).forecasts.asMap().computeIfAbsent(site, _ -> CountyRoads.roadForecast(generator, registries, state, site));
     }
@@ -48,12 +48,12 @@ public final class CountyRoadPlans {
         WORLDS.invalidate(state);
     }
 
-    public static CountyRoads.Preview gateForecast(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+    public static CountyRoads.Preview gateForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
                                                    LevelHeightAccessor height, StructureTemplateManager templates, Site site) {
         return gateLayout(generator, registries, state, height, templates, site).preview();
     }
 
-    private static Layout gateLayout(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+    private static Layout gateLayout(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
                                      LevelHeightAccessor height, StructureTemplateManager templates, Site site) {
         return world(state).layouts.asMap().computeIfAbsent(site, _ -> {
             CultivationRealmPlan survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
@@ -62,7 +62,7 @@ public final class CountyRoadPlans {
         });
     }
 
-    public static void generate(CultivationRealm generator, ChunkGeneratorStructureState state, ChunkAccess chunk,
+    public static void generate(CultivationRealmChunkGenerator generator, ChunkGeneratorStructureState state, ChunkAccess chunk,
                                 RegistryAccess registries, StructureTemplateManager templates) {
         ChunkPos pos = chunk.getPos();
         CultivationRealmPlan geography = CultivationRealmTerrain.plan(state.randomState().sampler());
@@ -88,7 +88,7 @@ public final class CountyRoadPlans {
             if (treads.isEmpty() && boats.isEmpty() && trace.isEmpty()) continue;
             CountyRoadMaterials materials = built.docks().isEmpty() ? local
                     : new CountyRoadMaterials(local.road(), local.timber(), built.docks());
-            SectStairway.CountyRoute route = new SectStairway.CountyRoute(section.county(), section.destination(), trace, CountyRoads.PLAN_VERSION, materials);
+            SectStairway.CountyRoute route = new SectStairway.CountyRoute(section.county(), section.destination(), trace, materials);
             int[] packed = treads.isEmpty() ? new int[0]
                     : SectStairway.countyRoadPiece(treads, occupied, route, built.columns()).packedTreads();
             List<CountyDock.Boat> moored = boats.stream()
@@ -167,7 +167,7 @@ public final class CountyRoadPlans {
             if (!site.equals(geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ()))) return Map.of();
             return this.paths.asMap().computeIfAbsent(root, _ -> {
                 Structure.GenerationContext context = CountyRoads.contextAt(source, root);
-                CultivationRealm realm = (CultivationRealm) context.chunkGenerator();
+                CultivationRealmChunkGenerator realm = (CultivationRealmChunkGenerator) context.chunkGenerator();
                 CultivationSettlements.Choice village = realm.settlements(context.registryAccess(), state).village(root, context.heightAccessor(),
                         context.structureTemplateManager()).orElse(null);
                 if (village == null) return Map.of();

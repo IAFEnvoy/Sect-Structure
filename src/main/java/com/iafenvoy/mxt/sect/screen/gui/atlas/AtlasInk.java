@@ -19,14 +19,9 @@ final class AtlasInk {
         Random random = new Random(seed);
         for (int z = 0; z < n; z++)
             for (int x = 0; x < n; x++) {
-                int i = z * n + x,
-                        owner = cells[2 * i],
-                        terrain = cells[2 * i + 1],
-                        theme = terrain & 3;
-                int west = x > 0 ? cells[2 * (i - 1)] : owner,
-                        north = z > 0 ? cells[2 * (i - n)] : owner;
-                int east = x + 1 < n ? cells[2 * (i + 1)] : owner,
-                        south = z + 1 < n ? cells[2 * (i + n)] : owner;
+                int i = z * n + x, owner = cells[2 * i], terrain = cells[2 * i + 1], theme = terrain & 3;
+                int west = x > 0 ? cells[2 * (i - 1)] : owner, north = z > 0 ? cells[2 * (i - n)] : owner;
+                int east = x + 1 < n ? cells[2 * (i + 1)] : owner, south = z + 1 < n ? cells[2 * (i + n)] : owner;
                 int color;
                 if (owner < ISLAND) {
                     color = owner == SHELF ? SHALLOW : (terrain & FAR_SEA) != 0 ? OPEN_WATER : SEA;
@@ -43,19 +38,14 @@ final class AtlasInk {
         // Jitter among cells; salt by continent so charts have distinct engraved marks.
         for (int row = 8; row < n - 8; row += 10)
             for (int col = 8; col < n - 8; col += 11) {
-                int x = col + random.nextInt(-3, 4),
-                        z = row + random.nextInt(-3, 4),
-                        at = 2 * (z * n + x);
+                int x = col + random.nextInt(-3, 4), z = row + random.nextInt(-3, 4), at = 2 * (z * n + x);
                 int owner = cells[at], terrain = cells[at + 1];
                 if (owner < ISLAND) {
                     if (random.nextInt(11) != 0 || cells[at - 8] != owner || cells[at + 8] != owner)
                         continue;
                     line(image, x - 3, z, x - 1, z - 1, 0xa0aa94);
                     line(image, x, z, x + 3, z, 0xa0aa94);
-                } else if (owner >= FIRST_DOMAIN
-                        && cells[at - 8] == owner
-                        && cells[at + 8] == owner
-                        && cells[at - 8 * n] == owner) {
+                } else if (owner >= FIRST_DOMAIN && cells[at - 8] == owner && cells[at + 8] == owner && cells[at - 8 * n] == owner) {
                     int theme = terrain & 3;
                     if ((terrain & RIDGE) != 0 || (theme == 3 && random.nextBoolean())) {
                         line(image, x - 4, z + 2, x, z - 4, 0x746a51);
@@ -78,18 +68,12 @@ final class AtlasInk {
     }
 
     private static int tint(int color, int n) {
-        return 0xff000000
-                | ((((color >> 16) & 255) + n) << 16)
-                | ((((color >> 8) & 255) + n) << 8)
-                | ((color & 255) + n);
+        return 0xff000000 | ((((color >> 16) & 255) + n) << 16) | ((((color >> 8) & 255) + n) << 8) | ((color & 255) + n);
     }
 
     private static void line(NativeImage image, int x, int y, int endX, int endY, int color) {
         int count = Math.max(Math.abs(endX - x), Math.abs(endY - y));
         for (int i = 0; i <= count; i++)
-            image.setPixel(
-                    x + Math.round((endX - x) * i / (float) count),
-                    y + Math.round((endY - y) * i / (float) count),
-                    0xff000000 | color);
+            image.setPixel(x + Math.round((endX - x) * i / (float) count), y + Math.round((endY - y) * i / (float) count), 0xff000000 | color);
     }
 }

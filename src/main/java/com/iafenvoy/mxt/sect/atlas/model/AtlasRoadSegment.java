@@ -8,7 +8,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 public record AtlasRoadSegment(int fromX, int fromZ, int toX, int toZ, boolean ferry) {
-    // The old survey stored axis-aligned lines under these field names.
+    // The serialized coordinates describe the ordered endpoints of the segment.
     public static final Codec<AtlasRoadSegment> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.INT.fieldOf("min_x").forGetter(AtlasRoadSegment::fromX),
             Codec.INT.fieldOf("min_z").forGetter(AtlasRoadSegment::fromZ),

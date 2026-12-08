@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.road;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.tags.BlockTags;
@@ -38,7 +38,7 @@ public final class SectRoadLamp extends StructurePiece {
 
     public SectRoadLamp(CompoundTag tag) {
         super(SectStructurePieceTypes.ROAD_LAMP.get(), tag);
-        this.wallOnly = tag.getBooleanOr("wall_only", false);
+        this.wallOnly = tag.getBoolean("wall_only").orElseThrow();
         this.bridge = tag.getBooleanOr("bridge", false);
     }
 

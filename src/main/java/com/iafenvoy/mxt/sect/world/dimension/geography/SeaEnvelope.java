@@ -11,8 +11,7 @@ final class SeaEnvelope {
     private final double[] radii = new double[DIRECTIONS];
     private final double innerRadius;
 
-    SeaEnvelope(MainlandShape mainland, List<CultivationRealmPlan.Island> islands,
-                double padding, double islandShelfWidth, int reach) {
+    SeaEnvelope(MainlandShape mainland, List<CultivationRealmPlan.Island> islands, double padding, double islandShelfWidth, int reach) {
         double[] x = new double[DIRECTIONS], z = new double[DIRECTIONS];
         double[] shore = new double[DIRECTIONS], support = new double[DIRECTIONS];
         for (int i = 0; i < DIRECTIONS; i++) {

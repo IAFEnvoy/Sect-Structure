@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.road;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
@@ -51,10 +51,10 @@ public final class SectGroundPiece extends StructurePiece {
 
     public SectGroundPiece(CompoundTag tag) {
         super(SectStructurePieceTypes.GROUND.get(), tag);
-        this.bottom = tag.getIntOr("bottom", this.boundingBox.minY() + SectTerrain.RETAINING_DEPTH);
-        this.deck = tag.getIntOr("deck", this.bottom + 1);
-        this.bridge = tag.getBooleanOr("bridge", false);
-        this.alongX = tag.getBooleanOr("along_x", this.boundingBox.getXSpan() > this.boundingBox.getZSpan());
+        this.bottom = tag.getInt("bottom").orElseThrow();
+        this.deck = tag.getInt("deck").orElseThrow();
+        this.bridge = tag.getBoolean("bridge").orElseThrow();
+        this.alongX = tag.getBoolean("along_x").orElseThrow();
         this.districtRoot = tag.getLong("district_root").map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 
@@ -90,8 +90,7 @@ public final class SectGroundPiece extends StructurePiece {
     }
 
     static int pavingUpdates(WorldGenLevel level) {
-        return level instanceof ServerLevel
-                ? Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE : Block.UPDATE_CLIENTS;
+        return level instanceof ServerLevel ? Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE : Block.UPDATE_CLIENTS;
     }
 
     static void prepareColumn(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int bottom, int deck, int top, boolean support) {

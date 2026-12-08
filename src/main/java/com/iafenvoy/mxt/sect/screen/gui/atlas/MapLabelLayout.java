@@ -26,11 +26,7 @@ final class MapLabelLayout {
                 int i = z * width + x, owner = pixels[i * 2];
                 int domain = owner - ContinentCartography.FIRST_DOMAIN;
                 if (domain < 0 || domain >= count) continue;
-                distance[i] =
-                        1
-                                + Math.min(
-                                pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0,
-                                pixels[(i - width) * 2] == owner ? distance[i - width] : 0);
+                distance[i] = 1 + Math.min(pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0, pixels[(i - width) * 2] == owner ? distance[i - width] : 0);
                 area[domain]++;
                 sumX[domain] += x;
                 sumZ[domain] += z;

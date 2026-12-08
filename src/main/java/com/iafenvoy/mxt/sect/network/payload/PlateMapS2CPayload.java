@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.network.payload;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasNeighbor;
 import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;

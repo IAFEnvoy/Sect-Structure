@@ -14,7 +14,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import java.util.*;
 
 /**
- * Reserved names survive unloading, failed legacy estimates, and changes to a site's physical layout.
+ * Reserved names survive unloading, failed forecasts, and changes to a site's physical layout.
  */
 public final class AtlasSectNames extends SavedData {
     private static final Codec<SectInfo.Id> ID = RecordCodecBuilder.create(i -> i.group(

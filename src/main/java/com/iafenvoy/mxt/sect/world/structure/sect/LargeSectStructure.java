@@ -5,7 +5,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo;
-import com.iafenvoy.mxt.sect.registry.structure.SectStructureTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.road.*;
@@ -89,18 +89,6 @@ public final class LargeSectStructure extends Structure {
 
     public boolean isPrimary() {
         return !this.district;
-    }
-
-    public OptionalLong districtRoot(GenerationContext context) {
-        Link link = SectPlacementLinks.get(context).forStructure(this);
-        if (link == null || !this.district) return OptionalLong.empty();
-        long districtChunk = context.chunkPos().pack();
-        for (ChunkPos root : link.candidateRoots(context.seed(), context.chunkPos(), true)) {
-            Optional<PlannedSite> planned = site(context, root, link, true);
-            if (planned.isPresent() && planned.get().districts().get(districtChunk) > 0)
-                return OptionalLong.of(root.pack());
-        }
-        return OptionalLong.empty();
     }
 
     CultivationSiting siting() {

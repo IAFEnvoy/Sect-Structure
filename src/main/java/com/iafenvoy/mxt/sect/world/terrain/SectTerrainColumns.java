@@ -4,7 +4,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.mixin.generation.NoiseBasedChunkGeneratorAccessor;
 import com.iafenvoy.mxt.sect.mixin.generation.NoiseChunkAccessor;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -36,7 +36,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
     SectTerrainColumns(Structure.GenerationContext context) {
         this.context = context;
         ChunkGenerator generator = context.chunkGenerator();
-        this.sampler = generator.getClass() == NoiseBasedChunkGenerator.class || generator instanceof CultivationRealm
+        this.sampler = generator.getClass() == NoiseBasedChunkGenerator.class || generator instanceof CultivationRealmChunkGenerator
                 ? new CellSampler((NoiseBasedChunkGenerator) generator) : null;
     }
 
@@ -58,7 +58,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
 
     @Override
     public boolean allowsCountyBridge(int x, int z) {
-        if (!(this.context.chunkGenerator() instanceof CultivationRealm)) return true;
+        if (!(this.context.chunkGenerator() instanceof CultivationRealmChunkGenerator)) return true;
         CultivationRealmPlan.Column column = CultivationRealmTerrain.plan(this.context.randomState().sampler()).sample(x, z);
         return !column.inlandLake() && !column.ocean();
     }

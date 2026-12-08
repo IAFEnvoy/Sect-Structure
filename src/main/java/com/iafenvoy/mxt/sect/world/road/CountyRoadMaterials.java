@@ -36,8 +36,7 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
 
         public static Dock between(BlockPos landing, BlockPos end, Identifier material) {
             int dx = end.getX() - landing.getX(), dz = end.getZ() - landing.getZ();
-            Direction outward = dx == 0 ? Direction.fromAxisAndDirection(Direction.Axis.Z, sign(dz))
-                    : Direction.fromAxisAndDirection(Direction.Axis.X, sign(dx));
+            Direction outward = dx == 0 ? Direction.fromAxisAndDirection(Direction.Axis.Z, sign(dz)) : Direction.fromAxisAndDirection(Direction.Axis.X, sign(dx));
             return new Dock(landing, outward, Math.abs(dx) + Math.abs(dz), material);
         }
 
@@ -58,8 +57,7 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
         List<Identifier> candidates = registry.get(use.tag(theme)).stream().flatMap(HolderSet.ListBacked::stream)
                 .flatMap(holder -> holder.unwrapKey().stream()).map(ResourceKey::identifier)
                 .sorted(Comparator.naturalOrder()).toList();
-        return candidates.isEmpty() ? use.fallback()
-                : candidates.get(Math.floorMod(HashCommon.murmurHash3(seed ^ use.ordinal()), candidates.size()));
+        return candidates.isEmpty() ? use.fallback() : candidates.get(Math.floorMod(HashCommon.murmurHash3(seed ^ use.ordinal()), candidates.size()));
     }
 
     public static CountyRoadMaterials forChunk(RegistryAccess access, CultivationRealmPlan geography, ChunkPos chunk, long seed) {

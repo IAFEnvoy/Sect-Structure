@@ -51,8 +51,7 @@ public final class AtlasInfrastructure extends SavedData {
         }
 
         public Optional<AtlasMarker> villageMarker(AtlasNameRules names, long seed, Identifier dimension) {
-            return this.village.map(value -> AtlasMarker.village(this.root, value.position(), value.bounds(),
-                    names.village(seed, dimension, ChunkPos.unpack(this.root))));
+            return this.village.map(value -> AtlasMarker.village(this.root, value.position(), value.bounds(), names.village(seed, dimension, ChunkPos.unpack(this.root))));
         }
     }
 
@@ -68,15 +67,7 @@ public final class AtlasInfrastructure extends SavedData {
     }
 
     public static SavedDataType<AtlasInfrastructure> type(ContinentId id, String suffix) {
-        return type(id, suffix, "infrastructure_v3");
-    }
-
-    public static SavedDataType<AtlasInfrastructure> legacyType(ContinentId id, String suffix) {
-        return type(id, suffix, "infrastructure");
-    }
-
-    private static SavedDataType<AtlasInfrastructure> type(ContinentId id, String suffix, String prefix) {
-        return new SavedDataType<>(Sect.id("atlas/" + prefix + "_" + id.x() + "_" + id.z() + suffix), AtlasInfrastructure::new, CODEC);
+        return new SavedDataType<>(Sect.id("atlas/infrastructure_v3_" + id.x() + "_" + id.z() + suffix), AtlasInfrastructure::new, CODEC);
     }
 
     public Iterable<Reading> readings() {

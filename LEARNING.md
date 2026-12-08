@@ -1,5 +1,9 @@
 # Sect 开发记录
 
+## 存档格式验收
+
+舆图和指南针绑定使用当前的 `layout` 及 `dimension` 字段。宗门勘测写入 `sects_v2`，区块再次加载时按实际分件收录。`cultivation_realm_names` 验证完整词库快照往返及旧字段拒绝，`cultivation_realm_atlas` 验证现行物品绑定，`city_county_road_atlas_coverage` 验证分段勘测、航线、材质及网络载荷往返。[命名与舆图回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java) · [道路勘测回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
+
 ## 世界生成积雪
 
 原版 `freeze_top_layer` 在结构落块后按 `MOTION_BLOCKING` 高度图放置雪层。排查时要同时检查结构落块结束时的清雪结果，以及这个特征运行后的路面和屋顶。`structure_generation_snow` 用两个相邻的雪原测试区块验证跨区块屋顶、县道路面、已有雪层清理、模板雪保留和自然地面结冰积雪。`snow_on_paving` 验证区块开始运作后仍可按原版规则落雪。 [积雪回归](src/main/java/com/iafenvoy/mxt/sect/gametest/structure/TerrainGameTests.java)

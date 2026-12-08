@@ -1,15 +1,19 @@
 package com.iafenvoy.mxt.sect.network;
 
 import com.iafenvoy.mxt.sect.network.payload.*;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
+@EventBusSubscriber
 public final class NetworkManager {
     private NetworkManager() {
     }
 
+    @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("9");
+        PayloadRegistrar registrar = event.registrar("1");
         registrar.playToClient(PlateMapS2CPayload.TYPE, PlateMapS2CPayload.STREAM);
         registrar.playToClient(AtlasSheetS2CPayload.TYPE, AtlasSheetS2CPayload.STREAM);
         registrar.playToClient(AtlasMarksS2CPayload.TYPE, AtlasMarksS2CPayload.STREAM);

@@ -2,13 +2,11 @@ package com.iafenvoy.mxt.sect.atlas.storage;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadCoverage;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
-import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 import org.jspecify.annotations.Nullable;
@@ -16,39 +14,27 @@ import org.jspecify.annotations.Nullable;
 import java.util.*;
 
 public final class AtlasRoadSurvey extends SavedData {
+    private static final int SECTION_FORMAT = 31;
+
     public record Reading(long county, long destination, List<AtlasRoadSegment> segments, boolean exists,
                           boolean placed, int roadVersion, List<Long> pavedChunks) {
-        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
+        private static final Codec<Reading> CODEC = RecordCodecBuilder.<Reading>create(i -> i.group(
                 Codec.LONG.fieldOf("county").forGetter(Reading::county),
                 Codec.LONG.fieldOf("destination").forGetter(Reading::destination),
                 AtlasRoadSegment.CODEC.listOf().fieldOf("segments").forGetter(Reading::segments),
                 Codec.BOOL.fieldOf("exists").forGetter(Reading::exists),
                 Codec.BOOL.optionalFieldOf("placed", false).forGetter(Reading::placed),
-                Codec.INT.optionalFieldOf("road_version", 1).forGetter(Reading::roadVersion),
+                Codec.INT.fieldOf("road_version").forGetter(Reading::roadVersion),
                 Codec.LONG.listOf().optionalFieldOf("paved_chunks", List.of()).forGetter(Reading::pavedChunks)
-        ).apply(i, Reading::new));
+        ).apply(i, Reading::new)).validate(reading -> {
+            int version = reading.county == reading.destination ? 0 : SECTION_FORMAT;
+            return reading.roadVersion == version ? DataResult.success(reading)
+                    : DataResult.error(() -> "Invalid county road survey version " + reading.roadVersion);
+        });
 
-        public Reading(long county, long destination, List<AtlasRoadSegment> segments, boolean exists, boolean placed, int roadVersion) {
-            this(county, destination, segments, exists, placed, roadVersion, List.of());
-        }
-
-        public boolean verified() {
-            return this.county != this.destination && this.roadVersion == CountyRoads.PLAN_VERSION;
-        }
-
-        public List<AtlasRoadSegment> observedSegments() {
-            if (this.roadVersion >= CountyRoads.LOCAL_PLAN_VERSION) return this.segments;
-            ArrayList<AtlasRoadSegment> actual = new ArrayList<>(AtlasRoadCoverage.split(this.segments, this.pavedChunks).paved());
-            for (AtlasRoadSegment part : this.segments) {
-                if (part.ferry() && this.pavedChunks.contains(ChunkPos.pack(part.fromX() >> 4, part.fromZ() >> 4)))
-                    actual.add(part);
-            }
-            return List.copyOf(actual);
-        }
     }
 
-    private static final Codec<AtlasRoadSurvey> CODEC = Reading.CODEC.listOf().xmap(
-            AtlasRoadSurvey::new, survey -> List.copyOf(survey.routes.values()));
+    private static final Codec<AtlasRoadSurvey> CODEC = Reading.CODEC.listOf().xmap(AtlasRoadSurvey::new, survey -> List.copyOf(survey.routes.values()));
     private final Map<Edge, Reading> routes = new LinkedHashMap<>();
 
     private AtlasRoadSurvey() {
@@ -61,16 +47,6 @@ public final class AtlasRoadSurvey extends SavedData {
 
     public static SavedDataType<AtlasRoadSurvey> type(ContinentId id, String suffix) {
         return new SavedDataType<>(Sect.id("atlas/road_routes_v4_" + id.x() + "_" + id.z() + suffix), AtlasRoadSurvey::new, CODEC);
-    }
-
-    public boolean placed(Edge edge) {
-        Reading reading = this.routes.get(edge);
-        return reading != null && reading.placed();
-    }
-
-    public boolean resolved(Edge edge) {
-        Reading reading = this.routes.get(edge);
-        return reading != null && (reading.placed() || reading.verified());
     }
 
     public boolean observedCounty(long county) {
@@ -87,50 +63,31 @@ public final class AtlasRoadSurvey extends SavedData {
         return this.routes.values();
     }
 
-    public boolean record(Reading reading) {
+    public boolean recordCounty(long county, boolean exists) {
+        return this.record(new Reading(county, county, List.of(), exists, false, 0, List.of()));
+    }
+
+    private boolean record(Reading reading) {
         if (reading.equals(this.routes.put(Edge.between(reading.county(), reading.destination()), reading)))
             return false;
         this.setDirty();
         return true;
     }
 
-    public @Nullable Reading recordPaved(long county, long destination, List<AtlasRoadSegment> segments, long chunk, int version) {
-        Edge edge = Edge.between(county, destination);
-        Reading existing = this.routes.get(edge);
-        if (existing != null && existing.placed() && (existing.roadVersion() > version
-                || existing.roadVersion() == version && existing.segments().equals(segments) && existing.pavedChunks().contains(chunk)))
-            return null;
-        LinkedHashSet<Long> chunks = new LinkedHashSet<>();
-        if (existing != null && existing.placed() && existing.segments().equals(segments))
-            chunks.addAll(existing.pavedChunks());
-        chunks.add(chunk);
-        Reading reading = new Reading(county, destination, segments, true, true, version, List.copyOf(chunks));
-        this.record(reading);
-        return reading;
-    }
-
     public @Nullable Reading recordSection(long county, long destination, List<AtlasRoadSegment> segments, long chunk) {
-        return this.recordSection(county, destination, segments, chunk, CountyRoads.PLAN_VERSION);
-    }
-
-    public @Nullable Reading recordSection(long county, long destination, List<AtlasRoadSegment> segments, long chunk, int version) {
         Edge edge = Edge.between(county, destination);
         Reading existing = this.routes.get(edge);
-        if (existing != null && existing.placed()) version = Math.max(version, existing.roadVersion());
-        if (existing != null && existing.roadVersion() == version && existing.pavedChunks().contains(chunk) && new HashSet<>(existing.segments()).containsAll(segments))
+        if (existing != null && existing.pavedChunks().contains(chunk) && new HashSet<>(existing.segments()).containsAll(segments))
             return null;
         LinkedHashSet<Long> chunks = new LinkedHashSet<>();
         LinkedHashSet<AtlasRoadSegment> actual = new LinkedHashSet<>();
         if (existing != null && existing.placed()) {
             chunks.addAll(existing.pavedChunks());
-            if (existing.roadVersion() >= version) actual.addAll(existing.segments());
-            else {
-                actual.addAll(existing.observedSegments());
-            }
+            actual.addAll(existing.segments());
         }
         chunks.add(chunk);
         actual.addAll(segments);
-        Reading reading = new Reading(county, destination, List.copyOf(actual), true, true, version, List.copyOf(chunks));
+        Reading reading = new Reading(county, destination, List.copyOf(actual), true, true, SECTION_FORMAT, List.copyOf(chunks));
         this.record(reading);
         return reading;
     }

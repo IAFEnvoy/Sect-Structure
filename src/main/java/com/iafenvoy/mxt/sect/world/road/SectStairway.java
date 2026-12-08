@@ -1,11 +1,8 @@
 package com.iafenvoy.mxt.sect.world.road;
 
-import com.google.common.base.Supplier;
-import com.google.common.base.Suppliers;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
-import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.material.MaterialSet;
-import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
@@ -52,7 +49,6 @@ public final class SectStairway extends StructurePiece {
     private static final int POLISHED_STAIRS = 1 << 15;
     private static final int VILLAGE_PATH = 1 << 16;
     private static final int DEEP_CUT = 1 << 17;
-    private static final int DOCK = 1 << 18;
     private static final int SURFACE_CLEARANCE = 1 << 19;
     private static final int CLIFF_WALK = 1 << 20, CLIFF_BRACE_SHIFT = 21, CLIFF_WALL_SHIFT = 24;
     private static final int STEP_LANDING = 1 << 26;
@@ -70,23 +66,8 @@ public final class SectStairway extends StructurePiece {
     private final @Nullable CountyRoute countyRoute;
     private final List<CountyDock.Boat> boats;
 
-    public record CountyRoute(long county, long destination, List<AtlasRoadSegment> segments, int planVersion,
-                              @Nullable CountyRoadMaterials materials) {
-        public CountyRoute(long county, long destination, List<AtlasRoadSegment> segments) {
-            this(county, destination, segments, 0, null);
-        }
-
-        public CountyRoute(long county, long destination, List<AtlasRoadSegment> segments, boolean planned) {
-            this(county, destination, segments, planned ? CountyRoads.PLAN_VERSION : 0, null);
-        }
-
-        public CountyRoute(long county, long destination, List<AtlasRoadSegment> segments, int planVersion) {
-            this(county, destination, segments, planVersion, null);
-        }
-
-        public boolean planned() {
-            return this.planVersion != 0;
-        }
+    public record CountyRoute(long county, long destination, List<AtlasRoadSegment> segments,
+                              CountyRoadMaterials materials) {
     }
 
     public SectStairway(List<Tread> surface) {
@@ -130,7 +111,7 @@ public final class SectStairway extends StructurePiece {
                     | ledge.wall().get2DDataValue() << CLIFF_WALL_SHIFT;
             this.treads[i * 4 + 3] = rise | rail | (tread.cornerLamp() ? CORNER_LAMP : 0) | tread.dropSides() << RAIL_DROP_SHIFT
                     | (tread.bridge() ? BRIDGE : 0) | (tread.pier() ? PIER : 0) | (steep ? POLISHED_STAIRS : 0)
-                    | (tread.deepCut() ? DEEP_CUT : 0) | (tread.dock() ? DOCK | TIMBER_DOCK : 0)
+                    | (tread.deepCut() ? DEEP_CUT : 0) | (tread.dock() ? TIMBER_DOCK : 0)
                     | (tread.surfaceClearance() ? SURFACE_CLEARANCE : 0) | (tread.stepLanding() ? STEP_LANDING : 0)
                     | (tread.dockEntryStep() ? DOCK_ENTRY_STEP : 0) | cliff | surfaceFlags;
         }
@@ -197,31 +178,27 @@ public final class SectStairway extends StructurePiece {
     public SectStairway(CompoundTag tag) {
         super(SectStructurePieceTypes.STAIRWAY.get(), tag);
         this.treads = tag.getIntArray("treads").orElseThrow();
-        this.slabs = tag.getBooleanOr("slabs", false);
+        this.slabs = tag.getBoolean("slabs").orElseThrow();
         this.clearance = tag.getIntOr("clearance", this.slabs ? SectTerrain.MAX_ROAD_CUT : HEADROOM);
         int[] berths = tag.getIntArray("dock_boats").orElseGet(() -> new int[0]);
         ArrayList<CountyDock.Boat> boats = new ArrayList<>(berths.length / 4);
         for (int i = 0; i + 3 < berths.length; i += 4)
             boats.add(new CountyDock.Boat(new BlockPos(berths[i], berths[i + 1], berths[i + 2]), berths[i + 3]));
         this.boats = List.copyOf(boats);
-        int version = tag.getIntOr("county_plan_version", tag.getBooleanOr("county_planned", false) ? -1 : 0);
-        this.countyRoute = tag.getLong("county_destination").flatMap(destination -> tag.getIntArray("county_trace")
-                .filter(trace -> trace.length % 4 == 0 && (trace.length > 0 || version >= CountyRoads.LOCAL_PLAN_VERSION))
-                .map(trace -> {
-                    List<AtlasRoadSegment> segments = new ArrayList<>(trace.length / 4);
-                    BitSet ferries = BitSet.valueOf(tag.getLongArray("county_ferries").orElseGet(() -> new long[0]));
-                    for (int i = 0; i < trace.length; i += 4)
-                        segments.add(new AtlasRoadSegment(trace[i], trace[i + 1], trace[i + 2], trace[i + 3], ferries.get(i / 4)));
-                    return new CountyRoute(tag.getLongOr("county_root", 0), destination, List.copyOf(segments), version,
-                            tag.read("county_materials", CountyRoadMaterials.CODEC).orElse(null));
-                })).orElse(null);
-        if (!tag.getBooleanOr("rail_shapes", false)) this.restoreRailShapes();
+        this.countyRoute = tag.getLong("county_destination").map(destination -> {
+            int[] trace = tag.getIntArray("county_trace").filter(values -> values.length % 4 == 0).orElseThrow();
+            List<AtlasRoadSegment> segments = new ArrayList<>(trace.length / 4);
+            BitSet ferries = BitSet.valueOf(tag.getLongArray("county_ferries").orElseGet(() -> new long[0]));
+            for (int i = 0; i < trace.length; i += 4)
+                segments.add(new AtlasRoadSegment(trace[i], trace[i + 1], trace[i + 2], trace[i + 3], ferries.get(i / 4)));
+            return new CountyRoute(tag.getLong("county_root").orElseThrow(), destination, List.copyOf(segments),
+                    tag.read("county_materials", CountyRoadMaterials.CODEC).orElseThrow());
+        }).orElse(null);
     }
 
     @Override
     protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, CompoundTag tag) {
         tag.putIntArray("treads", this.treads);
-        tag.putBoolean("rail_shapes", true);
         tag.putBoolean("slabs", this.slabs);
         if (!this.boats.isEmpty()) {
             int[] berths = new int[this.boats.size() * 4];
@@ -251,9 +228,7 @@ public final class SectStairway extends StructurePiece {
             }
             tag.putIntArray("county_trace", trace);
             if (!ferries.isEmpty()) tag.putLongArray("county_ferries", ferries.toLongArray());
-            if (this.countyRoute.planned()) tag.putInt("county_plan_version", this.countyRoute.planVersion());
-            if (this.countyRoute.materials() != null)
-                tag.store("county_materials", CountyRoadMaterials.CODEC, this.countyRoute.materials());
+            tag.store("county_materials", CountyRoadMaterials.CODEC, this.countyRoute.materials());
         }
     }
 
@@ -265,26 +240,12 @@ public final class SectStairway extends StructurePiece {
         return this.boats;
     }
 
-    private void restoreRailShapes() {
-        Map<BlockPos, Tread> floor = new HashMap<>();
-        for (int i = 0; i < this.treads.length; i += 4) {
-            BlockPos position = new BlockPos(this.treads[i], this.treads[i + 1], this.treads[i + 2]);
-            floor.put(position.atY(0), new Tread(position, null, (this.treads[i + 3] & RAIL) != 0 ? 0 : -1));
-        }
-        for (int i = 0; i < this.treads.length; i += 4)
-            if ((this.treads[i + 3] & RAIL) != 0) {
-                BlockPos position = new BlockPos(this.treads[i], this.treads[i + 1], this.treads[i + 2]);
-                this.treads[i + 3] |= railConnections(position, floor) << RAIL_CONNECTION_SHIFT;
-            }
-    }
-
     @Override
     public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunk, @NonNull ChunkPos position, @NonNull BlockPos pivot) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         CountyRoadMaterials materials = this.countyRoute == null ? null : this.countyRoute.materials();
         RegistryAccess registryAccess = level.registryAccess();
         Map<Identifier, Optional<MaterialSet>> resolved = new HashMap<>();
-        Supplier<CountyRoadPalette.Styles> legacyPaving = Suppliers.memoize(() -> CountyRoadPalette.styles(registryAccess));
         for (int i = 0; i < this.treads.length; i += 4) {
             int x = this.treads[i], y = this.treads[i + 1], z = this.treads[i + 2], flags = this.treads[i + 3];
             if (!chunk.intersects(x, z, x, z)) continue;
@@ -314,8 +275,8 @@ public final class SectStairway extends StructurePiece {
                     level.setBlock(cursor.set(x, y, z), surface, SectGroundPiece.pavingUpdates(level));
                     continue;
                 }
-                BlockState deck = rise != 0 ? stairFacing(stairs, rise) : (flags & DOCK) != 0
-                        ? slab.defaultBlockState() : (material == null ? Blocks.SPRUCE_PLANKS : material.block()).defaultBlockState();
+                BlockState deck = rise != 0 ? stairFacing(stairs, rise)
+                        : (material == null ? Blocks.SPRUCE_PLANKS : material.block()).defaultBlockState();
                 level.setBlock(cursor.set(x, y, z), deck, SectGroundPiece.pavingUpdates(level));
                 continue;
             }
@@ -338,11 +299,7 @@ public final class SectStairway extends StructurePiece {
                 if (rise == 0) surface = CountyRoadPalette.surface(material, level.getSeed(), floor);
                 else if ((flags & POLISHED_STAIRS) != 0) surface = stairFacing(material.stairs(), rise);
                 else surface = material.slab().defaultBlockState();
-            } else if (this.countyRoute != null && (flags & POLISHED_STAIRS) != 0)
-                surface = stairFacing(Blocks.POLISHED_ANDESITE_STAIRS, rise);
-            else if (this.countyRoute != null)
-                surface = CountyRoadPalette.surface(legacyPaving.get(), level.getSeed(), this.countyRoute, floor, rise != 0);
-            else if (rise != 0) {
+            } else if (rise != 0) {
                 if (this.slabs && (flags & POLISHED_STAIRS) == 0)
                     surface = Blocks.POLISHED_ANDESITE_SLAB.defaultBlockState();
                 else {
@@ -362,9 +319,8 @@ public final class SectStairway extends StructurePiece {
             int dropSides = flags >>> RAIL_DROP_SHIFT & SectRailings.ALL_SIDES;
             BlockPos.MutableBlockPos post = cursor.set(x, this.treads[i + 1] + 1, z);
             MaterialSet material = materialAt(materials, resolved, registryAccess, x, z, flags);
-            // Existing stair pieces only stored a railing flag. Recheck all sides for those treads.
             boolean cliff = (flags & RAIL) != 0 && ((flags & (BRIDGE | CLIFF_WALK)) != 0 ||
-                    SectRailings.hasCliff(level, post.below(), dropSides == 0 ? SectRailings.ALL_SIDES : dropSides));
+                    SectRailings.hasCliff(level, post.below(), dropSides));
             if (cliff && level.isEmptyBlock(post))
                 SectRailings.placeFence(level, post, connections, material == null ? Blocks.DARK_OAK_FENCE : material.fence());
             if ((flags & ROAD_LAMP) != 0)

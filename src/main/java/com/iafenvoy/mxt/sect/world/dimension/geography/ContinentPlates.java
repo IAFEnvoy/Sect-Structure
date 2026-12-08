@@ -29,15 +29,12 @@ final class ContinentPlates {
         this.settings = settings;
         this.origin = origin;
         this.oceanGap = Math.max(1, settings.minOceanGap());
-        this.maxReach = CultivationRealmPlan.reach(settings.landScale(settings.maxDomains())
-                * (1 + settings.plateContinentInfluence() * (MAX_PLATE_SCALE - 1)));
+        this.maxReach = CultivationRealmPlan.reach(settings.landScale(settings.maxDomains()) * (1 + settings.plateContinentInfluence() * (MAX_PLATE_SCALE - 1)));
         int minimumLandDistance = 2 * CultivationRealmPlan.reach(settings.landScale(settings.minDomains())) + this.oceanGap;
         // The coarse cells only index a uniform Poisson process. Their width bounds the rejection search.
-        this.cellSize = Math.max(CultivationRealmSettings.MIN_CONTINENT_SPACING,
-                Math.max(Math.ceilDiv(settings.continentSpacing(), 2), Math.ceilDiv(minimumLandDistance, 4)));
+        this.cellSize = Math.max(CultivationRealmSettings.MIN_CONTINENT_SPACING, Math.max(Math.ceilDiv(settings.continentSpacing(), 2), Math.ceilDiv(minimumLandDistance, 4)));
         // A cell's diagonal is shorter than the disk separation, so a cell ID identifies at most one accepted site.
-        this.minDistance = Math.max(settings.continentSpacing(),
-                Math.max(minimumLandDistance, (int) Math.ceil(Math.sqrt(2) * this.cellSize)));
+        this.minDistance = Math.max(settings.continentSpacing(), Math.max(minimumLandDistance, (int) Math.ceil(Math.sqrt(2) * this.cellSize)));
         this.worldCell = this.cellAt(Level.MAX_LEVEL_SIZE);
     }
 
@@ -76,16 +73,13 @@ final class ContinentPlates {
         for (Candidate candidate : this.proposals(gx, gz)) {
             boolean clear = true;
             search:
-            for (int z = gz - radius; z <= gz + radius; z++) {
-                for (int x = gx - radius; x <= gx + radius; x++) {
-                    for (Candidate other : this.proposals(x, z)) {
+            for (int z = gz - radius; z <= gz + radius; z++)
+                for (int x = gx - radius; x <= gx + radius; x++)
+                    for (Candidate other : this.proposals(x, z))
                         if (other.precedes(candidate) && this.conflicts(candidate.center, other.center)) {
                             clear = false;
                             break search;
                         }
-                    }
-                }
-            }
             if (clear) return Optional.of(candidate.center);
         }
         return Optional.empty();

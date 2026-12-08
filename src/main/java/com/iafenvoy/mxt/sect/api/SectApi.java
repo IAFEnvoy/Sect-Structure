@@ -2,7 +2,7 @@ package com.iafenvoy.mxt.sect.api;
 
 import com.iafenvoy.mxt.sect.atlas.AtlasService;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import net.minecraft.server.level.ServerChunkCache;
@@ -31,7 +31,7 @@ public final class SectApi {
      */
     public static Optional<ContinentId> plateAt(ServerLevel level, int blockX, int blockZ) {
         ServerChunkCache chunks = level.getChunkSource();
-        if (!(chunks.getGenerator() instanceof CultivationRealm)) return Optional.empty();
+        if (!(chunks.getGenerator() instanceof CultivationRealmChunkGenerator)) return Optional.empty();
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(chunks.randomState().sampler());
         return Optional.ofNullable(plan.plateAt(blockX, blockZ)).map(site -> ContinentId.of(site, level.dimension()));
     }

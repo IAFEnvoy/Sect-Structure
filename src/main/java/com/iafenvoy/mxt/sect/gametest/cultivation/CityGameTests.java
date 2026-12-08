@@ -6,11 +6,14 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasService;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadCoverage;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasRoadSurvey;
+import com.iafenvoy.mxt.sect.network.payload.AtlasMarksS2CPayload;
+import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload;
 import com.iafenvoy.mxt.sect.registry.tag.SectMaterialSetTags.Use;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Theme;
@@ -30,6 +33,8 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -61,6 +66,7 @@ import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -71,6 +77,8 @@ import java.util.function.Predicate;
 import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.*;
 
 public final class CityGameTests {
+    private static final CountyRoadMaterials TEST_ROAD_MATERIALS = new CountyRoadMaterials(Use.ROAD.fallback(), Use.BRIDGE.fallback(), List.of());
+
     private CityGameTests() {
     }
 
@@ -79,7 +87,7 @@ public final class CityGameTests {
         RegistryAccess registries = level.registryAccess();
         Holder.Reference<Structure> county = registries.lookupOrThrow(Registries.STRUCTURE)
                 .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("county")));
-        CultivationRealm generator = CultivationRealmGameTests.defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = CultivationRealmGameTests.defaultGenerator(helper);
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         long seed = 6937823846792037109L;
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
@@ -270,7 +278,7 @@ public final class CityGameTests {
     public static void countyNearestGate(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = CultivationRealmGameTests.defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = CultivationRealmGameTests.defaultGenerator(helper);
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         long seed = 6956860920541050798L;
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
@@ -331,13 +339,13 @@ public final class CityGameTests {
 
     private static void checkRoadRange(GameTestHelper helper, RegistryAccess registries, ChunkGeneratorStructureState state,
                                        LevelHeightAccessor height, CultivationRealmPlan geography, CultivationRealmPlan.Site site,
-                                       CultivationRealm generator, CountyRoads.Preview defaults) {
+                                       CultivationRealmChunkGenerator generator, CountyRoads.Preview defaults) {
         JsonObject options = new JsonObject();
         options.addProperty("settings", "sect:cultivation_realm");
-        Codec<CultivationRealm> codec = CultivationRealm.CODEC.codec();
+        Codec<CultivationRealmChunkGenerator> codec = CultivationRealmChunkGenerator.CODEC.codec();
         RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
         StructureTemplateManager templates = helper.getLevel().getStructureManager();
-        CultivationRealm decoded = codec.parse(ops, options).getOrThrow();
+        CultivationRealmChunkGenerator decoded = codec.parse(ops, options).getOrThrow();
         helper.assertTrue(decoded.countyRoadMaxDistance() == 2048 && decoded.countyRoadCandidateLimit() == 3,
                 "Omitted road options must use the default range and candidate limit");
         List<CountyRoads.Edge> direct = defaults.roads().keySet().stream().filter(e -> defaults.counties().containsKey(e.first())
@@ -351,7 +359,7 @@ public final class CityGameTests {
         options = codec.encodeStart(ops, generator).getOrThrow().getAsJsonObject();
         CultivationRealmPlan survey = geography.independentSurvey();
         options.addProperty("county_road_candidate_limit", 2);
-        CultivationRealm fewer = codec.parse(ops, options).getOrThrow();
+        CultivationRealmChunkGenerator fewer = codec.parse(ops, options).getOrThrow();
         CountyRoads.Preview shorterList = CountyRoads.preview(fewer, registries, state, height, templates, survey, site);
         helper.assertTrue(defaults.counties().equals(shorterList.counties()) && !shorterList.roads().isEmpty()
                         && !shorterList.roads().keySet().equals(defaults.roads().keySet()),
@@ -359,14 +367,14 @@ public final class CityGameTests {
         Sect.LOGGER.info("County road previews changed from {} to {} with a candidate limit of {}",
                 shorterList.roads().size(), defaults.roads().size(), generator.countyRoadCandidateLimit());
         options.addProperty("county_road_max_distance", 0);
-        CultivationRealm disabled = codec.parse(ops, options).getOrThrow();
+        CultivationRealmChunkGenerator disabled = codec.parse(ops, options).getOrThrow();
         CountyRoads.Preview quiet = CountyRoads.preview(disabled, registries, state, height, templates, survey, site);
         helper.assertTrue(quiet.roads().isEmpty() && !quiet.counties().isEmpty()
                         && defaults.counties().equals(quiet.counties()),
                 "Setting road distance to zero must preserve the county sites and disable roads");
     }
 
-    private static void checkCountyRatio(GameTestHelper helper, CultivationRealm generator, RegistryAccess registries,
+    private static void checkCountyRatio(GameTestHelper helper, CultivationRealmChunkGenerator generator, RegistryAccess registries,
                                          ChunkGeneratorStructureState state, CultivationRealmPlan geography,
                                          CultivationRealmPlan.Site site, CountyRoads.Preview preview) {
         long sects = generator.sectForecast(registries, state).survey(geography, site).stream()
@@ -379,7 +387,7 @@ public final class CityGameTests {
     public static void unifiedSettlements(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = CultivationRealmGameTests.defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = CultivationRealmGameTests.defaultGenerator(helper);
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         long seed = 6388536573563243916L;
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
@@ -421,7 +429,7 @@ public final class CityGameTests {
     public static void sparseDomains(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        CultivationRealm generator = CultivationRealmGameTests.defaultGenerator(helper);
+        CultivationRealmChunkGenerator generator = CultivationRealmGameTests.defaultGenerator(helper);
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         long seed = 41777;
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
@@ -619,7 +627,7 @@ public final class CityGameTests {
         CountyRoadMaterials materials = new CountyRoadMaterials(Use.ROAD.fallback(), Use.BRIDGE.fallback(),
                 List.of(CountyRoadMaterials.Dock.between(dock.landing(), dock.end(), dockMaterial)));
         SectStairway.CountyRoute route = new SectStairway.CountyRoute(1, 2, List.of(AtlasRoadSegment.between(bank, dock.end())),
-                CountyRoads.PLAN_VERSION, materials);
+                materials);
         for (ChunkPos chunk : chunks) {
             List<SectStairway.Tread> treads = dock.treads().stream().filter(tread -> ChunkPos.containing(tread.position()).equals(chunk)).toList();
             List<CountyDock.Boat> boats = dock.boats().stream().filter(boat -> ChunkPos.containing(boat.water()).equals(chunk)).toList();
@@ -797,33 +805,9 @@ public final class CityGameTests {
 
     public static void countyRoadAtlasCoverage(GameTestHelper helper) {
         List<AtlasRoadSegment> planned = List.of(new AtlasRoadSegment(-24, -24, 40, 40), new AtlasRoadSegment(40, 40, 80, 40, true));
-        AtlasRoadCoverage coverage = AtlasRoadCoverage.split(planned, List.of(ChunkPos.pack(-1, -1), ChunkPos.pack(0, 0), ChunkPos.pack(2, 2),
-                ChunkPos.pack(3, 2), ChunkPos.pack(4, 2)));
-        helper.assertTrue(coverage.paved().equals(List.of(new AtlasRoadSegment(-16, -16, 16, 16), new AtlasRoadSegment(32, 32, 40, 40))),
-                "The dark line should cover adjoining surveyed chunks");
-        helper.assertTrue(coverage.unpaved().equals(List.of(new AtlasRoadSegment(-24, -24, -16, -16),
-                        new AtlasRoadSegment(16, 16, 32, 32), planned.getLast())),
-                "The pale line should start and stop at the exact ends of the paved intervals and retain the ferry");
-        AtlasRoadCoverage finished = AtlasRoadCoverage.split(planned, List.of(ChunkPos.pack(-2, -2), ChunkPos.pack(-1, -1),
-                ChunkPos.pack(0, 0), ChunkPos.pack(1, 1), ChunkPos.pack(2, 2)));
-        helper.assertTrue(finished.paved().equals(List.of(planned.getFirst())) && finished.unpaved().equals(List.of(planned.getLast())),
-                "Paving the final land chunks must erase the remaining land forecast");
-        List<AtlasRoadSegment> kinked = List.of(new AtlasRoadSegment(0, 4, 8, 7), new AtlasRoadSegment(8, 7, 16, 4),
-                new AtlasRoadSegment(16, 4, 28, 8), new AtlasRoadSegment(28, 8, 40, 4),
-                new AtlasRoadSegment(40, 4, 72, 35), new AtlasRoadSegment(72, 35, 104, 4),
-                new AtlasRoadSegment(104, 4, 124, 4, true), new AtlasRoadSegment(140, 4, 150, 8),
-                new AtlasRoadSegment(150, 8, 170, 4));
-        AtlasRoadCoverage display = AtlasRoadCoverage.forDisplay(kinked, List.of(ChunkPos.pack(0, 0)), true);
-        helper.assertTrue(display.paved().equals(kinked.subList(0, 2)),
-                "The display must retain the exact paved route");
-        helper.assertTrue(display.unpaved().equals(kinked.subList(2, kinked.size())),
-                "A fitted route must keep the exact approach, crossing and disconnected end before paving");
-        helper.assertTrue(AtlasRoadCoverage.simplifyForecast(display.unpaved()).equals(List.of(new AtlasRoadSegment(16, 4, 72, 35),
-                        kinked.get(5), kinked.get(6), new AtlasRoadSegment(140, 4, 170, 4))),
-                "A rough forecast may simplify its bends while retaining ferries and disconnected ends");
         List<AtlasRoadSegment> shifted = List.of(new AtlasRoadSegment(20, 27, 40, 27), new AtlasRoadSegment(40, 27, 50, 27));
         AtlasRoadCoverage updated = AtlasRoadCoverage.forDisplay(shifted, List.of(new AtlasRoadSegment(0, 0, 80, 0)),
-                List.of(ChunkPos.pack(1, 1), ChunkPos.pack(2, 1)), true);
+                List.of(), _ -> false);
         helper.assertTrue(updated.paved().equals(shifted) && updated.unpaved().equals(List.of(
                         new AtlasRoadSegment(0, 0, 20, 27), new AtlasRoadSegment(50, 27, 80, 0))),
                 "The rough line must join shifted paving and disappear alongside it");
@@ -831,36 +815,34 @@ public final class CityGameTests {
         AtlasRoadSegment beforeGap = new AtlasRoadSegment(0, 0, 16, 0);
         AtlasRoadSegment afterGap = new AtlasRoadSegment(32, 0, 48, 0);
         Set<Long> checked = Set.of(ChunkPos.pack(0, 0), ChunkPos.pack(1, 0), ChunkPos.pack(2, 0));
-        AtlasRoadCoverage partial = AtlasRoadCoverage.forDisplay(List.of(beforeGap, afterGap), List.of(failed), List.of(), true,
-                List.of(), checked::contains);
+        AtlasRoadCoverage partial = AtlasRoadCoverage.forDisplay(List.of(beforeGap, afterGap), List.of(failed), List.of(), checked::contains);
         helper.assertTrue(partial.paved().equals(List.of(beforeGap, afterGap)) && partial.unpaved().equals(List.of(
                         new AtlasRoadSegment(-32, 0, 0, 0), new AtlasRoadSegment(48, 0, 80, 0))),
                 "A checked empty segment between paved chunks must remain blank while unexplored ends retain their forecast");
         AtlasRoadCoverage unbuilt = AtlasRoadCoverage.forDisplay(List.of(), List.of(new AtlasRoadSegment(-16, 0, 32, 0)), List.of(),
-                false, List.of(), chunk -> chunk == ChunkPos.pack(0, 0));
+                chunk -> chunk == ChunkPos.pack(0, 0));
         helper.assertTrue(unbuilt.paved().isEmpty() && unbuilt.unpaved().equals(List.of(
                         new AtlasRoadSegment(-16, 0, 0, 0), new AtlasRoadSegment(16, 0, 32, 0))),
                 "A checked chunk with no road readings must erase only its share of the forecast");
         List<AtlasRoadSegment> approaches = List.of(new AtlasRoadSegment(-36, -8, -16, -4), new AtlasRoadSegment(16, 4, 36, 8));
         List<AtlasRoadSegment> guide = List.of(new AtlasRoadSegment(-36, -8, 0, 6), new AtlasRoadSegment(0, 6, 36, 8));
         AtlasFootprint village = new AtlasFootprint(-15, -12, 15, 12);
-        AtlasRoadCoverage joined = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(), true, List.of(village));
+        AtlasRoadCoverage joined = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(village), _ -> false);
         helper.assertTrue(joined.paved().size() == 3 && joined.paved().contains(new AtlasRoadSegment(-16, -4, 16, 4))
                 && joined.unpaved().isEmpty(), "A surveyed village must replace the matching gap with one straight link");
-        AtlasRoadCoverage unrelated = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(), true, List.of(new AtlasFootprint(-15, 20, 15, 36)));
+        AtlasRoadCoverage unrelated = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(new AtlasFootprint(-15, 20, 15, 36)), _ -> false);
         helper.assertTrue(unrelated.paved().equals(approaches), "An unrelated village must leave the road gap intact");
         AtlasRoadSegment shore = new AtlasRoadSegment(-16, -4, 16, 4, true);
         AtlasRoadCoverage ferry = AtlasRoadCoverage.forDisplay(List.of(approaches.getFirst(), shore, approaches.getLast()), guide,
-                List.of(), true, List.of(village));
+                List.of(village), _ -> false);
         helper.assertTrue(ferry.paved().equals(approaches) && ferry.ferries().equals(List.of(shore)),
                 "A village must preserve a surveyed ferry on the main road layer");
-        AtlasRoadCoverage waterForecast = AtlasRoadCoverage.forDisplay(List.of(), List.of(shore), List.of(), false,
-                List.of(), chunk -> chunk == ChunkPos.pack(0, 0));
+        AtlasRoadCoverage waterForecast = AtlasRoadCoverage.forDisplay(List.of(), List.of(shore), List.of(), chunk -> chunk == ChunkPos.pack(0, 0));
         helper.assertTrue(waterForecast.unpaved().equals(List.of(shore)), "A checked water chunk must not split the forecast ferry");
-        AtlasRoadCoverage checkedFerry = AtlasRoadCoverage.forDisplay(List.of(shore), List.of(shore), List.of(), true, List.of(), _ -> true);
+        AtlasRoadCoverage checkedFerry = AtlasRoadCoverage.forDisplay(List.of(shore), List.of(shore), List.of(), _ -> true);
         helper.assertTrue(checkedFerry.ferries().equals(List.of(shore)) && checkedFerry.unpaved().isEmpty(),
                 "An observed ferry must replace its forecast and survive checks of both shores");
-        AtlasRoadCoverage missingFerry = AtlasRoadCoverage.forDisplay(List.of(), List.of(shore), List.of(), false, List.of(), _ -> true);
+        AtlasRoadCoverage missingFerry = AtlasRoadCoverage.forDisplay(List.of(), List.of(shore), List.of(), _ -> true);
         helper.assertTrue(missingFerry.unpaved().isEmpty(), "A forecast ferry disappears after both shores are confirmed without it");
         List<AtlasRoadSegment> coastGuide = List.of(new AtlasRoadSegment(-48, -4, 16, -4),
                 new AtlasRoadSegment(16, -4, 32, 4), new AtlasRoadSegment(32, 4, 96, 4));
@@ -868,42 +850,57 @@ public final class CityGameTests {
         List<AtlasRoadSegment> sailing = marked.stream().filter(AtlasRoadSegment::ferry).toList();
         helper.assertTrue(sailing.size() == 3 && sailing.contains(new AtlasRoadSegment(16, -4, 32, 4, true))
                         && sailing.getFirst().fromX() == -1 && sailing.getLast().toX() == 64,
-                "Sea forecasts must retain the coastal crossings and the in-water bend of an older untyped plan");
+                "Sea forecasts must retain the coastal crossings and the in-water bend of the coarse plan");
         Set<Long> checkedSea = Set.of(ChunkPos.pack(-1, -1), ChunkPos.pack(1, -1), ChunkPos.pack(2, 0), ChunkPos.pack(3, 0));
-        AtlasRoadCoverage oneShore = AtlasRoadCoverage.forDisplay(List.of(), marked, List.of(), false, List.of(), checkedSea::contains);
+        AtlasRoadCoverage oneShore = AtlasRoadCoverage.forDisplay(List.of(), marked, List.of(), checkedSea::contains);
         helper.assertTrue(oneShore.unpaved().stream().filter(AtlasRoadSegment::ferry).toList().equals(sailing),
                 "Surveying the sea and one shore must preserve the full forecast crossing");
-        AtlasRoadCoverage twoShores = AtlasRoadCoverage.forDisplay(List.of(), marked, List.of(), false, List.of(),
+        AtlasRoadCoverage twoShores = AtlasRoadCoverage.forDisplay(List.of(), marked, List.of(),
                 chunk -> checkedSea.contains(chunk) || chunk == ChunkPos.pack(4, 0));
         helper.assertTrue(twoShores.unpaved().stream().noneMatch(AtlasRoadSegment::ferry),
                 "A failed crossing must be removed as a whole after both shores are checked");
-        AtlasRoadCoverage fittedFerry = AtlasRoadCoverage.forDisplay(sailing, marked, List.of(), true, List.of(), checkedSea::contains);
+        AtlasRoadCoverage fittedFerry = AtlasRoadCoverage.forDisplay(sailing, marked, List.of(), checkedSea::contains);
         helper.assertTrue(fittedFerry.ferries().equals(sailing) && fittedFerry.unpaved().stream().noneMatch(AtlasRoadSegment::ferry),
                 "A confirmed crossing replaces its forecast even when only one shore has been checked");
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
-        AtlasRoadSurvey survey = level.getDataStorage().computeIfAbsent(AtlasRoadSurvey.type(new ContinentId(0, 0), "_test_" + chunk.pack()));
-        int version = CountyRoads.PLAN_VERSION;
-        survey.recordPaved(11, 12, planned, chunk.pack(), 0);
-        AtlasRoadSurvey.Reading verified = survey.recordPaved(11, 12, planned, chunk.pack(), version);
-        helper.assertTrue(verified != null && verified.verified(), "Confirming a previously observed chunk must upgrade the survey version");
-        helper.assertTrue(survey.recordPaved(11, 12, kinked, chunk.pack(), version - 1) == null,
-                "A previous plan must not replace the current surveyed route");
+        SavedDataType<AtlasRoadSurvey> type = AtlasRoadSurvey.type(new ContinentId(0, 0), "_test_" + chunk.pack());
+        AtlasRoadSurvey survey = type.factory().create(level);
+        survey.recordCounty(11, true);
+        survey.recordCounty(12, false);
         survey.recordSection(13, 14, List.of(shifted.getFirst()), chunk.pack());
         AtlasRoadSurvey.Reading revised = survey.recordSection(13, 14, List.of(shifted.getLast()), chunk.pack());
-        helper.assertTrue(revised != null && revised.observedSegments().equals(shifted),
+        helper.assertTrue(revised != null && revised.segments().equals(shifted),
                 "Two pieces in one chunk must both contribute to the survey");
+        Codec<AtlasRoadSurvey> codec = type.codecFactory().create(level);
+        JsonElement encoded = codec.encodeStart(JsonOps.INSTANCE, survey).getOrThrow();
+        AtlasRoadSurvey restored = codec.parse(JsonOps.INSTANCE, encoded).getOrThrow();
+        helper.assertTrue(restored.observedCounty(11) && restored.rejected(12)
+                        && restored.recordSection(13, 14, shifted, chunk.pack()) == null,
+                "The current survey must retain county checks and complete chunk traces after saving");
+        encoded.getAsJsonArray().get(2).getAsJsonObject().remove("road_version");
+        helper.assertTrue(codec.parse(JsonOps.INSTANCE, encoded).error().isPresent(), "Unversioned traces must be rejected");
 
-        SectStairway.CountyRoute route = new SectStairway.CountyRoute(11, 12, planned, version - 1);
+        ContinentId continent = new ContinentId(0, 0);
+        AtlasRoadPreviewsS2CPayload.RoadPreview preview = new AtlasRoadPreviewsS2CPayload.RoadPreview(13, 14, sailing, marked, List.of(chunk.pack()));
+        AtlasRoadPreviewsS2CPayload roads = new AtlasRoadPreviewsS2CPayload(continent, List.of(preview));
+        AtlasMarksS2CPayload pins = new AtlasMarksS2CPayload(continent, List.of(new AtlasMarker(12, 34, AtlasMarker.PIN, "Ferry")));
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            AtlasRoadPreviewsS2CPayload.STREAM.encode(buffer, roads);
+            AtlasMarksS2CPayload.STREAM.encode(buffer, pins);
+            helper.assertTrue(roads.equals(AtlasRoadPreviewsS2CPayload.STREAM.decode(buffer))
+                            && pins.equals(AtlasMarksS2CPayload.STREAM.decode(buffer)) && !buffer.isReadable(),
+                    "The current atlas packets must retain observed ferries, predictions and pins");
+        } finally {
+            buffer.release();
+        }
+
+        SectStairway.CountyRoute route = new SectStairway.CountyRoute(11, 12, planned, TEST_ROAD_MATERIALS);
         StructurePieceSerializationContext serializer = StructurePieceSerializationContext.fromLevel(level);
         SectStairway piece = SectStairway.plannedPiece(chunk, new int[0], route);
         CompoundTag saved = piece.createTag(serializer);
-        helper.assertTrue(route.equals(new SectStairway(saved).countyRoute()), "A road piece must retain its own plan version on reload");
-        saved.remove("county_plan_version");
-        saved.putBoolean("county_planned", true);
-        SectStairway.CountyRoute unversioned = Objects.requireNonNull(new SectStairway(saved).countyRoute());
-        helper.assertTrue(unversioned.planned() && unversioned.planVersion() < 0,
-                "Older traces must preserve their endpoints without claiming the current planning version");
+        helper.assertTrue(route.equals(new SectStairway(saved).countyRoute()), "A road piece must retain its route, ferry segments and materials after reloading");
         helper.succeed();
     }
 
@@ -968,7 +965,7 @@ public final class CityGameTests {
         CountyRoadMaterials materials = new CountyRoadMaterials(CountyRoadMaterials.choose(registries, Use.ROAD, Theme.FROZEN, 1),
                 CountyRoadMaterials.choose(registries, Use.BRIDGE, Theme.FROZEN, 1), List.of());
         SectStairway.CountyRoute road = new SectStairway.CountyRoute(1, 2, List.of(AtlasRoadSegment.between(origin, origin.east(52))),
-                CountyRoads.PLAN_VERSION, materials);
+                materials);
         SectStairway lit = SectStairway.countyRoadPiece(crossing.surface(), new HashSet<>(), road, columns);
         placeTestPieces(level, List.of(new SectStairway(lit.createTag(serializer))), origin);
         helper.assertTrue(level.getBlockState(origin.below()).is(Blocks.DEEPSLATE_BRICKS)
@@ -1003,7 +1000,7 @@ public final class CityGameTests {
         BlockPos cut = deeper.surface().stream().filter(SectStairway.Tread::deepCut).findFirst().orElseThrow().position();
         for (int height = 1; height <= rockSpine.at(cut.getX(), cut.getZ()) - cut.getY(); height++)
             level.setBlockAndUpdate(cut.above(height), Blocks.STONE.defaultBlockState());
-        SectStairway deepPiece = SectStairway.countyRoadPiece(deeper.surface(), new HashSet<>(), new SectStairway.CountyRoute(1, 2, List.of()));
+        SectStairway deepPiece = SectStairway.countyRoadPiece(deeper.surface(), new HashSet<>(), new SectStairway.CountyRoute(1, 2, List.of(), TEST_ROAD_MATERIALS));
         placeTestPieces(level, List.of(new SectStairway(deepPiece.createTag(serializer))), detour);
         helper.assertTrue(!level.isEmptyBlock(cut) && level.isEmptyBlock(cut.above(9)),
                 "A saved detour must clear the full height of its deeper rock cut");
@@ -1109,7 +1106,7 @@ public final class CityGameTests {
                 for (int y = start.getY() - 10; y <= height; y++)
                     level.setBlock(column.atY(y), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
             }
-        SectStairway.CountyRoute trace = new SectStairway.CountyRoute(1, 2, List.of(AtlasRoadSegment.between(start, end)), true);
+        SectStairway.CountyRoute trace = new SectStairway.CountyRoute(1, 2, List.of(AtlasRoadSegment.between(start, end)), TEST_ROAD_MATERIALS);
         Map<ChunkPos, List<SectStairway.Tread>> slices = new HashMap<>();
         for (SectStairway.Tread tread : route.surface())
             slices.computeIfAbsent(ChunkPos.containing(tread.position()), _ -> new ArrayList<>()).add(tread);
@@ -1129,7 +1126,7 @@ public final class CityGameTests {
         BlockPos edge = route.line().get(row).south(2);
         BlockState railing = level.getBlockState(edge.above());
         helper.assertTrue(level.getBlockState(edge).is(Blocks.SPRUCE_PLANKS)
-                        && (railing.is(Blocks.DARK_OAK_FENCE)
+                        && (railing.is(Blocks.SPRUCE_FENCE)
                         || railing.is(Blocks.SPRUCE_LOG) && level.getBlockState(edge.above(2)).is(Blocks.LANTERN)),
                 "The cliff edge needs a wooden deck and railing");
         helper.assertTrue(level.getBlockState(edge.below(2)).is(Blocks.SPRUCE_LOG)
@@ -1489,8 +1486,8 @@ public final class CityGameTests {
                 .orElseThrow();
         List<AtlasRoadSegment> trace = List.of(AtlasRoadSegment.between(log.west(4), log.east(10)));
         Set<BlockPos> paved = new HashSet<>();
-        SectStairway primary = SectStairway.countyRoadPiece(road.surface(), paved, new SectStairway.CountyRoute(1, 2, trace));
-        SectStairway shared = SectStairway.countyRoadPiece(road.surface(), paved, new SectStairway.CountyRoute(1, 3, trace));
+        SectStairway primary = SectStairway.countyRoadPiece(road.surface(), paved, new SectStairway.CountyRoute(1, 2, trace, TEST_ROAD_MATERIALS));
+        SectStairway shared = SectStairway.countyRoadPiece(road.surface(), paved, new SectStairway.CountyRoute(1, 3, trace, TEST_ROAD_MATERIALS));
         StructurePieceSerializationContext serializer = StructurePieceSerializationContext.fromLevel(level);
         SectStairway restored = new SectStairway(shared.createTag(serializer));
         helper.assertTrue(shared.countyRoute().equals(restored.countyRoute()), "A branch must retain its survey trace in a shared chunk");

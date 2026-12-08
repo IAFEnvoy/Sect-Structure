@@ -38,8 +38,7 @@ final class SectLoops {
                 continue;
             BlockPos from = plan.plazas().get(candidate.from());
             BlockPos to = plan.plazas().get(candidate.to());
-            Road road = candidate.footprint().stream().noneMatch(box -> overlaps(occupied, box))
-                    ? connect(candidate, from, to, ground, true) : null;
+            Road road = candidate.footprint().stream().noneMatch(box -> overlaps(occupied, box)) ? connect(candidate, from, to, ground, true) : null;
             if (road == null) road = connectHillside(candidate, from, to, ground, occupied);
             if (road == null) continue;
             roads.add(road);
@@ -58,8 +57,7 @@ final class SectLoops {
         return occupied.stream().anyMatch(other -> other.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()));
     }
 
-    private static @Nullable Road connectHillside(Candidate candidate, BlockPos fromPlaza, BlockPos toPlaza,
-                                                  SectTerrain.Ground ground, List<BoundingBox> occupied) {
+    private static @Nullable Road connectHillside(Candidate candidate, BlockPos fromPlaza, BlockPos toPlaza, SectTerrain.Ground ground, List<BoundingBox> occupied) {
         BlockPos start = candidate.waypoints().getFirst(), end = candidate.waypoints().getLast();
         int rise = Math.abs(start.getY() - end.getY());
         if (rise < 3 || rise > 15 || candidate.length() > 96) return null;

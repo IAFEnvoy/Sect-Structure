@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructureTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureType;

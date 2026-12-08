@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacementLinks.Link;
@@ -89,7 +89,7 @@ public final class SectLocate {
 
     private static Optional<Structure.GenerationStub> verifyStart(Structure structure, Structure.GenerationContext context,
                                                                   Supplier<Optional<Structure.GenerationStub>> find) {
-        if ((structure instanceof CityStructure || structure instanceof SectJigsawStructure) && context.chunkGenerator() instanceof CultivationRealm realm
+        if ((structure instanceof CityStructure || structure instanceof SectJigsawStructure) && context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm
                 && context.heightAccessor() instanceof ServerLevel level) {
             CultivationSettlements plan = realm.settlements(context.registryAccess(), level.getChunkSource().getGeneratorState());
             Optional<CultivationSettlements.Choice> choice = structure instanceof CityStructure ? plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager())

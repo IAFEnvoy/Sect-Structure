@@ -20,12 +20,11 @@ import java.util.Optional;
  * An empty reading is a surveyed root where no primary sect generated.
  */
 public final class AtlasSectSurvey extends SavedData {
-    public record Start(Tier tier, BlockPos position, boolean fallback, boolean district,
+    public record Start(Tier tier, BlockPos position, boolean district,
                         Optional<AtlasFootprint> footprint, Optional<Long> campusRoot) {
         private static final Codec<Start> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Tier.CODEC.fieldOf("tier").forGetter(Start::tier),
                 BlockPos.CODEC.fieldOf("position").forGetter(Start::position),
-                Codec.BOOL.optionalFieldOf("fallback", false).forGetter(Start::fallback),
                 Codec.BOOL.optionalFieldOf("district", false).forGetter(Start::district),
                 AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Start::footprint),
                 Codec.LONG.optionalFieldOf("campus_root").forGetter(Start::campusRoot)
@@ -51,7 +50,7 @@ public final class AtlasSectSurvey extends SavedData {
     }
 
     public static SavedDataType<AtlasSectSurvey> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/sects_" + id.x() + "_" + id.z() + suffix), AtlasSectSurvey::new, CODEC);
+        return new SavedDataType<>(Sect.id("atlas/sects_v2_" + id.x() + "_" + id.z() + suffix), AtlasSectSurvey::new, CODEC);
     }
 
     public boolean record(long root, List<Start> starts) {

@@ -21,7 +21,10 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -29,32 +32,16 @@ import java.util.function.Function;
  */
 public final class AtlasNamingData extends SavedData {
     private static final String ROOT = "atlas/names/";
-    private static final SavedDataType<AtlasNamingData> TYPE = new SavedDataType<>(Sect.id("atlas/name_rules"), level -> new AtlasNamingData(read(level.getServer().getResourceManager())), ignored -> AtlasNameRules.CODEC.xmap(AtlasNamingData::fromSave, d -> d.rules));
-    private AtlasNameRules rules;
+    private static final SavedDataType<AtlasNamingData> TYPE = new SavedDataType<>(Sect.id("atlas/name_rules"), level -> new AtlasNamingData(read(level.getServer().getResourceManager())), ignored -> AtlasNameRules.CODEC.xmap(AtlasNamingData::new, d -> d.rules));
+    private final AtlasNameRules rules;
     private final Cache<ContinentId, AtlasName> continents = CacheBuilder.newBuilder().maximumSize(2048).build();
 
     private AtlasNamingData(AtlasNameRules rules) {
         this.rules = rules;
     }
 
-    private static AtlasNamingData fromSave(AtlasNameRules rules) {
-        AtlasNameRules corrected = rules.withGeographicSuffixes();
-        AtlasNamingData data = new AtlasNamingData(corrected);
-        if (corrected != rules) data.setDirty();
-        return data;
-    }
-
     public static AtlasNamingData get(ServerLevel level) {
-        AtlasNamingData data = level.getDataStorage().computeIfAbsent(TYPE);
-        AtlasNameRules rules = data.rules;
-        if (rules.counties().isEmpty() || rules.villages().isEmpty()) {
-            ResourceManager resources = level.getServer().getResourceManager();
-            Pool counties = rules.counties().orElseGet(() -> readPool(resources, "counties"));
-            Pool villages = rules.villages().orElseGet(() -> readPool(resources, "villages"));
-            data.rules = new AtlasNameRules(rules.version(), rules.continent(), rules.domains(), rules.sects(), Optional.of(counties), Optional.of(villages));
-            data.setDirty();
-        }
-        return data;
+        return level.getDataStorage().computeIfAbsent(TYPE);
     }
 
     public AtlasNameRules rules() {
@@ -71,7 +58,7 @@ public final class AtlasNamingData extends SavedData {
                 readPool(resources, "domains/frozen"), readPool(resources, "domains/desert"),
                 readPool(resources, "domains/forbidden"));
         return new AtlasNameRules(AtlasNameRules.VERSION, continent, domains, readPool(resources, "sects"),
-                Optional.of(readPool(resources, "counties")), Optional.of(readPool(resources, "villages")))
+                readPool(resources, "counties"), readPool(resources, "villages"))
                 .withGeographicSuffixes();
     }
 

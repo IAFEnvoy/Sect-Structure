@@ -1,4 +1,0 @@
-{
-  "paving": ["minecraft:stone_bricks", "minecraft:cracked_stone_bricks", "minecraft:cobblestone", "minecraft:dirt_path"],
-  "steps": ["minecraft:stone_brick_slab", "minecraft:cobblestone_slab", "minecraft:andesite_slab"]
-}

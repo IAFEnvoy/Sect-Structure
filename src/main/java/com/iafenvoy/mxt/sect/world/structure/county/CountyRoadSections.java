@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
 import com.iafenvoy.mxt.sect.registry.tag.SectMaterialSetTags.Use;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
@@ -150,7 +150,7 @@ final class CountyRoadSections {
         List<BoundingBox> obstacles = CountyRoads.localReservations(context, state, site, section.search(), county, null);
         Predicate<BlockPos> clear = CountyRoads.obstacleMask(obstacles).and(pos ->
                 section.intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ()));
-        int maxBridge = ((CultivationRealm) context.chunkGenerator()).countyBridgeMaxLength();
+        int maxBridge = ((CultivationRealmChunkGenerator) context.chunkGenerator()).countyBridgeMaxLength();
         for (BlockPos point : CountyRoadFallbacks.sample(path)) {
             if (geography.sample(point.getX(), point.getZ()).ocean() && terrain.waterDepth(point.getX(), point.getZ()) > 0)
                 return CountyRoadFallbacks.divide(path, terrain, clear, maxBridge, context.seed());

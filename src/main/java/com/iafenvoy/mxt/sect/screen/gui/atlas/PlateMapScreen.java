@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.screen.gui.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.network.payload.AtlasNeighbor;
+import com.iafenvoy.mxt.sect.atlas.model.AtlasNeighbor;
 import com.iafenvoy.mxt.sect.network.payload.PlateMapS2CPayload;
 import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -21,7 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-final class PlateMapScreen extends Screen {
+public final class PlateMapScreen extends Screen {
     private static final Identifier PAPER = Sect.id("textures/gui/atlas_paper.png");
     private static final Identifier MAP = Sect.id("dynamic/plate_map");
     private static final int INK = 0xff493b2b, BORDER = 0xff766c58;
@@ -33,7 +33,7 @@ final class PlateMapScreen extends Screen {
     private int left, top, side;
     private boolean uploaded, dragging;
 
-    PlateMapScreen(PlateMapS2CPayload chart) {
+    public PlateMapScreen(PlateMapS2CPayload chart) {
         super(Component.translatable("item.sect.plate_map"));
         this.chart = chart;
     }

@@ -24,9 +24,8 @@ final class InlandLakes {
         for (int i = 0; i < margins.length; i++)
             margins[i] = shore.errorWithin(Math.sqrt(.5) * ((1 << i) - 1) * STEP);
         for (int z = 0; z < height; z += TILE)
-            for (int x = 0; x < this.width; x += TILE) {
+            for (int x = 0; x < this.width; x += TILE)
                 this.classify(shore, x, z, margins.length - 1, margins);
-            }
         this.ocean = Arrays.stream(this.enclosed).map(bits -> (BitSet) bits.clone()).toArray(BitSet[]::new);
         this.removeOcean();
         for (int z = 0; z < height; z++) this.ocean[z].andNot(this.enclosed[z]);

@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.processor;
 
-import com.iafenvoy.mxt.sect.registry.structure.SectStructureProcessorTypes;
+import com.iafenvoy.mxt.sect.registry.SectStructureProcessorTypes;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ServerLevelAccessor;

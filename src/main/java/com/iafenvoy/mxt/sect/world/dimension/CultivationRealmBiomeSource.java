@@ -30,13 +30,11 @@ import java.util.stream.Stream;
 import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Zone.*;
 
 public final class CultivationRealmBiomeSource extends BiomeSource {
-    private static final Codec<Holder<Biome>> BIOME_REFERENCE =
-            RegistryFileCodec.create(Registries.BIOME, Biome.DIRECT_CODEC, false);
+    private static final Codec<Holder<Biome>> BIOME_REFERENCE = RegistryFileCodec.create(Registries.BIOME, Biome.DIRECT_CODEC, false);
     public static final MapCodec<CultivationRealmBiomeSource> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             RegistryOps.retrieveGetter(Registries.BIOME),
             RegistryOps.retrieveGetter(Registries.PLACED_FEATURE),
-            Codec.unboundedMap(CultivationRealmPlan.Zone.CODEC, BIOME_REFERENCE)
-                    .optionalFieldOf("biomes", Map.of()).forGetter(source -> source.overrides)
+            Codec.unboundedMap(CultivationRealmPlan.Zone.CODEC, BIOME_REFERENCE).optionalFieldOf("biomes", Map.of()).forGetter(source -> source.overrides)
     ).apply(i, CultivationRealmBiomeSource::new));
     private final EnumMap<CultivationRealmPlan.Zone, Holder<Biome>> biomes = new EnumMap<>(CultivationRealmPlan.Zone.class);
     private final Map<CultivationRealmPlan.Zone, Holder<Biome>> overrides;
@@ -45,8 +43,7 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
     private final Set<Holder<Biome>> grottoBiomes, dripstoneBiomes;
     private final ThreadLocal<Columns> columns = ThreadLocal.withInitial(Columns::new);
 
-    private CultivationRealmBiomeSource(HolderGetter<Biome> registry, HolderGetter<PlacedFeature> features,
-                                        Map<CultivationRealmPlan.Zone, Holder<Biome>> overrides) {
+    private CultivationRealmBiomeSource(HolderGetter<Biome> registry, HolderGetter<PlacedFeature> features, Map<CultivationRealmPlan.Zone, Holder<Biome>> overrides) {
         this.overrides = Map.copyOf(overrides);
         Holder<Biome> forbiddenOverride = overrides.get(FORBIDDEN_LAND);
         for (CultivationRealmPlan.Zone zone : values()) {
@@ -57,10 +54,8 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
         this.biomeIds = this.biomes.values().stream().map(biome -> biome.unwrapKey().orElseThrow().identifier()).toList();
         this.grotto = features.getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("blessed_grotto")));
         this.dripstone = features.getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("cultivation_realm/dripstone_cluster")));
-        this.grottoBiomes = Set.copyOf(List.of(this.biomes.get(TEMPERATE_LOWLANDS), this.biomes.get(TEMPERATE_FOREST), this.biomes.get(BAMBOO_VALLEY),
-                this.biomes.get(CLOUD_PINE_HIGHLANDS)));
-        HashSet<Holder<Biome>> dripstoneAreas = new HashSet<>(List.of(this.biomes.get(CLOUD_PINE_HIGHLANDS), this.biomes.get(FROSTSTONE_PEAKS),
-                this.biomes.get(SUNBAKED_MESA)));
+        this.grottoBiomes = Set.copyOf(List.of(this.biomes.get(TEMPERATE_LOWLANDS), this.biomes.get(TEMPERATE_FOREST), this.biomes.get(BAMBOO_VALLEY), this.biomes.get(CLOUD_PINE_HIGHLANDS)));
+        HashSet<Holder<Biome>> dripstoneAreas = new HashSet<>(List.of(this.biomes.get(CLOUD_PINE_HIGHLANDS), this.biomes.get(FROSTSTONE_PEAKS), this.biomes.get(SUNBAKED_MESA)));
         this.biomes.forEach((zone, biome) -> {
             if (zone.isForbidden()) dripstoneAreas.add(biome);
         });
@@ -79,8 +74,7 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
         return this.biomes.get(zone);
     }
 
-    public Function<Holder<Biome>, BiomeGenerationSettings> withCultivationFeatures(
-            Function<Holder<Biome>, BiomeGenerationSettings> original) {
+    public Function<Holder<Biome>, BiomeGenerationSettings> withCultivationFeatures(Function<Holder<Biome>, BiomeGenerationSettings> original) {
         record Settings(BiomeGenerationSettings original, BiomeGenerationSettings merged) {
         }
         ConcurrentHashMap<Holder<Biome>, Settings> cache = new ConcurrentHashMap<>();
@@ -91,7 +85,7 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
             boolean addGrotto = this.grottoBiomes.contains(biome) && !settings.hasFeature(this.grotto.value());
             boolean addDripstone = this.dripstoneBiomes.contains(biome) && !settings.hasFeature(this.dripstone.value());
             if (!addGrotto && !addDripstone) return settings;
-            return cache.compute(biome, (key, previous) -> {
+            return cache.compute(biome, (_, previous) -> {
                 if (previous != null && previous.original == settings) return previous;
                 BiomeGenerationSettings.PlainBuilder builder = new BiomeGenerationSettings.PlainBuilder();
                 settings.getCarvers().forEach(builder::addCarver);

@@ -43,8 +43,8 @@ public final class AtlasSettlementPlan extends SavedData {
                 County.CODEC.listOf().fieldOf("counties").forGetter(p -> p.infrastructure.counties().entrySet().stream()
                         .map(entry -> new County(entry.getKey(), entry.getValue())).toList()),
                 ROAD.listOf().fieldOf("roads").forGetter(p -> List.copyOf(p.infrastructure.roads().values())),
-                Codec.INT.optionalFieldOf("road_version", 1).forGetter(Plan::roadVersion),
-                Codec.INT.optionalFieldOf("sect_placement_version", 1).forGetter(Plan::sectPlacementVersion)
+                Codec.INT.fieldOf("road_version").forGetter(Plan::roadVersion),
+                Codec.INT.fieldOf("sect_placement_version").forGetter(Plan::sectPlacementVersion)
         ).apply(i, Plan::decode));
 
         private static Plan decode(List<Candidate> sects, List<County> counties, List<CountyRoads.Link> links, int roadVersion, int sectVersion) {

@@ -138,10 +138,8 @@ public final class CultivationRealmPlan {
     public PlateCartography.Chart plateChart(int x, int z) {
         PlateCartography.Region region = this.plates.chart(x, z);
         List<ContinentOutline> continents = region.sites().stream().filter(site ->
-                Math.abs(site.centerX() - x) <= region.reach() + site.reach()
-                        && Math.abs(site.centerZ() - z) <= region.reach() + site.reach()).map(this::outline).toList();
-        return new PlateCartography.Chart(region.reach(), region.sites(), region.edges(),
-                PlateCartography.drawLand(region, x, z, continents));
+                Math.abs(site.centerX() - x) <= region.reach() + site.reach() && Math.abs(site.centerZ() - z) <= region.reach() + site.reach()).map(this::outline).toList();
+        return new PlateCartography.Chart(region.reach(), region.sites(), region.edges(), PlateCartography.drawLand(region, x, z, continents));
     }
 
     private static long key(int gx, int gz) {
@@ -194,12 +192,8 @@ public final class CultivationRealmPlan {
         FORBIDDEN_CRIMSON_FOREST(Biomes.CRIMSON_FOREST), FORBIDDEN_WARPED_FOREST(Biomes.WARPED_FOREST),
         FORBIDDEN_SOUL_SAND_VALLEY(Biomes.SOUL_SAND_VALLEY), FORBIDDEN_NETHER_WASTES(Biomes.NETHER_WASTES),
         TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST), INLAND_LAKE(Biomes.RIVER), FAR_SEA(seaBiome("far_sea"));
-
-        static final List<Zone> FORBIDDEN_ZONES = List.of(FORBIDDEN_LAND, FORBIDDEN_CRIMSON_FOREST,
-                FORBIDDEN_WARPED_FOREST, FORBIDDEN_SOUL_SAND_VALLEY, FORBIDDEN_NETHER_WASTES);
-        public static final Codec<Zone> CODEC = Codec.withAlternative(StringRepresentable.fromEnum(Zone::values),
-                Codec.stringResolver(zone -> "blazing_forbidden_land", name ->
-                        name.equals("blazing_forbidden_land") ? FORBIDDEN_LAND : null));
+        public static final Codec<Zone> CODEC = StringRepresentable.fromValues(Zone::values);
+        static final List<Zone> FORBIDDEN_ZONES = List.of(FORBIDDEN_LAND, FORBIDDEN_CRIMSON_FOREST, FORBIDDEN_WARPED_FOREST, FORBIDDEN_SOUL_SAND_VALLEY, FORBIDDEN_NETHER_WASTES);
         private final String serializedName = this.name().toLowerCase(Locale.ROOT);
         private final ResourceKey<Biome> defaultBiome;
 
@@ -429,8 +423,8 @@ public final class CultivationRealmPlan {
         for (int gz = top; gz <= bottom; gz++)
             for (int gx = left; gx <= right; gx++) {
                 Site site = this.siteInWorld(gx, gz);
-                if (site != null && Math.abs(site.centerX() - x) <= (long) site.reach() + distance
-                        && Math.abs(site.centerZ() - z) <= (long) site.reach() + distance) result.add(site);
+                if (site != null && Math.abs(site.centerX() - x) <= (long) site.reach() + distance && Math.abs(site.centerZ() - z) <= (long) site.reach() + distance)
+                    result.add(site);
             }
         return result;
     }
@@ -463,8 +457,7 @@ public final class CultivationRealmPlan {
     }
 
     private ContinentOutline outline(Site site) {
-        return this.outlines.asMap().computeIfAbsent(site,
-                key -> new ContinentOutline(key, this.continentRandom(key), this.settings));
+        return this.outlines.asMap().computeIfAbsent(site, key -> new ContinentOutline(key, this.continentRandom(key), this.settings));
     }
 
     private Continent newContinent(Site site) {
@@ -505,15 +498,14 @@ public final class CultivationRealmPlan {
     }
 
     // The tips of the curved spine lie a diameter apart. The circular envelope bounds the full shore.
-    record Island(int x, int z, double radius, double cos, double sin,
-                  double width, double bend, double twist, double waist) {
+    record Island(int x, int z, double radius, double cos, double sin, double width, double bend, double twist,
+                  double waist) {
         double coast(double dx, double dz) {
             double u = dx * this.cos + dz * this.sin, v = dz * this.cos - dx * this.sin;
             double t = Math.clamp(u / this.radius, -1, 1);
             double spine = this.radius * (1 - t * t) * (this.bend + this.twist * t);
             double thickness = this.width * (1 - this.waist * Math.exp(-9 * t * t));
-            return Math.min(this.radius - Math.hypot(u, v),
-                    thickness * (this.radius - Math.hypot(u, (v - spine) / thickness)));
+            return Math.min(this.radius - Math.hypot(u, v), thickness * (this.radius - Math.hypot(u, (v - spine) / thickness)));
         }
     }
 

@@ -19,8 +19,7 @@ import java.util.function.Predicate;
  * Frozen for a save. Labels use their own hash stream and never consume world generation
  * randomness.
  */
-public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Optional<Pool> counties,
-                             Optional<Pool> villages) {
+public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Pool counties, Pool villages) {
     static final int VERSION = 1;
     private static final Identifier COUNTY = Sect.id("county"), VILLAGE = Sect.id("village");
     // Two continents can be at opposite edges of the same search area.
@@ -34,13 +33,9 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
             Pool.CODEC.fieldOf("continent").forGetter(AtlasNameRules::continent),
             Domains.CODEC.fieldOf("domains").forGetter(AtlasNameRules::domains),
             Pool.CODEC.fieldOf("sects").forGetter(AtlasNameRules::sects),
-            Pool.CODEC.optionalFieldOf("counties").forGetter(AtlasNameRules::counties),
-            Pool.CODEC.optionalFieldOf("villages").forGetter(AtlasNameRules::villages)
+            Pool.CODEC.fieldOf("counties").forGetter(AtlasNameRules::counties),
+            Pool.CODEC.fieldOf("villages").forGetter(AtlasNameRules::villages)
     ).apply(i, AtlasNameRules::new));
-
-    public AtlasNameRules(int version, Pool continent, Domains domains, Pool sects) {
-        this(version, continent, domains, sects, Optional.empty(), Optional.empty());
-    }
 
     public record Title(AtlasName name, int weight) {
         static final Codec<Title> CODEC = RecordCodecBuilder.create(i -> i.group(
@@ -103,16 +98,12 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
     }
 
     public record Domains(Pool temperate, Pool frozen, Pool desert, Pool forbidden) {
-        private static final Codec<Domains> CODEC = Codec.withAlternative(codec("forbidden"), codec("blazing_forbidden"));
-
-        private static Codec<Domains> codec(String forbiddenField) {
-            return RecordCodecBuilder.create(i -> i.group(
-                    Pool.CODEC.fieldOf("temperate").forGetter(Domains::temperate),
-                    Pool.CODEC.fieldOf("frozen").forGetter(Domains::frozen),
-                    Pool.CODEC.fieldOf("desert").forGetter(Domains::desert),
-                    Pool.CODEC.fieldOf(forbiddenField).forGetter(Domains::forbidden)
-            ).apply(i, Domains::new));
-        }
+        private static final Codec<Domains> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Pool.CODEC.fieldOf("temperate").forGetter(Domains::temperate),
+                Pool.CODEC.fieldOf("frozen").forGetter(Domains::frozen),
+                Pool.CODEC.fieldOf("desert").forGetter(Domains::desert),
+                Pool.CODEC.fieldOf("forbidden").forGetter(Domains::forbidden)
+        ).apply(i, Domains::new));
 
         private Pool pool(CultivationRealmPlan.Theme theme) {
             return switch (theme) {
@@ -220,11 +211,11 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
     }
 
     public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
-        return this.counties.orElseThrow().draw(this.sectKey(seed, dimension, COUNTY, root.x(), root.z()));
+        return this.counties.draw(this.sectKey(seed, dimension, COUNTY, root.x(), root.z()));
     }
 
     public AtlasName village(long seed, Identifier dimension, ChunkPos root) {
-        return this.villages.orElseThrow().draw(this.sectKey(seed, dimension, VILLAGE, root.x(), root.z()));
+        return this.villages.draw(this.sectKey(seed, dimension, VILLAGE, root.x(), root.z()));
     }
 
     /**

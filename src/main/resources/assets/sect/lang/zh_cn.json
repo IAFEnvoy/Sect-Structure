@@ -85,7 +85,6 @@
   "atlas.sect.boundary": "界域边界",
   "atlas.sect.sect_count": "宗门 %s",
   "atlas.sect.sect_count_hint": "点击切换宗门标记。放大查看较小的宗门。浅色图标表示预估位置。",
-  "atlas.sect.sect_retreat": "小型宗门别院",
   "atlas.sect.pin": "地图标记",
   "atlas.sect.pin_hint": "点击显示或隐藏已保存的自定义标记。",
   "atlas.sect.fit": "全图",

@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.registry.structure;
+package com.iafenvoy.mxt.sect.registry;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.processor.SectLanternSupportProcessor;
