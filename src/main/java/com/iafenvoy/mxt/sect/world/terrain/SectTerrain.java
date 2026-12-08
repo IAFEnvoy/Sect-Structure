@@ -621,7 +621,7 @@ public final class SectTerrain {
             int step = stepLimits == null ? (row + 1) % 2 == 0 ? 1 : 0 : stepLimits[row + 1];
             if (crossing) {
                 if (!followGround) step = wet[row] && wet[row + 1] ? 0 : 1;
-                else step = wet[row] && wet[row + 1] ? 0 : Math.min(1, step);
+                else step = Math.min(1, step);
             }
             int nextLow = lower[row + 1];
             int nextHigh = upper[row + 1];

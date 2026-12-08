@@ -61,11 +61,11 @@ public abstract class NoiseChunkMixin {
         int bounds = this.sect$waterColumns[index];
         if (bounds == 0) {
             CultivationRealmPlan.WaterColumn water = this.sect$waterPlan.waterColumnAt(x, z);
-            bounds = water == null ? -1 : water.level() << 8 | water.bottom();
+            bounds = water == null ? -1 : water.level() << 8 | (water.bottom() - CultivationRealmPlan.LOWEST_PLANNED_WATER);
             this.sect$waterColumns[index] = bounds;
         }
         if (bounds < 0) return original;
-        int bottom = bounds & 255, level = bounds >> 8;
+        int bottom = (bounds & 255) + CultivationRealmPlan.LOWEST_PLANNED_WATER, level = bounds >> 8;
         if (bottom < level && y >= bottom) {
             if (y < level) return Blocks.WATER.defaultBlockState();
             // Remove interpolation spill from the adjoining dry banks and raised seabed.

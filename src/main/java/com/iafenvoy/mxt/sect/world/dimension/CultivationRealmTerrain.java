@@ -72,7 +72,7 @@ public final class CultivationRealmTerrain implements DensityFunction.SimpleFunc
 
     @Override
     public double minValue() {
-        return 0;
+        return CultivationRealmPlan.MIN_OCEAN_FLOOR;
     }
 
     @Override

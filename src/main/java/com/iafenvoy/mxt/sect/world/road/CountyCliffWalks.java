@@ -9,12 +9,10 @@ import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.List;
 
 final class CountyCliffWalks {
-    private static final int WIDTH = 2 * SectStairway.COUNTY_ROAD_HALF_WIDTH + 1;
-    private static final int MIN_DROP = 4, MAX_DROP = 12, MIN_RUN = 8, BRACE_SPACING = 7;
+    private static final int BOARDWALK_CUT = 4, BRACE_SPACING = 7;
 
     private CountyCliffWalks() {
     }
@@ -24,7 +22,7 @@ final class CountyCliffWalks {
             int along = this.wall.getAxis() == Direction.Axis.X ? row.center().getZ() : row.center().getX();
             int across = (tile.getX() - row.center().getX()) * this.wall.getStepX()
                     + (tile.getZ() - row.center().getZ()) * this.wall.getStepZ();
-            int braceDepth = Math.floorMod(along, BRACE_SPACING) == 0 ? 1 + SectStairway.COUNTY_ROAD_HALF_WIDTH + across : 0;
+            int braceDepth = Math.floorMod(along, BRACE_SPACING) == 0 ? 1 + row.halfWidth() + across : 0;
             return new Tile(this.wall, braceDepth);
         }
     }
@@ -53,49 +51,37 @@ final class CountyCliffWalks {
 
     static Ledge @Nullable [] survey(List<SectStairway.Row> rows, SectTerrain.Ground terrain) {
         Ledge[] ledges = null;
-        for (int i = 2; i < rows.size() - 2; i++) {
+        for (int i = 0; i < rows.size(); i++) {
             Ledge ledge = candidate(rows.get(i), terrain);
             if (ledge == null) continue;
             if (ledges == null) ledges = new Ledge[rows.size()];
             ledges[i] = ledge;
         }
-        retainRuns(ledges);
         return ledges;
-    }
-
-    static void retainRuns(Ledge @Nullable [] ledges) {
-        if (ledges == null) return;
-        for (int first = 0; first < ledges.length; ) {
-            Ledge ledge = ledges[first];
-            if (ledge == null) {
-                first++;
-                continue;
-            }
-            int end = first + 1;
-            while (end < ledges.length && ledges[end] != null && ledges[end].wall() == ledge.wall()) end++;
-            if (end - first < MIN_RUN) Arrays.fill(ledges, first, end, null);
-            first = end;
-        }
     }
 
     static @Nullable Ledge candidate(SectStairway.Row row, SectTerrain.Ground terrain) {
         SectStairway.Land land = row.land();
-        if (row.floor().size() != WIDTH || land.wet() || land.high() - land.low() < MIN_DROP + 1
-                || land.high() - land.low() > MAX_DROP + SectStairway.COUNTY_SURFACE_CUT) return null;
-        BlockPos a = row.floor().getFirst(), b = row.floor().getLast();
-        int heightA = terrain.at(a.getX(), a.getZ()), heightB = terrain.at(b.getX(), b.getZ());
-        if (Math.abs(heightA - heightB) < MIN_DROP + 1) return null;
-        BlockPos inside = heightA > heightB ? a : b;
-        BlockPos outside = heightA > heightB ? b : a;
-        Direction wall = SectStairway.direction(outside, inside);
-        BlockPos backing = inside.relative(wall);
+        if (land.wet() || land.high() - land.low() < BOARDWALK_CUT) return null;
+        int width = row.halfWidth();
+        Direction across = row.heading().getClockWise();
+        BlockPos a = row.center().relative(across, width), b = row.center().relative(across, -width);
+        int heightA = terrain.solidAt(a.getX(), a.getZ()), heightB = terrain.solidAt(b.getX(), b.getZ());
+        if (heightA == heightB) return null;
+        Direction wall = heightA > heightB ? across : across.getOpposite();
         int innerHeight = Math.max(heightA, heightB), outerHeight = Math.min(heightA, heightB);
-        int lower = Math.max(land.high() - SectStairway.COUNTY_SURFACE_CUT, outerHeight + MIN_DROP);
-        int backingHeight = terrain.solidAt(backing.getX(), backing.getZ());
-        int upper = Math.min(backingHeight, Math.min(innerHeight + 1, land.low() + MAX_DROP));
-        BlockPos next = outside.relative(wall);
-        if (lower > upper || terrain.waterDepth(backing.getX(), backing.getZ()) > 0
-                || terrain.solidAt(next.getX(), next.getZ()) >= lower - 2) return null;
-        return new Ledge(wall, lower, upper, Math.clamp(innerHeight - 1, lower, upper));
+        // Lower the trial roadbed to the valley-side shoulder, then measure the excavation uphill.
+        int hilltop = innerHeight;
+        for (int lane = 0; lane < width; lane++) {
+            BlockPos point = row.center().relative(wall, lane);
+            hilltop = Math.max(hilltop, terrain.solidAt(point.getX(), point.getZ()));
+        }
+        if (hilltop - outerHeight < BOARDWALK_CUT) return null;
+        BlockPos backing = row.center().relative(wall, width + 1);
+        int lower = Math.max(land.high() - SectStairway.COUNTY_SURFACE_CUT, outerHeight + 1);
+        int upper = Math.min(terrain.solidAt(backing.getX(), backing.getZ()), innerHeight + 1);
+        if (terrain.waterDepth(backing.getX(), backing.getZ()) > 0) upper = lower - 1;
+        // An empty interval rules out this alignment unless a bridge spans the row.
+        return new Ledge(wall, lower, upper, Math.min(upper, Math.max(lower, innerHeight)));
     }
 }

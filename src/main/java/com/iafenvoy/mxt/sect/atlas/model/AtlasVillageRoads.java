@@ -2,13 +2,7 @@ package com.iafenvoy.mxt.sect.atlas.model;
 
 import net.minecraft.world.level.ChunkPos;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 final class AtlasVillageRoads {
     private static final int APPROACH_REACH = 40;
@@ -81,7 +75,8 @@ final class AtlasVillageRoads {
     private static boolean crossesVillage(End from, int dx, int dz, AtlasFootprint village, double distance) {
         int left = village.minX() + 3, right = village.maxX() - 3;
         int top = village.minZ() + 3, bottom = village.maxZ() - 3;
-        if (dx == 0 && (from.x() < left || from.x() > right) || dz == 0 && (from.z() < top || from.z() > bottom)) return false;
+        if (dx == 0 && (from.x() < left || from.x() > right) || dz == 0 && (from.z() < top || from.z() > bottom))
+            return false;
         double xNear = dx == 0 ? 0 : ((dx > 0 ? left : right) - from.x()) / (double) dx;
         double xFar = dx == 0 ? 1 : ((dx > 0 ? right : left) - from.x()) / (double) dx;
         double zNear = dz == 0 ? 0 : ((dz > 0 ? top : bottom) - from.z()) / (double) dz;

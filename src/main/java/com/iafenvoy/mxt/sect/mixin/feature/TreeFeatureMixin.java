@@ -13,6 +13,7 @@ import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.TreeFeature;
 import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
 import net.minecraft.world.level.levelgen.feature.foliageplacers.FoliagePlacer;
+import org.jspecify.annotations.NonNull;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -44,12 +45,12 @@ public abstract class TreeFeatureMixin {
         boolean[] blocked = {false};
         FoliagePlacer.FoliageSetter leaves = new FoliagePlacer.FoliageSetter() {
             @Override
-            public void set(BlockPos pos, BlockState state) {
+            public void set(@NonNull BlockPos pos, @NonNull BlockState state) {
                 if (!blocked[0] && !SectPaving.blocksVegetation(region, pos, false)) foliage.set(pos, state);
             }
 
             @Override
-            public boolean isSet(BlockPos pos) {
+            public boolean isSet(@NonNull BlockPos pos) {
                 return foliage.isSet(pos);
             }
         };

@@ -33,6 +33,7 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.data.worldgen.placement.AquaticPlacements;
 import net.minecraft.data.worldgen.placement.VegetationPlacements;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
@@ -40,6 +41,8 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.LodestoneTracker;
@@ -49,12 +52,12 @@ import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
-import net.minecraft.world.level.chunk.PalettedContainerFactory;
-import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.*;
+import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.carver.CarvingContext;
+import net.minecraft.world.level.levelgen.carver.ConfiguredWorldCarver;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
@@ -66,13 +69,16 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
+import org.jspecify.annotations.NonNull;
 
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.text.Normalizer;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
+import java.util.stream.StreamSupport;
 
 public final class CultivationRealmGameTests {
     public static void names(GameTestHelper helper) {
@@ -267,8 +273,12 @@ public final class CultivationRealmGameTests {
                             && (sheet[index + 1] & 3) == column.theme().ordinal(), "Chart domain mismatch at " + bx + ", " + bz);
                 } else {
                     int expected = column.island() ? ContinentCartography.ISLAND
-                            : column.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA ? ContinentCartography.SHELF : ContinentCartography.OCEAN;
+                            : column.inlandLake() || column.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA
+                            ? ContinentCartography.SHELF : ContinentCartography.OCEAN;
                     helper.assertTrue(owner == expected, "Chart water mismatch at " + bx + ", " + bz);
+                    helper.assertTrue(((sheet[index + 1] & ContinentCartography.FAR_SEA) != 0)
+                                    == (column.zone() == CultivationRealmPlan.Zone.FAR_SEA),
+                            "Chart far sea mismatch at " + bx + ", " + bz);
                 }
             }
         return sheet;
@@ -471,7 +481,7 @@ public final class CultivationRealmGameTests {
             for (int x = -site.reach(); x <= site.reach(); x += 64) {
                 int bx = x & ~3, bz = z & ~3;
                 if (plan.sample(bx, bz).zone() != CultivationRealmPlan.Zone.SHALLOW_SEA
-                        || narrowPlan.sample(bx, bz).zone() != CultivationRealmPlan.Zone.ENDLESS_SEA) continue;
+                        || narrowPlan.sample(bx, bz).zone() != CultivationRealmPlan.Zone.FAR_SEA) continue;
                 shelfX = bx;
                 shelfZ = bz;
                 found = true;
@@ -747,6 +757,209 @@ public final class CultivationRealmGameTests {
         helper.succeed();
     }
 
+    public static void waterBiomes(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        CultivationRealm generator = defaultGenerator(helper);
+        RegistryAccess registries = level.registryAccess();
+        long seed = 41777;
+        RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        CultivationRealmBiomeSource source = generator.getBiomeSource();
+        Holder<Biome> coastal = source.biomeForZone(CultivationRealmPlan.Zone.SHALLOW_SEA);
+        Holder<Biome> far = source.biomeForZone(CultivationRealmPlan.Zone.FAR_SEA);
+        Holder<Biome> endless = source.biomeForZone(CultivationRealmPlan.Zone.ENDLESS_SEA);
+        helper.assertTrue(coastal.is(Sect.id("shallow_sea")) && coastal.is(BiomeTags.IS_OCEAN)
+                        && far.is(Sect.id("far_sea")) && far.is(BiomeTags.IS_DEEP_OCEAN)
+                        && endless.is(Sect.id("endless_sea")) && endless.is(BiomeTags.IS_OCEAN) && !endless.is(BiomeTags.IS_DEEP_OCEAN),
+                "All three sea zones must resolve to distinct ocean biomes");
+        ResourceKey<ConfiguredWorldCarver<?>> oceanCarver = ResourceKey.create(Registries.CONFIGURED_CARVER, Sect.id("cultivation_realm/ocean_chamber"));
+        for (Holder<Biome> biome : List.of(coastal, far, endless))
+            helper.assertTrue(StreamSupport.stream(biome.value().getGenerationSettings().getCarvers().spliterator(), false)
+                            .map(Holder::unwrapKey).toList().equals(List.of(Optional.of(oceanCarver))),
+                    "Each sea biome must use the flooded ocean chamber carver");
+        helper.assertTrue((coastal.value().getWaterColor() & 0xffffff) == 0x4aacc9
+                        && (far.value().getWaterColor() & 0xffffff) == 0x497fd0
+                        && (endless.value().getWaterColor() & 0xffffff) == 0x3264ba,
+                "Each sea biome must resolve to its own water color");
+        Registry<PlacedFeature> features = registries.lookupOrThrow(Registries.PLACED_FEATURE);
+        helper.assertTrue(generator.getBiomeGenerationSettings(coastal).hasFeature(features.getOrThrow(AquaticPlacements.SEAGRASS_DEEP).value())
+                        && generator.getBiomeGenerationSettings(coastal).hasFeature(features.getOrThrow(AquaticPlacements.KELP_COLD).value()),
+                "Coastal sea must use the vanilla deep ocean seagrass and kelp");
+        for (String plant : List.of("abyssal_seagrass", "abyssal_kelp")) {
+            Holder.Reference<PlacedFeature> placement = features.getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("cultivation_realm/" + plant)));
+            helper.assertTrue(generator.getBiomeGenerationSettings(endless).hasFeature(placement.value()),
+                    "Endless sea is missing the placed feature " + plant);
+        }
+
+        helper.assertTrue(source.biomeForZone(CultivationRealmPlan.Zone.FROZEN_RIVER).is(Biomes.RIVER),
+                "Rivers in cold domains must also use vanilla river");
+        for (BlockPos water : List.of(new BlockPos(-195112, 64, -253160), new BlockPos(-680, 75, -11136),
+                new BlockPos(-3232, 68, 3036))) {
+            CultivationRealmPlan.Column column = plan.sample(water.getX(), water.getZ());
+            Holder<Biome> biome = source.getNoiseBiome(QuartPos.fromBlock(water.getX()), QuartPos.fromBlock(water.getY()),
+                    QuartPos.fromBlock(water.getZ()), random.sampler());
+            helper.assertTrue(column.waterLevel() > 0 && !column.ocean() && biome.is(Biomes.RIVER),
+                    "Freshwater must use vanilla river at " + water);
+        }
+
+        int shelfSamples = 0;
+        for (int z = 14712; z <= 14776; z += 8) {
+            BlockPos point = new BlockPos(-112, 0, z);
+            int floor = checkOceanColumn(helper, generator, random, plan, point, coastal);
+            if (floor >= 30 && floor <= 50) shelfSamples++;
+            helper.assertTrue(floor >= 30 && floor <= 61, "Coastal shelf height is out of range at " + point + ": " + floor);
+        }
+        helper.assertTrue(shelfSamples >= 4, "The coastal transect must reach the main shelf below Y=50");
+        int previous = checkOceanColumn(helper, generator, random, plan, new BlockPos(-112, 0, 14776), coastal);
+        IntSummaryStatistics farFloor = new IntSummaryStatistics();
+        int firstFar = 0, firstEndless = 0;
+        for (int z = 14777; z <= 24000; z++) {
+            CultivationRealmPlan.Column column = plan.sample(-112, z);
+            if (!column.ocean()) break;
+            int floor = Objects.requireNonNull(plan.waterColumnAt(-112, z)).bottom() - 1;
+            helper.assertTrue(Math.abs(previous - floor) <= 3, "The coastal shelf ends abruptly at Z=" + z + ": " + previous + " to " + floor);
+            previous = floor;
+            if (column.zone() == CultivationRealmPlan.Zone.FAR_SEA) {
+                if (firstFar == 0) firstFar = z;
+                if (z % 32 == 0 && floor >= 4 && floor <= 17)
+                    farFloor.accept(checkOceanColumn(helper, generator, random, plan, new BlockPos(-112, 0, z), far));
+            } else if (column.zone() == CultivationRealmPlan.Zone.ENDLESS_SEA && firstEndless == 0) {
+                firstEndless = z;
+            }
+            if (firstEndless > 0 && floor <= -28) break;
+        }
+        helper.assertTrue(firstFar - 14776 > 320 && firstEndless - firstFar > 512 && farFloor.getCount() >= 4
+                        && Math.abs(farFloor.getAverage() - 10) <= 4 && previous <= -28,
+                "Expected a wide shelf and a far sea basin before the abyss: " + firstFar + ", " + firstEndless + ", " + farFloor);
+
+        CultivationRealmPlan.Site origin = Objects.requireNonNull(plan.site(0, 0));
+        int abyssZ = ((int) origin.centerZ() - origin.reach() - 512) & ~3;
+        IntSummaryStatistics abyss = new IntSummaryStatistics();
+        for (int dz = -96; dz <= 96; dz += 32)
+            for (int dx = -96; dx <= 96; dx += 32)
+                abyss.accept(checkOceanColumn(helper, generator, random, plan, new BlockPos(-112 + dx, 0, abyssZ + dz), endless));
+        helper.assertTrue(abyss.getMin() >= -38 && abyss.getMax() <= -26 && Math.abs(abyss.getAverage() + 32) <= 4,
+                "The endless sea needs a gently varying seabed around Y=-32: " + abyss);
+        ConfiguredWorldCarver<?> carver = registries.lookupOrThrow(Registries.CONFIGURED_CARVER).getOrThrow(oceanCarver).value();
+        checkOceanChambers(helper, generator, random, plan, carver, seed,
+                List.of(new BlockPos(-112, 0, 14776), new BlockPos(-112, 0, 17584), new BlockPos(-112, 0, abyssZ)));
+        checkEndlessSeaStructures(helper, generator, random, plan, seed, abyssZ);
+        Sect.LOGGER.info("Coastal shelf samples at Y=30–50: {}/9. Far sea starts at Z={}, floor={}. Endless sea starts at Z={}, floor={}",
+                shelfSamples, firstFar, farFloor, firstEndless, abyss);
+        helper.succeed();
+    }
+
+    private static void checkOceanChambers(GameTestHelper helper, CultivationRealm generator, RandomState random,
+                                           CultivationRealmPlan plan, ConfiguredWorldCarver<?> carver, long seed,
+                                           List<BlockPos> samples) {
+        ServerLevel level = helper.getLevel();
+        PalettedContainerFactory containers = PalettedContainerFactory.create(level.registryAccess());
+        StructureManager empty = emptyStructureManager(level, seed);
+        for (BlockPos sample : samples) {
+            ChunkPos source = ChunkPos.containing(sample);
+            Set<BlockPos> carved = new HashSet<>();
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    ChunkPos pos = new ChunkPos(source.x() + dx, source.z() + dz);
+                    ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, level, containers, null);
+                    generator.fillFromNoise(Blender.empty(), random, empty, chunk).join();
+                    NoiseChunk noise = chunk.getOrCreateNoiseChunk(_ -> {
+                        throw new IllegalStateException("Missing chunk noise");
+                    });
+                    CarvingContext context = new CarvingContext(generator, level.registryAccess(), chunk, noise, random,
+                            generator.generatorSettings().value().surfaceRule());
+                    CarvingMask mask = chunk.getOrCreateCarvingMask();
+                    carver.carve(context, chunk, level::getBiome, RandomSource.create(724), noise.aquifer(), source, mask);
+                    for (BlockPos block : mask.stream(pos).toList()) {
+                        CultivationRealmPlan.WaterColumn water = Objects.requireNonNull(plan.waterColumnAt(block.getX(), block.getZ()));
+                        helper.assertTrue(water.ocean() && block.getY() < water.bottom() - CultivationRealmPlan.OCEAN_BED_COVER
+                                        && chunk.getBlockState(block).is(Blocks.WATER)
+                                        && chunk.getBlockState(block.atY(water.bottom() - 1)).isSolid(),
+                                "An ocean chamber must stay flooded beneath the ocean floor at " + block);
+                        carved.add(block);
+                    }
+                }
+            helper.assertTrue(carved.stream().anyMatch(block ->
+                            (block.getX() & 15) == 15 && carved.contains(block.east()) || (block.getZ() & 15) == 15 && carved.contains(block.south())),
+                    "The chamber must continue across a chunk seam near " + sample);
+        }
+    }
+
+    private static void checkEndlessSeaStructures(GameTestHelper helper, CultivationRealm generator, RandomState random,
+                                                  CultivationRealmPlan plan, long seed, int abyssZ) {
+        ServerLevel level = helper.getLevel();
+        RegistryAccess registries = level.registryAccess();
+        ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
+        StructureManager manager = new StructureManager(level, new WorldOptions(seed, true, false), null);
+        Holder.Reference<Structure> mineshaft = registries.lookupOrThrow(Registries.STRUCTURE)
+                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Identifier.withDefaultNamespace("mineshaft")));
+        StructurePlacement placement = state.getPlacementsForStructure(mineshaft).getFirst();
+        PalettedContainerFactory containers = PalettedContainerFactory.create(registries);
+        for (int dz = 0; dz < 32; dz++)
+            for (int x = -32; x <= 32; x++) {
+                ChunkPos pos = new ChunkPos(x, (abyssZ >> 4) - dz);
+                if (!placement.isStructureChunk(state, pos.x(), pos.z()) || !plan.isEndlessSea(pos.getMiddleBlockX(), pos.getMiddleBlockZ()))
+                    continue;
+                ProtoChunk proto = new ProtoChunk(pos, UpgradeData.EMPTY, level, containers, null);
+                StructureStart otherwise = mineshaft.value().generate(mineshaft, AtlasService.DIMENSION, registries, generator,
+                        generator.getBiomeSource(), random, level.getStructureManager(), seed, pos, 0, level, mineshaft.value().biomes()::contains);
+                if (!otherwise.isValid()) continue;
+                generator.createStructures(registries, state, manager, proto, level.getStructureManager(), AtlasService.DIMENSION);
+                helper.assertTrue(proto.getAllStarts().isEmpty() && !CultivationSiting.permitsNaturalStructure(seed, pos, plan),
+                        "Endless sea must block a valid vanilla structure placement at " + pos);
+                return;
+            }
+        helper.fail("Could not find a valid vanilla mineshaft placement to test the endless sea exclusion");
+    }
+
+    private static int checkOceanColumn(GameTestHelper helper, CultivationRealm generator, RandomState random,
+                                        CultivationRealmPlan plan, BlockPos point, Holder<Biome> expected) {
+        int x = point.getX(), z = point.getZ();
+        Holder<Biome> biome = generator.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(x), -8, QuartPos.fromBlock(z), random.sampler());
+        CultivationRealmPlan.WaterColumn water = Objects.requireNonNull(plan.waterColumnAt(x, z));
+        NoiseColumn blocks = generator.getBaseColumn(x, z, helper.getLevel(), random);
+        helper.assertTrue(biome.equals(expected) && water.level() == CultivationRealmPlan.SEA
+                        && blocks.getBlock(water.bottom() - 1).isSolid() && blocks.getBlock(water.level()).isAir(),
+                "Expected the correct ocean biome and a solid seabed at " + point);
+        for (int y = water.bottom(); y < water.level(); y++)
+            helper.assertTrue(blocks.getBlock(y).is(Blocks.WATER), "Broken ocean water column at " + point.atY(y));
+        return water.bottom() - 1;
+    }
+
+    public static void estuary(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        CultivationRealm generator = defaultGenerator(helper);
+        RandomState random = RandomState.create(generator.generatorSettings().value(),
+                level.registryAccess().lookupOrThrow(Registries.NOISE), 6956860920541050798L);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        int sea = CultivationRealmPlan.SEA;
+        // The main channel reaches the shelf near (-1291, 3365) and then runs south-southwest.
+        int previousDepth = 0;
+        for (int dz = -20; dz <= 94; dz++) {
+            int x = -1291 - (int) Math.round(dz * .357), z = 3365 + dz;
+            CultivationRealmPlan.WaterColumn water = plan.waterColumnAt(x, z);
+            helper.assertTrue(water != null && water.wet() && water.level() == sea && sea - water.bottom() >= 11,
+                    "Shallow sill or changed water level in the estuary at " + x + ", " + z);
+            int depth = sea - water.bottom();
+            helper.assertTrue(previousDepth == 0 || Math.abs(depth - previousDepth) <= 1,
+                    "The river and shelf should meet without a ledge at " + x + ", " + z + ": " + previousDepth + " to " + depth);
+            previousDepth = depth;
+            NoiseColumn blocks = generator.getBaseColumn(x, z, level, random);
+            helper.assertTrue(blocks.getBlock(sea).isAir() && blocks.getBlock(water.bottom() - 1).isSolid(),
+                    "The generated estuary must have an open surface and solid bed at " + x + ", " + z);
+            for (int y = water.bottom(); y < sea; y++)
+                helper.assertTrue(blocks.getBlock(y).is(Blocks.WATER), "Interrupted estuary water at " + x + ", " + y + ", " + z);
+        }
+        helper.assertTrue(plan.sample(-1281, 3343).riverLevel() == sea && plan.sample(-1291, 3365).ocean(),
+                "The main river must meet normal sea water through the channel");
+        for (int x : new int[]{-1376, -1256}) {
+            CultivationRealmPlan.WaterColumn flank = plan.waterColumnAt(x, 3426);
+            helper.assertTrue(flank != null && flank.wet() && sea - flank.bottom() <= 6,
+                    "The cut must be confined to the river mouth at " + x);
+        }
+        helper.succeed();
+    }
+
     public static void tributaries(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         CultivationRealm generator = defaultGenerator(helper);
@@ -778,6 +991,75 @@ public final class CultivationRealmGameTests {
         helper.assertTrue(hasSpring(helper, generator, random, plan, site, chart),
                 "A mapped river source should contain a round pool connected to the channel");
         helper.succeed();
+    }
+
+    public static void riverSources(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        CultivationRealm generator = defaultGenerator(helper);
+        long seed = 41777;
+        RandomState random = RandomState.create(generator.generatorSettings().value(),
+                level.registryAccess().lookupOrThrow(Registries.NOISE), seed);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        PalettedContainerFactory containers = PalettedContainerFactory.create(level.registryAccess());
+        StructureManager manager = emptyStructureManager(level, seed);
+        Map<ChunkPos, ProtoChunk> generated = new HashMap<>();
+
+        for (BlockPos spring : List.of(new BlockPos(-4543, 75, 3537), new BlockPos(-3541, 79, 2622))) {
+            int radius = spring.getY() == 75 ? 65 : 29;
+            helper.assertTrue(plan.sample(spring.getX(), spring.getZ()).lakeLevel() == spring.getY(),
+                    "Expected an open source pool at " + spring);
+            int steepestBed = 0, steepestBank = 0;
+            Set<BlockPos> outlet = new LinkedHashSet<>();
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dx = -radius; dx <= radius; dx++) {
+                    BlockPos pos = spring.offset(dx, 0, dz);
+                    CultivationRealmPlan.Column column = plan.sample(pos.getX(), pos.getZ());
+                    for (Direction direction : List.of(Direction.EAST, Direction.SOUTH)) {
+                        BlockPos next = pos.relative(direction);
+                        CultivationRealmPlan.Column across = plan.sample(next.getX(), next.getZ());
+                        if (column.waterLevel() == 0 && across.waterLevel() == 0) {
+                            steepestBank = Math.max(steepestBank, Math.abs(Mth.floor(column.floor()) - Mth.floor(across.floor())));
+                            continue;
+                        }
+                        if (column.waterLevel() == 0 || across.waterLevel() == 0 || !column.inlandLake() && !across.inlandLake())
+                            continue;
+                        CultivationRealmPlan.WaterColumn water = Objects.requireNonNull(plan.waterColumnAt(pos.getX(), pos.getZ()));
+                        CultivationRealmPlan.WaterColumn other = Objects.requireNonNull(plan.waterColumnAt(next.getX(), next.getZ()));
+                        steepestBed = Math.max(steepestBed, Math.abs(water.bottom() - other.bottom()));
+                        if (column.inlandLake() != across.inlandLake()) {
+                            outlet.add(pos);
+                            outlet.add(next);
+                        }
+                    }
+                }
+            }
+            helper.assertTrue(!outlet.isEmpty() && steepestBed <= 1 && steepestBank <= 2,
+                    "Expected a connected spring with a graded bed and banks at " + spring
+                            + ", bed step " + steepestBed + ", bank step " + steepestBank);
+            Sect.LOGGER.info("River source at {}: largest bed step {}, largest dry bank step {}", spring, steepestBed, steepestBank);
+            for (BlockPos pos : outlet) {
+                ProtoChunk chunk = generated.computeIfAbsent(ChunkPos.containing(pos), key -> {
+                    ProtoChunk proto = new ProtoChunk(key, UpgradeData.EMPTY, level, containers, null);
+                    generator.fillFromNoise(Blender.empty(), random, manager, proto).join();
+                    return proto;
+                });
+                CultivationRealmPlan.WaterColumn water = Objects.requireNonNull(plan.waterColumnAt(pos.getX(), pos.getZ()));
+                helper.assertTrue(chunk.getBlockState(pos.atY(water.level() - 1)).is(Blocks.WATER)
+                                && chunk.getBlockState(pos.atY(water.level())).isAir()
+                                && chunk.getBlockState(pos.atY(water.bottom() - 1)).isSolid(),
+                        "Generated source outlet differs from the planned water and bed at " + pos);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static StructureManager emptyStructureManager(ServerLevel level, long seed) {
+        return new StructureManager(level, new WorldOptions(seed, false, false), null) {
+            @Override
+            public @NonNull List<StructureStart> startsForStructure(@NonNull ChunkPos pos, @NonNull Predicate<Structure> matcher) {
+                return List.of(); // Standalone proto-chunks have no structure terrain adjustment.
+            }
+        };
     }
 
     private static boolean hasSpring(GameTestHelper helper, CultivationRealm generator, RandomState random,
@@ -1101,8 +1383,8 @@ public final class CultivationRealmGameTests {
                 "Long offshore island lost its narrow profile");
         for (int x = -195176; x <= -195048; x += 32) {
             CultivationRealmPlan.Column lake = plan.sample(x, -253160);
-            helper.assertTrue(lake.zone() == CultivationRealmPlan.Zone.SHALLOW_SEA && lake.inlandLake()
-                            && lake.floor() >= CultivationRealmPlan.LOWEST_PLANNED_WATER && lake.floor() < CultivationRealmPlan.INLAND_LAKE_LEVEL - 7,
+            helper.assertTrue(lake.zone() == CultivationRealmPlan.Zone.INLAND_LAKE && lake.inlandLake()
+                            && lake.floor() >= CultivationRealmPlan.SEA - 15 && lake.floor() < CultivationRealmPlan.INLAND_LAKE_LEVEL - 7,
                     "Closed lake must stay shallow through its center");
         }
         for (CultivationRealmPlan.Zone zone : CultivationRealmPlan.Zone.values())
@@ -1126,11 +1408,8 @@ public final class CultivationRealmGameTests {
             }
         }
         CultivationRealmBiomeSource biomeSource = generator.getBiomeSource();
-        helper.assertTrue(biomeSource.biomeIds().stream().allMatch(id -> id.getNamespace().equals("minecraft"))
-                        && biomeSource.biomeForZone(CultivationRealmPlan.Zone.FORBIDDEN_LAND).is(Biomes.BASALT_DELTAS)
-                        && biomeSource.biomeForZone(CultivationRealmPlan.Zone.SHALLOW_SEA).is(Biomes.OCEAN)
-                        && biomeSource.biomeForZone(CultivationRealmPlan.Zone.ENDLESS_SEA).is(Biomes.DEEP_OCEAN),
-                "The default palette must use distinct vanilla oceans and a Nether biome for forbidden lands");
+        helper.assertTrue(biomeSource.biomeForZone(CultivationRealmPlan.Zone.FORBIDDEN_LAND).is(Biomes.BASALT_DELTAS),
+                "The default palette must use a Nether biome for forbidden lands");
         PlacedFeature grotto = registries.lookupOrThrow(Registries.PLACED_FEATURE)
                 .getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("blessed_grotto"))).value();
         Holder<Biome> bamboo = biomeSource.biomeForZone(CultivationRealmPlan.Zone.BAMBOO_VALLEY);

@@ -201,7 +201,7 @@ final class CountyRoadContours {
                 Sample current = sample(point, ground, cache);
                 if (!current.dry()) return Double.POSITIVE_INFINITY;
                 int cut = crossfall(point, heading, ground, cache);
-                OptionalInt ledge = cut > 0 ? SectStairway.surveyedCliffDeck(point, heading, ground, clear) : OptionalInt.empty();
+                OptionalInt ledge = SectStairway.surveyedCliffDeck(point, heading, ground, clear);
                 int height = ledge.orElse(current.height());
                 total += length / steps * heightCost(height, reference);
                 if (surveyCut && ledge.isEmpty()) total += length / steps * 3 * cut * cut;

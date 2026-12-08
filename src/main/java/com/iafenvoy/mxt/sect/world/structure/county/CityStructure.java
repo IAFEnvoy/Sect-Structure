@@ -3,6 +3,8 @@ package com.iafenvoy.mxt.sect.world.structure.county;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.structure.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.SectJigsawStart;
@@ -27,6 +29,7 @@ import net.minecraft.world.level.levelgen.structure.StructureType;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.JigsawBlockInfo;
+import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -35,7 +38,7 @@ import java.util.*;
 public final class CityStructure extends Structure {
     public static final MapCodec<CityStructure> CODEC = JigsawStructure.CODEC.xmap(CityStructure::new, city -> city.jigsaw);
     private static final Identifier LOT = Sect.id("city_lot");
-    private static final Identifier APPROACH = Sect.id("city_approach");
+    static final Identifier APPROACH = Sect.id("city_approach");
     private static final Identifier ROAD_END = Sect.id("city_road_end");
     private static final Identifier CENTER = Sect.id("city_center");
     private static final int APPROACH_HALF_WIDTH = 3;
@@ -52,26 +55,40 @@ public final class CityStructure extends Structure {
 
     @Override
     protected @NonNull Optional<GenerationStub> findGenerationPoint(@NonNull GenerationContext context) {
-        if (!(context.chunkGenerator() instanceof CultivationRealm realm)) return this.fit(context, context, null);
+        if (!(context.chunkGenerator() instanceof CultivationRealm realm))
+            return this.fit(context, null, this.jigsaw.findValidGenerationPoint(context));
         ChunkGeneratorStructureState state = realm.createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET),
                 context.randomState(), context.seed());
         CountySiting sites = realm.settlements(context.registryAccess(), state).countySites();
         return sites.plannedAt(context.registryAccess().lookupOrThrow(Registries.STRUCTURE).wrapAsHolder(this), context.chunkPos())
-                .flatMap(site -> this.fitCounty(context, site));
+                .flatMap(site -> this.fitCounty(context, site, state));
     }
 
     public Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site) {
+        ChunkGeneratorStructureState state = context.chunkGenerator().createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET),
+                context.randomState(), context.seed());
+        return this.fitCounty(context, site, state);
+    }
+
+    public Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site, ChunkGeneratorStructureState state) {
         GenerationContext anchor = anchorContext(context, site);
+        List<Vec3> roads = List.of();
+        if (context.chunkGenerator() instanceof CultivationRealm realm && realm.countyRoadMaxDistance() > 0) {
+            ChunkPos root = context.chunkPos();
+            CultivationRealmPlan.Site continent = CultivationRealmTerrain.plan(context.randomState().sampler()).siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
+            if (continent != null)
+                roads = CountyRoadPlans.forecast(realm, context.registryAccess(), state, continent).approaches(root.pack());
+        }
         for (int attempt = 0; attempt < 3; attempt++) {
-            Optional<GenerationStub> fitted = this.fit(context, anchor, site);
+            Optional<GenerationStub> fitted = this.fit(context, site, CountyGateOrientation.start(this.jigsaw, anchor, roads));
             if (fitted.isPresent()) return fitted;
         }
         return Optional.empty();
     }
 
-    List<JigsawBlockInfo> forecastGates(GenerationContext context, BlockPos site) {
+    List<JigsawBlockInfo> forecastGates(GenerationContext context, BlockPos site, List<Vec3> roads) {
         GenerationContext anchor = anchorContext(context, site);
-        return this.jigsaw.findGenerationPoint(anchor).flatMap(stub -> stub.generator().left())
+        return CountyGateOrientation.start(this.jigsaw, anchor, roads).flatMap(stub -> stub.generator().left())
                 .filter(SectJigsawStart.class::isInstance).map(SectJigsawStart.class::cast)
                 .map(start -> sockets(anchor, start.center()).stream().filter(socket -> socket.target().equals(APPROACH)).toList())
                 .orElseGet(List::of);
@@ -84,8 +101,7 @@ public final class CityStructure extends Structure {
                 context.seed(), anchor, context.heightAccessor(), context.validBiome());
     }
 
-    private Optional<GenerationStub> fit(GenerationContext context, GenerationContext anchor, @Nullable BlockPos site) {
-        Optional<GenerationStub> candidate = site == null ? this.jigsaw.findValidGenerationPoint(anchor) : this.jigsaw.findGenerationPoint(anchor);
+    private Optional<GenerationStub> fit(GenerationContext context, @Nullable BlockPos site, Optional<GenerationStub> candidate) {
         if (candidate.isEmpty()) return Optional.empty();
         GenerationStub stub = candidate.get();
         StructurePiecesBuilder assembled = stub.getPiecesBuilder();

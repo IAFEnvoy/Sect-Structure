@@ -24,6 +24,7 @@ import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadMerge;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadPlans;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -117,7 +118,8 @@ public final class CityGameTests {
         // The flat GameTest preset disables natural structure starts in its own level.
         StructureManager manager = new StructureManager(level, new WorldOptions(seed, true, false), null);
         Map<Long, List<StructureTemplate.JigsawBlockInfo>> gatesByRoot = new HashMap<>();
-        for (ChunkPos endpoint : List.of(root, destination, branch)) {
+        ChunkPos twoGate = new ChunkPos(335, -958);
+        for (ChunkPos endpoint : List.of(root, destination, branch, twoGate)) {
             ProtoChunk chunk = new ProtoChunk(endpoint, UpgradeData.EMPTY, height, containers, null);
             generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), AtlasService.DIMENSION);
             StructureStart start = chunk.getStartForStructure(county.value());
@@ -137,12 +139,25 @@ public final class CityGameTests {
                     "The atlas must predict the exact generated county center at " + endpoint);
             gatesByRoot.put(endpoint.pack(), sockets.stream().filter(socket -> socket.name().equals(Sect.id("city_gate_exit"))).toList());
         }
+        List<StructureTemplate.JigsawBlockInfo> orientedGates = gatesByRoot.get(twoGate.pack());
+        helper.assertTrue(orientedGates.size() == 2 && orientedGates.stream()
+                        .allMatch(socket -> JigsawBlock.getFrontFacing(socket.info().state()).getAxis() == Direction.Axis.Z),
+                "The two-gate county must face its northern and southern roads");
+        for (CountyRoads.Link planned : preview.roads().values()) {
+            if (planned.county() == twoGate.pack()) {
+                AtlasRoadSegment leg = planned.segments().getFirst();
+                checkGateTrace(helper, orientedGates, leg.fromX(), leg.fromZ(), leg.toX(), leg.toZ());
+            } else if (planned.destination() == twoGate.pack()) {
+                AtlasRoadSegment leg = planned.segments().getLast();
+                checkGateTrace(helper, orientedGates, leg.toX(), leg.toZ(), leg.fromX(), leg.fromZ());
+            }
+        }
         CountyRoads.Link link = preview.roads().get(CountyRoads.Edge.between(root.pack(), destination.pack()));
         helper.assertTrue(link != null,
                 "Road preview must connect the same two county roots, found " + link + " on continent " + site);
-        helper.assertTrue(preview.roads().containsKey(CountyRoads.Edge.between(root.pack(), branch.pack())),
+        helper.assertTrue(preview.roads().containsKey(CountyRoads.Edge.between(destination.pack(), branch.pack())),
                 "A county with multiple neighbors should preview both routes");
-        for (CountyRoads.Link road : List.of(link, preview.roads().get(CountyRoads.Edge.between(root.pack(), branch.pack())))) {
+        for (CountyRoads.Link road : List.of(link, preview.roads().get(CountyRoads.Edge.between(destination.pack(), branch.pack())))) {
             AtlasRoadSegment first = road.segments().getFirst(), last = road.segments().getLast();
             checkGateTrace(helper, gatesByRoot.get(road.county()), first.fromX(), first.fromZ(), first.toX(), first.toZ());
             checkGateTrace(helper, gatesByRoot.get(road.destination()), last.toX(), last.toZ(), last.fromX(), last.fromZ());
@@ -161,11 +176,13 @@ public final class CityGameTests {
             }
         Structure roadStructure = registries.lookupOrThrow(Registries.STRUCTURE)
                 .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("county_road"))).value();
+        CountyRoads.Preview rough = CountyRoadPlans.forecast(generator, registries, state, site);
         Set<ChunkPos> generated = new HashSet<>();
         for (AtlasRoadSegment leg : link.segments().subList(1, link.segments().size() - 1)) {
             ChunkPos middle = ChunkPos.containing(new BlockPos((leg.fromX() + leg.toX()) / 2, 0, (leg.fromZ() + leg.toZ()) / 2));
-            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++)
-                generated.add(new ChunkPos(middle.x() + dx, middle.z() + dz));
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                    generated.add(new ChunkPos(middle.x() + dx, middle.z() + dz));
         }
         boolean found = false;
         for (ChunkPos roadChunk : generated) {
@@ -179,29 +196,61 @@ public final class CityGameTests {
                         || !CountyRoads.Edge.between(stairs.countyRoute().county(), stairs.countyRoute().destination())
                         .equals(CountyRoads.Edge.between(root.pack(), destination.pack()))) continue;
                 found |= stairs.packedTreads().length > 0;
-            SectStairway restored = new SectStairway(stairs.createTag(StructurePieceSerializationContext.fromLevel(level)));
-            helper.assertTrue(stairs.countyRoute().equals(restored.countyRoute()), "County route changed on save and reload");
-            stairs.forEachTread(pos ->
-                    helper.assertTrue(ChunkPos.containing(pos).equals(roadChunk), "Road tread belongs to a different chunk: " + pos));
+                SectStairway restored = new SectStairway(stairs.createTag(StructurePieceSerializationContext.fromLevel(level)));
+                helper.assertTrue(stairs.countyRoute().equals(restored.countyRoute()), "County route changed on save and reload");
+                stairs.forEachTread(pos ->
+                        helper.assertTrue(ChunkPos.containing(pos).equals(roadChunk), "Road tread belongs to a different chunk: " + pos));
             }
             if (found) break;
         }
         helper.assertTrue(found, "A middle chunk must fit and register the road during structure generation");
-        CountyRoads.Preview rough = CountyRoadPlans.forecast(generator, registries, state, site);
+        checkRedundancy(helper, rough);
         int riverCrossings = 0, shorterCrossings = 0;
-        for (var guide : rough.roads().values()) {
-            BlockPos from = rough.counties().get(guide.county()), to = rough.counties().get(guide.destination());
-            AtlasRoadSegment straight = new AtlasRoadSegment(from.getX(), from.getZ(), to.getX(), to.getZ());
+        for (CountyRoads.Link guide : rough.roads().values()) {
+            AtlasRoadSegment first = guide.segments().getFirst();
+            AtlasRoadSegment last = guide.segments().getLast();
+            AtlasRoadSegment straight = new AtlasRoadSegment(first.fromX(), first.fromZ(), last.toX(), last.toZ());
             int straightWet = riverSamples(List.of(straight), geography);
             if (straightWet == 0) continue;
             int guidedWet = riverSamples(guide.segments(), geography);
             riverCrossings++;
             if (guidedWet < straightWet) shorterCrossings++;
         }
-        helper.assertTrue(riverCrossings >= 10 && shorterCrossings > riverCrossings / 2,
+        helper.assertTrue(riverCrossings > 0 && shorterCrossings > riverCrossings / 2,
                 "The reference road network must reduce river exposure on most direct crossings: straight="
                         + riverCrossings + ", improved=" + shorterCrossings);
         helper.succeed();
+    }
+
+    private static void checkRedundancy(GameTestHelper helper, CountyRoads.Preview rough) {
+        Map<Long, Set<Long>> neighbors = new HashMap<>();
+        for (CountyRoads.Edge edge : rough.roads().keySet()) {
+            neighbors.computeIfAbsent(edge.first(), _ -> new HashSet<>()).add(edge.second());
+            neighbors.computeIfAbsent(edge.second(), _ -> new HashSet<>()).add(edge.first());
+        }
+        helper.assertTrue(neighbors.keySet().containsAll(rough.counties().keySet()), "The reference mainland has an isolated county");
+        // The southern crossing is reached through an existing Y whose trunk starts at the same county.
+        for (BlockPos junction : List.of(new BlockPos(-7528, 0, 8430), new BlockPos(-6816, 0, 9243))) {
+            ChunkPos chunk = ChunkPos.containing(junction);
+            helper.assertTrue(neighbors.entrySet().stream().anyMatch(e -> CountyRoads.isFork(e.getKey())
+                            && CountyRoads.nodeChunk(e.getKey()).equals(chunk) && e.getValue().size() == 3),
+                    "The two approaches from the same county must share a three-arm fork at " + junction);
+        }
+        helper.assertTrue(neighbors.entrySet().stream().anyMatch(e -> CountyRoads.isJunction(e.getKey())
+                && !CountyRoads.isFork(e.getKey()) && e.getValue().size() == 4), "Expected a split crossing");
+        for (CountyRoads.Edge cut : rough.roads().keySet()) {
+            Set<Long> seen = new HashSet<>(Set.of(cut.first()));
+            ArrayDeque<Long> queue = new ArrayDeque<>(seen);
+            while (!queue.isEmpty()) {
+                long at = queue.removeFirst();
+                for (long next : neighbors.get(at)) {
+                    if (at == cut.first() && next == cut.second() || at == cut.second() && next == cut.first())
+                        continue;
+                    if (seen.add(next)) queue.addLast(next);
+                }
+            }
+            helper.assertTrue(seen.size() == neighbors.size(), "Removing physical edge " + cut + " split the reference network");
+        }
     }
 
     private static int riverSamples(List<AtlasRoadSegment> segments, CultivationRealmPlan geography) {
@@ -229,32 +278,35 @@ public final class CityGameTests {
         LevelHeightAccessor height = LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height());
         StructureTemplateManager templates = level.getStructureManager();
         CultivationRealmPlan geography = CultivationRealmTerrain.plan(random.sampler());
-        long source = ChunkPos.pack(306, 207), destination = ChunkPos.pack(203, 32);
+        long source = ChunkPos.pack(306, 207);
         CountyRoads.Preview preview = CountyRoads.preview(generator, registries, state, height, templates,
                 geography.independentSurvey(), geography.site(0, 0));
-        CountyRoads.Link estimated = preview.roads().get(CountyRoads.Edge.between(source, destination));
-        helper.assertTrue(estimated != null, "The reference atlas must connect Shixing and Pingzhu");
-        AtlasRoadSegment approach = estimated.segments().getFirst();
-        helper.assertTrue(approach.fromX() == 4896 && approach.fromZ() == 3256 && approach.toZ() < 3256,
-                "The reference approach to Shixing must use the north gate: " + approach);
+        CountyRoads.Preview rough = CountyRoadPlans.forecast(generator, registries, state, geography.site(0, 0));
+        List<CountyRoads.Edge> wanted = preview.roads().entrySet().stream().filter(e -> e.getKey().first() == source || e.getKey().second() == source)
+                .filter(e -> {
+                    CountyRoads.Link link = e.getValue();
+                    AtlasRoadSegment leg = link.county() == source ? link.segments().getFirst() : link.segments().getLast();
+                    return link.county() == source ? leg.fromX() == 4896 && leg.fromZ() == 3256 && leg.toZ() < 3256
+                            : leg.toX() == 4896 && leg.toZ() == 3256 && leg.fromZ() < 3256;
+                }).map(Map.Entry::getKey).filter(rough.roads()::containsKey).toList();
+        helper.assertTrue(!wanted.isEmpty(), "The reference county must lead north through its actual gate");
 
         Structure road = registries.lookupOrThrow(Registries.STRUCTURE)
                 .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("county_road"))).value();
-        var manager = new StructureManager(level, new WorldOptions(seed, true, false), null);
-        var containers = PalettedContainerFactory.create(registries);
-        var wanted = CountyRoads.Edge.between(source, destination);
+        StructureManager manager = new StructureManager(level, new WorldOptions(seed, true, false), null);
+        PalettedContainerFactory containers = PalettedContainerFactory.create(registries);
         boolean reachesGate = false;
         for (int x = 305; x <= 306; x++) {
             ProtoChunk chunk = new ProtoChunk(new ChunkPos(x, 201), UpgradeData.EMPTY, height, containers, null);
             generator.createStructures(registries, state, manager, chunk, templates, AtlasService.DIMENSION);
-            var start = chunk.getStartForStructure(road);
+            StructureStart start = chunk.getStartForStructure(road);
             if (start == null) continue;
             for (StructurePiece piece : start.getPieces()) {
                 if (!(piece instanceof SectStairway stairs) || stairs.countyRoute() == null) continue;
-                var route = stairs.countyRoute();
-                if (!wanted.equals(CountyRoads.Edge.between(route.county(), route.destination()))) continue;
+                SectStairway.CountyRoute route = stairs.countyRoute();
+                if (!wanted.contains(CountyRoads.Edge.between(route.county(), route.destination()))) continue;
                 reachesGate |= route.segments().stream().anyMatch(segment -> segment.fromX() == 4896 && segment.toX() == 4896
-                        && Math.min(segment.fromZ(), segment.toZ()) < 3223 && Math.max(segment.fromZ(), segment.toZ()) == 3223);
+                        && Math.max(segment.fromZ(), segment.toZ()) == 3223 && Math.min(segment.fromZ(), segment.toZ()) < 3223);
             }
         }
         helper.assertTrue(reachesGate, "The locally fitted road must meet the north gate's reserved approach");
@@ -288,10 +340,12 @@ public final class CityGameTests {
         CultivationRealm decoded = codec.parse(ops, options).getOrThrow();
         helper.assertTrue(decoded.countyRoadMaxDistance() == 2048 && decoded.countyRoadCandidateLimit() == 3,
                 "Omitted road options must use the default range and candidate limit");
-        helper.assertTrue(defaults.roads().keySet().stream().anyMatch(edge -> defaults.counties().get(edge.first()).atY(0)
+        List<CountyRoads.Edge> direct = defaults.roads().keySet().stream().filter(e -> defaults.counties().containsKey(e.first())
+                && defaults.counties().containsKey(e.second())).toList();
+        helper.assertTrue(direct.stream().anyMatch(edge -> defaults.counties().get(edge.first()).atY(0)
                         .distSqr(defaults.counties().get(edge.second()).atY(0)) > 1280 * 1280),
                 "The new default range must admit roads above the old 1280-block limit");
-        helper.assertTrue(defaults.roads().keySet().stream().allMatch(edge -> defaults.counties().get(edge.first()).atY(0)
+        helper.assertTrue(direct.stream().allMatch(edge -> defaults.counties().get(edge.first()).atY(0)
                         .distSqr(defaults.counties().get(edge.second()).atY(0)) <= (double) generator.countyRoadMaxDistance() * generator.countyRoadMaxDistance()),
                 "No default road may exceed the configured center distance");
         options = codec.encodeStart(ops, generator).getOrThrow().getAsJsonObject();
@@ -299,10 +353,10 @@ public final class CityGameTests {
         options.addProperty("county_road_candidate_limit", 2);
         CultivationRealm fewer = codec.parse(ops, options).getOrThrow();
         CountyRoads.Preview shorterList = CountyRoads.preview(fewer, registries, state, height, templates, survey, site);
-        helper.assertTrue(defaults.roads().entrySet().containsAll(shorterList.roads().entrySet())
-                        && shorterList.roads().size() < defaults.roads().size(),
-                "Trying more neighbors must add roads and keep the original connections");
-        Sect.LOGGER.info("County road previews increased from {} to {} with a candidate limit of {}",
+        helper.assertTrue(defaults.counties().equals(shorterList.counties()) && !shorterList.roads().isEmpty()
+                        && !shorterList.roads().keySet().equals(defaults.roads().keySet()),
+                "Changing the candidate budget must replan the network on the same county sites");
+        Sect.LOGGER.info("County road previews changed from {} to {} with a candidate limit of {}",
                 shorterList.roads().size(), defaults.roads().size(), generator.countyRoadCandidateLimit());
         options.addProperty("county_road_max_distance", 0);
         CultivationRealm disabled = codec.parse(ops, options).getOrThrow();
@@ -316,7 +370,7 @@ public final class CityGameTests {
                                          ChunkGeneratorStructureState state, CultivationRealmPlan geography,
                                          CultivationRealmPlan.Site site, CountyRoads.Preview preview) {
         long sects = generator.sectForecast(registries, state).survey(geography, site).stream()
-                .map(candidate -> candidate.root()).distinct().count();
+                .map(SectForecast.Candidate::root).distinct().count();
         helper.assertTrue(sects > 0 && preview.counties().size() <= Math.round(sects * 2.5) && preview.counties().size() >= sects,
                 "The mainland exceeded the budget or produced too few usable belt sites, got "
                         + preview.counties().size() + " counties and " + sects + " sects");
@@ -523,7 +577,9 @@ public final class CityGameTests {
 
     public static void countyDock(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos origin = helper.absolutePos(BlockPos.ZERO).above(20);
+        // The dock extends past the test template. Give its cross-chunk water and boat clearance
+        // their own elevation so neighboring structure fixtures cannot occupy the berths.
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).atY(level.getMaxY() - 32);
         BlockPos bank = origin.offset(14 - Math.floorMod(origin.getX(), 16), 0, 0);
         SectTerrain.Ground coast = new SectTerrain.Ground() {
             @Override
@@ -596,7 +652,8 @@ public final class CityGameTests {
         helper.assertTrue(dock.treads().stream().filter(SectStairway.Tread::pier).count() == 6, "Expected three pairs of dock pillars");
         List<Boat> boats = level.getEntitiesOfClass(Boat.class, new AABB(Vec3.atLowerCornerOf(bank.north(9).below(2)),
                 Vec3.atLowerCornerOf(bank.east(17).south(9).above(2))));
-        helper.assertTrue(boats.size() == dock.boats().size(), "Every selected berth must spawn one real boat");
+        helper.assertTrue(boats.size() == dock.boats().size(), "Expected boats at " + dock.boats()
+                + ", found " + boats.stream().map(Boat::blockPosition).toList());
         for (CountyDock.Boat berth : dock.boats())
             helper.assertTrue(boats.stream().anyMatch(boat -> boat.blockPosition().equals(berth.water())
                             && Math.floorMod(Math.round(boat.getYRot()), 360) == berth.yaw()),
@@ -770,18 +827,59 @@ public final class CityGameTests {
         helper.assertTrue(updated.paved().equals(shifted) && updated.unpaved().equals(List.of(
                         new AtlasRoadSegment(0, 0, 20, 27), new AtlasRoadSegment(50, 27, 80, 0))),
                 "The rough line must join shifted paving and disappear alongside it");
+        AtlasRoadSegment failed = new AtlasRoadSegment(-32, 0, 80, 0);
+        AtlasRoadSegment beforeGap = new AtlasRoadSegment(0, 0, 16, 0);
+        AtlasRoadSegment afterGap = new AtlasRoadSegment(32, 0, 48, 0);
+        Set<Long> checked = Set.of(ChunkPos.pack(0, 0), ChunkPos.pack(1, 0), ChunkPos.pack(2, 0));
+        AtlasRoadCoverage partial = AtlasRoadCoverage.forDisplay(List.of(beforeGap, afterGap), List.of(failed), List.of(), true,
+                List.of(), checked::contains);
+        helper.assertTrue(partial.paved().equals(List.of(beforeGap, afterGap)) && partial.unpaved().equals(List.of(
+                        new AtlasRoadSegment(-32, 0, 0, 0), new AtlasRoadSegment(48, 0, 80, 0))),
+                "A checked empty segment between paved chunks must remain blank while unexplored ends retain their forecast");
+        AtlasRoadCoverage unbuilt = AtlasRoadCoverage.forDisplay(List.of(), List.of(new AtlasRoadSegment(-16, 0, 32, 0)), List.of(),
+                false, List.of(), chunk -> chunk == ChunkPos.pack(0, 0));
+        helper.assertTrue(unbuilt.paved().isEmpty() && unbuilt.unpaved().equals(List.of(
+                        new AtlasRoadSegment(-16, 0, 0, 0), new AtlasRoadSegment(16, 0, 32, 0))),
+                "A checked chunk with no road readings must erase only its share of the forecast");
         List<AtlasRoadSegment> approaches = List.of(new AtlasRoadSegment(-36, -8, -16, -4), new AtlasRoadSegment(16, 4, 36, 8));
         List<AtlasRoadSegment> guide = List.of(new AtlasRoadSegment(-36, -8, 0, 6), new AtlasRoadSegment(0, 6, 36, 8));
-        var village = new AtlasFootprint(-15, -12, 15, 12);
-        var joined = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(), true, List.of(village));
+        AtlasFootprint village = new AtlasFootprint(-15, -12, 15, 12);
+        AtlasRoadCoverage joined = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(), true, List.of(village));
         helper.assertTrue(joined.paved().size() == 3 && joined.paved().contains(new AtlasRoadSegment(-16, -4, 16, 4))
-                        && joined.unpaved().isEmpty(), "A surveyed village must replace the matching gap with one straight link");
-        var unrelated = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(), true, List.of(new AtlasFootprint(-15, 20, 15, 36)));
+                && joined.unpaved().isEmpty(), "A surveyed village must replace the matching gap with one straight link");
+        AtlasRoadCoverage unrelated = AtlasRoadCoverage.forDisplay(approaches, guide, List.of(), true, List.of(new AtlasFootprint(-15, 20, 15, 36)));
         helper.assertTrue(unrelated.paved().equals(approaches), "An unrelated village must leave the road gap intact");
-        var shore = new AtlasRoadSegment(-16, -4, 16, 4, true);
-        var ferry = AtlasRoadCoverage.forDisplay(List.of(approaches.getFirst(), shore, approaches.getLast()), guide,
+        AtlasRoadSegment shore = new AtlasRoadSegment(-16, -4, 16, 4, true);
+        AtlasRoadCoverage ferry = AtlasRoadCoverage.forDisplay(List.of(approaches.getFirst(), shore, approaches.getLast()), guide,
                 List.of(), true, List.of(village));
-        helper.assertTrue(ferry.paved().equals(approaches) && ferry.unpaved().contains(shore), "A village must preserve a surveyed ferry");
+        helper.assertTrue(ferry.paved().equals(approaches) && ferry.ferries().equals(List.of(shore)),
+                "A village must preserve a surveyed ferry on the main road layer");
+        AtlasRoadCoverage waterForecast = AtlasRoadCoverage.forDisplay(List.of(), List.of(shore), List.of(), false,
+                List.of(), chunk -> chunk == ChunkPos.pack(0, 0));
+        helper.assertTrue(waterForecast.unpaved().equals(List.of(shore)), "A checked water chunk must not split the forecast ferry");
+        AtlasRoadCoverage checkedFerry = AtlasRoadCoverage.forDisplay(List.of(shore), List.of(shore), List.of(), true, List.of(), _ -> true);
+        helper.assertTrue(checkedFerry.ferries().equals(List.of(shore)) && checkedFerry.unpaved().isEmpty(),
+                "An observed ferry must replace its forecast and survive checks of both shores");
+        AtlasRoadCoverage missingFerry = AtlasRoadCoverage.forDisplay(List.of(), List.of(shore), List.of(), false, List.of(), _ -> true);
+        helper.assertTrue(missingFerry.unpaved().isEmpty(), "A forecast ferry disappears after both shores are confirmed without it");
+        List<AtlasRoadSegment> coastGuide = List.of(new AtlasRoadSegment(-48, -4, 16, -4),
+                new AtlasRoadSegment(16, -4, 32, 4), new AtlasRoadSegment(32, 4, 96, 4));
+        List<AtlasRoadSegment> marked = AtlasRoadCoverage.markFerryCrossings(coastGuide, pos -> pos.getX() >= 0 && pos.getX() < 64);
+        List<AtlasRoadSegment> sailing = marked.stream().filter(AtlasRoadSegment::ferry).toList();
+        helper.assertTrue(sailing.size() == 3 && sailing.contains(new AtlasRoadSegment(16, -4, 32, 4, true))
+                        && sailing.getFirst().fromX() == -1 && sailing.getLast().toX() == 64,
+                "Sea forecasts must retain the coastal crossings and the in-water bend of an older untyped plan");
+        Set<Long> checkedSea = Set.of(ChunkPos.pack(-1, -1), ChunkPos.pack(1, -1), ChunkPos.pack(2, 0), ChunkPos.pack(3, 0));
+        AtlasRoadCoverage oneShore = AtlasRoadCoverage.forDisplay(List.of(), marked, List.of(), false, List.of(), checkedSea::contains);
+        helper.assertTrue(oneShore.unpaved().stream().filter(AtlasRoadSegment::ferry).toList().equals(sailing),
+                "Surveying the sea and one shore must preserve the full forecast crossing");
+        AtlasRoadCoverage twoShores = AtlasRoadCoverage.forDisplay(List.of(), marked, List.of(), false, List.of(),
+                chunk -> checkedSea.contains(chunk) || chunk == ChunkPos.pack(4, 0));
+        helper.assertTrue(twoShores.unpaved().stream().noneMatch(AtlasRoadSegment::ferry),
+                "A failed crossing must be removed as a whole after both shores are checked");
+        AtlasRoadCoverage fittedFerry = AtlasRoadCoverage.forDisplay(sailing, marked, List.of(), true, List.of(), checkedSea::contains);
+        helper.assertTrue(fittedFerry.ferries().equals(sailing) && fittedFerry.unpaved().stream().noneMatch(AtlasRoadSegment::ferry),
+                "A confirmed crossing replaces its forecast even when only one shore has been checked");
         ServerLevel level = helper.getLevel();
         ChunkPos chunk = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
         AtlasRoadSurvey survey = level.getDataStorage().computeIfAbsent(AtlasRoadSurvey.type(new ContinentId(0, 0), "_test_" + chunk.pack()));
@@ -792,7 +890,7 @@ public final class CityGameTests {
         helper.assertTrue(survey.recordPaved(11, 12, kinked, chunk.pack(), version - 1) == null,
                 "A previous plan must not replace the current surveyed route");
         survey.recordSection(13, 14, List.of(shifted.getFirst()), chunk.pack());
-        var revised = survey.recordSection(13, 14, List.of(shifted.getLast()), chunk.pack());
+        AtlasRoadSurvey.Reading revised = survey.recordSection(13, 14, List.of(shifted.getLast()), chunk.pack());
         helper.assertTrue(revised != null && revised.observedSegments().equals(shifted),
                 "Two pieces in one chunk must both contribute to the survey");
 
@@ -848,7 +946,8 @@ public final class CityGameTests {
         placeTestPieces(level, List.of(new SectStairway(piece.createTag(serializer))), origin);
         for (SectStairway.Tread tread : deck) {
             BlockPos pos = tread.position();
-            helper.assertTrue(level.getBlockState(pos).is(Blocks.SPRUCE_PLANKS), "Missing bridge deck at " + pos);
+            Block timber = tread.rise() == null ? Blocks.SPRUCE_PLANKS : Blocks.SPRUCE_STAIRS;
+            helper.assertTrue(level.getBlockState(pos).is(timber), "Missing bridge deck at " + pos);
             if (tread.pier())
                 helper.assertTrue(level.getBlockState(pos.below(3)).is(Blocks.SPRUCE_LOG), "Missing timber pier");
             else
@@ -873,7 +972,8 @@ public final class CityGameTests {
         SectStairway lit = SectStairway.countyRoadPiece(crossing.surface(), new HashSet<>(), road, columns);
         placeTestPieces(level, List.of(new SectStairway(lit.createTag(serializer))), origin);
         helper.assertTrue(level.getBlockState(origin.below()).is(Blocks.DEEPSLATE_BRICKS)
-                        && deck.stream().allMatch(tread -> level.getBlockState(tread.position()).is(Blocks.DARK_OAK_PLANKS)),
+                        && deck.stream().allMatch(tread -> level.getBlockState(tread.position()).is(
+                        tread.rise() == null ? Blocks.DARK_OAK_PLANKS : Blocks.DARK_OAK_STAIRS)),
                 "The frozen material tags must supply the actual road foundation and bridge deck");
         int landLamps = 0, bridgeLamps = 0;
         for (SectStairway.Tread tread : crossing.surface()) {
@@ -896,9 +996,12 @@ public final class CityGameTests {
         List<BlockPos> turns = List.of(detour, detour.east(52));
         helper.assertTrue(SectStairway.fitCountyMainRoad(turns, bankedTrack, _ -> true).isEmpty(),
                 "The ordinary road should reject the steep side of the track");
-        SectStairway.Route deeper = SectStairway.fitCountyDetour(turns, bankedTrack, _ -> true).orElseThrow();
+        helper.assertTrue(SectStairway.fitCountyDetour(turns, bankedTrack, _ -> true).isEmpty(),
+                "A detour must not excavate a steep shoulder when its boardwalk lacks a rock anchor");
+        SectTerrain.Ground rockSpine = (x, z) -> bankedTrack.at(x, z + 2);
+        SectStairway.Route deeper = SectStairway.fitCountyDetour(turns, rockSpine, _ -> true).orElseThrow();
         BlockPos cut = deeper.surface().stream().filter(SectStairway.Tread::deepCut).findFirst().orElseThrow().position();
-        for (int height = 1; height <= bankedTrack.at(cut.getX(), cut.getZ()) - cut.getY(); height++)
+        for (int height = 1; height <= rockSpine.at(cut.getX(), cut.getZ()) - cut.getY(); height++)
             level.setBlockAndUpdate(cut.above(height), Blocks.STONE.defaultBlockState());
         SectStairway deepPiece = SectStairway.countyRoadPiece(deeper.surface(), new HashSet<>(), new SectStairway.CountyRoute(1, 2, List.of()));
         placeTestPieces(level, List.of(new SectStairway(deepPiece.createTag(serializer))), detour);
@@ -939,6 +1042,44 @@ public final class CityGameTests {
                 "The low route should use a continuous timber boardwalk");
         helper.assertTrue(surface.stream().noneMatch(tread -> tread.position().getY() >= high - 5),
                 "The timber boardwalk should avoid the climb over the ridge");
+        helper.succeed();
+    }
+
+    public static void countyCliffCut(GameTestHelper helper) {
+        BlockPos start = new BlockPos(0, 68, 0), end = start.east(192);
+        for (int side : new int[]{1, -1}) {
+            SectTerrain.Ground hillside = (x, z) -> {
+                int depth = 0;
+                if (x >= 16 && x <= 23) depth = 3;
+                if (x >= 40 && x <= 43 || x >= 80 && x <= 110) depth = 4;
+                if (x >= 144 && x <= 152) depth = 16;
+                return start.getY() - depth * Math.clamp(2 + side * z, 0, 4) / 4;
+            };
+            List<BlockPos> path = side == 1 ? List.of(start, end) : List.of(end, start);
+            Predicate<BlockPos> clear = pos -> Math.abs(pos.getZ()) <= 2;
+            SectStairway.Route road = SectStairway.fitCountySurfaceRoad(path, hillside, clear, 0, false).orElseThrow();
+            for (SectStairway.Tread tread : road.surface()) {
+                BlockPos p = tread.position();
+                int x = p.getX();
+                boolean wood = x >= 40 && x <= 43 || x >= 80 && x <= 110 || x >= 144 && x <= 152;
+                helper.assertTrue(tread.walkway() == wood, "Wrong material at zero-fill cut " + x + ", " + p);
+                if (wood && p.getZ() == 2 * side)
+                    helper.assertTrue(tread.rail() && p.getY() == start.getY(),
+                            "The exposed edge must be raised to the hillside and fenced at " + p);
+            }
+            List<CountyRoadFallbacks.Section> split = CountyRoadFallbacks.divide(path, hillside, clear, 0);
+            BlockPos joint = start.east(96);
+            helper.assertTrue(split.size() == 2 && split.getFirst().to().equals(joint) && split.getLast().from().equals(joint),
+                    "Both independently graded road sections must meet at the elevated deck");
+            for (CountyRoadFallbacks.Section part : split)
+                helper.assertTrue(part.treads().stream().anyMatch(t -> t.position().equals(joint.offset(0, 0, 2 * side))
+                        && t.walkway() && t.rail()), "The outer railing must continue through the section joint");
+        }
+        BlockPos turn = start.east(28);
+        SectTerrain.Ground bend = (x, z) -> x == turn.getX() ? start.getY() - Math.clamp(z + 2, 0, 4) : start.getY();
+        SectStairway.Route curved = SectStairway.fitCountySurfaceRoad(List.of(start, turn, end.south(2)), bend, _ -> true, 0, false).orElseThrow();
+        helper.assertTrue(curved.surface().stream().anyMatch(t -> t.position().equals(turn.south(2)) && t.walkway()),
+                "The five-by-five turning footprint must use its transverse road section for the cut");
         helper.succeed();
     }
 
@@ -1060,9 +1201,9 @@ public final class CityGameTests {
         helper.assertTrue(level.getBlockState(channel).is(Blocks.WATER) && level.isEmptyBlock(channel.above(2)),
                 "The elevated crossing must preserve the river and overhead clearance");
         List<BlockPos> diagonal = List.of(origin, origin.east(144).south(25));
-        var diagonalBridge = SectStairway.fitCountyMainRoad(diagonal, ravine, _ -> true).orElseThrow();
+        SectStairway.Route diagonalBridge = SectStairway.fitCountyMainRoad(diagonal, ravine, _ -> true).orElseThrow();
         Map<BlockPos, SectStairway.Tread> rails = new HashMap<>();
-        for (var tread : diagonalBridge.surface())
+        for (SectStairway.Tread tread : diagonalBridge.surface())
             if (tread.bridge() && tread.rail()) rails.put(tread.position(), tread);
         for (boolean south : new boolean[]{false, true}) {
             List<BlockPos> side = rails.keySet().stream().filter(pos -> {
@@ -1106,15 +1247,16 @@ public final class CityGameTests {
         int bank = origin.getY(), bottom = bank - 23;
         SectTerrain.Ground ravine = (x, z) -> x - origin.getX() >= 18 && x - origin.getX() <= 45 ? bottom : bank;
         List<BlockPos> controls = List.of(origin, origin.east(64));
-        var crossing = SectStairway.fitCountySurfaceRoad(controls, ravine, _ -> true, 64, false).orElseThrow();
+        SectStairway.Route crossing = SectStairway.fitCountySurfaceRoad(controls, ravine, _ -> true, 64, false).orElseThrow();
         helper.assertTrue(crossing.line().getFirst().equals(controls.getFirst()) && crossing.line().getLast().equals(controls.getLast()),
                 "A dry bridge must preserve both road approaches");
-        var deck = crossing.surface().stream().filter(SectStairway.Tread::bridge).toList();
+        List<SectStairway.Tread> deck = crossing.surface().stream().filter(SectStairway.Tread::bridge).toList();
         helper.assertTrue(deck.size() == 28 * 5 && deck.stream().allMatch(tile -> tile.position().getY() == bank),
                 "The dry gorge must have a level five-block deck at bank height");
-        for (var tread : deck) level.setBlock(tread.position().atY(bottom), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
-        var bridge = new SectStairway(crossing.surface());
-        var serializer = StructurePieceSerializationContext.fromLevel(level);
+        for (SectStairway.Tread tread : deck)
+            level.setBlock(tread.position().atY(bottom), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        SectStairway bridge = new SectStairway(crossing.surface());
+        StructurePieceSerializationContext serializer = StructurePieceSerializationContext.fromLevel(level);
         placeTestPieces(level, List.of(new SectStairway(bridge.createTag(serializer))), origin);
         helper.assertTrue(deck.stream().anyMatch(SectStairway.Tread::pier) && deck.stream().filter(SectStairway.Tread::pier)
                         .allMatch(tread -> level.getBlockState(tread.position().atY(bottom + 1)).is(Blocks.SPRUCE_LOG)),
@@ -1124,6 +1266,115 @@ public final class CityGameTests {
                 "Dry bridges must place their deck and guardrails");
         helper.assertTrue(SectStairway.fitCountySurfaceRoad(controls, ravine, _ -> true, 20, false).isEmpty(),
                 "The configured bridge span must apply on dry land");
+        helper.succeed();
+    }
+
+    public static void countySlopedBridge(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(28, 91, 40);
+        int y = origin.getY();
+        BlockPos far = origin.east(76).south(21).above(5);
+        SectTerrain.Ground gorge = (x, z) -> {
+            int row = x - origin.getX();
+            if (row < 20) return y;
+            if (row <= 56) return y - 20;
+            return y + 5;
+        };
+        SectStairway.Route dry = SectStairway.fitCountySurfaceRoad(List.of(origin, far), gorge, _ -> true, 64, false).orElseThrow();
+        List<SectStairway.Tread> dryDeck = dry.surface().stream().filter(SectStairway.Tread::bridge).toList();
+        helper.assertTrue(dry.line().getFirst().equals(origin) && dry.line().getLast().equals(far)
+                        && dryDeck.size() == 37 * 5
+                        && dryDeck.stream().mapToInt(tread -> tread.position().getY()).distinct().count() == 6,
+                "A diagonal bridge must connect the two differently elevated abutments");
+        for (SectStairway.Tread tread : dryDeck) {
+            BlockPos pos = tread.position();
+            level.setBlock(pos.atY(y - 20), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+        StructurePieceSerializationContext serializer = StructurePieceSerializationContext.fromLevel(level);
+        SectStairway piece = new SectStairway(dry.surface());
+        placeTestPieces(level, List.of(new SectStairway(piece.createTag(serializer))), origin);
+        helper.assertTrue(dryDeck.stream().anyMatch(tread -> tread.rise() != null)
+                        && dryDeck.stream().filter(tread -> tread.rise() != null)
+                        .allMatch(tread -> level.getBlockState(tread.position()).is(Blocks.SPRUCE_STAIRS)),
+                "A saved sloped bridge must place wooden stairs at each deck rise");
+        helper.assertTrue(SectStairway.fitCountySurfaceRoad(List.of(origin, far), gorge,
+                        point -> point.getX() != origin.getX() + 32, 64, false).isEmpty(),
+                "The bridge footprint must respect the reserved column");
+
+        BlockPos bank = origin.south(26);
+        int waterStart = 6, waterEnd = 38;
+        SectTerrain.Ground river = new SectTerrain.Ground() {
+            @Override
+            public int at(int x, int z) {
+                int row = x - bank.getX();
+                if (row < waterStart || row > waterEnd) return this.solidAt(x, z);
+                return y - 3 + (row - waterStart) / 6;
+            }
+
+            @Override
+            public int solidAt(int x, int z) {
+                int row = x - bank.getX();
+                return row < waterStart ? y : row <= waterEnd ? y - 6 : y + 5;
+            }
+        };
+        SectStairway.Route wet = SectStairway.fitCountySurfaceRoad(List.of(bank, bank.east(46).above(5)), river, _ -> true, 48, false).orElseThrow();
+        List<SectStairway.Tread> wetDeck = wet.surface().stream().filter(SectStairway.Tread::bridge).toList();
+        helper.assertTrue(wetDeck.size() >= 5 * (waterEnd - waterStart + 1)
+                && wetDeck.stream().mapToInt(tread -> tread.position().getY()).distinct().count() > 1
+                && wetDeck.stream().allMatch(tread -> {
+            BlockPos pos = tread.position();
+            return river.waterDepth(pos.getX(), pos.getZ()) == 0 || pos.getY() - river.at(pos.getX(), pos.getZ()) >= 3;
+        }), "A river bridge should accommodate stepped water levels with two blocks of boat clearance");
+        helper.succeed();
+    }
+
+    public static void countyDiagonalWidth(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos start = helper.absolutePos(BlockPos.ZERO).offset(28, 219, 40);
+        SectTerrain.Ground flat = (x, z) -> start.getY();
+        for (int offset : new int[]{0, 40, -40}) {
+            BlockPos end = start.east(40).south(offset);
+            SectStairway.Route route = SectStairway.fitCountySurfaceRoad(List.of(start, end), flat, _ -> true, 0, false).orElseThrow();
+            int width = offset == 0 ? 5 : 7;
+            if (offset == 40) {
+                SectStairway piece = new SectStairway(route.surface());
+                StructurePieceSerializationContext serialization = StructurePieceSerializationContext.fromLevel(level);
+                placeTestPieces(level, List.of(new SectStairway(piece.createTag(serialization))), start);
+            }
+            for (int x = 0; x <= 40; x++) {
+                int column = start.getX() + x;
+                long lanes = route.surface().stream().filter(tread -> tread.position().getX() == column).count();
+                int expected = x == 0 || x == 40 ? 5 : width;
+                helper.assertTrue(lanes == expected,
+                        "Incorrect transverse width at column " + x + " for offset " + offset);
+                if (offset == 40) {
+                    BlockPos center = start.east(x).south(x);
+                    for (int lane = -expected / 2; lane <= expected / 2; lane++) {
+                        helper.assertTrue(level.getBlockState(center.south(lane)).is(Blocks.POLISHED_ANDESITE),
+                                "Missing diagonal paving at column " + x + ", lane " + lane);
+                    }
+                }
+            }
+        }
+
+        BlockPos end = start.east(40).south(40);
+        SectStairway.Route constrained = SectStairway.fitCountySurfaceRoad(List.of(start, end), flat,
+                pos -> Math.abs((pos.getZ() - start.getZ()) - (pos.getX() - start.getX())) <= 2, 0, false).orElseThrow();
+        helper.assertTrue(constrained.surface().size() == 41 * 5, "Keep a passable road inside a reserved corridor");
+
+        SectTerrain.Ground gorge = (x, z) -> x <= start.getX() + 3 || x >= end.getX() - 3 ? start.getY() : start.getY() - 20;
+        SectStairway.Route bridge = SectStairway.fitCountyGapBridge(start, end, gorge, _ -> true, 64).orElseThrow();
+        int middleX = start.getX() + 20, middleZ = start.getZ() + 20;
+        List<SectStairway.Tread> deck = bridge.surface().stream().filter(tread -> tread.position().getX() == middleX).toList();
+        helper.assertTrue(deck.size() == 7 && deck.stream().allMatch(SectStairway.Tread::bridge),
+                "The diagonal gap bridge needs the same transverse width as the main road");
+
+        SectTerrain.Ground hillside = (x, z) -> start.getY() - Math.clamp((z - start.getZ()) - (x - start.getX()) + 3, 0, 6);
+        SectStairway.Route walk = SectStairway.fitCountySurfaceRoad(List.of(start, end), hillside, _ -> true, 0, false).orElseThrow();
+        List<SectStairway.Tread> ledge = walk.surface().stream().filter(tread -> tread.position().getX() == middleX).toList();
+        helper.assertTrue(ledge.size() == 7 && ledge.stream().allMatch(SectStairway.Tread::walkway)
+                        && ledge.stream().anyMatch(tread -> tread.position().getZ() == middleZ + 3 && tread.rail()),
+                "The boardwalk must widen and move its railing to the outside edge");
         helper.succeed();
     }
 

@@ -19,7 +19,8 @@ import java.util.function.Predicate;
  * Frozen for a save. Labels use their own hash stream and never consume world generation
  * randomness.
  */
-public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Optional<Pool> counties, Optional<Pool> villages) {
+public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Optional<Pool> counties,
+                             Optional<Pool> villages) {
     static final int VERSION = 1;
     private static final Identifier COUNTY = Sect.id("county"), VILLAGE = Sect.id("village");
     // Two continents can be at opposite edges of the same search area.

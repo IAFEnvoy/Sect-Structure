@@ -23,7 +23,7 @@ public final class AtlasSheetStore {
     }
 
     public static Raster loadOrDraw(Path directory, CultivationRealmPlan plan, CultivationRealmPlan.Site site) throws IOException {
-        Path path = directory.resolve(site.gridX() + "_" + site.gridZ() + "_waters2.gz");
+        Path path = directory.resolve(site.gridX() + "_" + site.gridZ() + "_waters3.gz");
         if (Files.isRegularFile(path)) {
             try {
                 if (Files.size(path) > 600000) throw new IOException("Oversized atlas");

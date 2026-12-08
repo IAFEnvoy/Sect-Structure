@@ -4,6 +4,7 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.gametest.cultivation.CityGameTests;
 import com.iafenvoy.mxt.sect.gametest.cultivation.CultivationRealmGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.BridgeGameTests;
+import com.iafenvoy.mxt.sect.gametest.road.CountyNetworkGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.RoadGameTests;
 import com.iafenvoy.mxt.sect.gametest.structure.*;
 import net.minecraft.core.Holder;
@@ -33,7 +34,10 @@ public final class SectGameTests {
             new Test("cultivation_realm_relief", CultivationRealmGameTests::relief),
             new Test("cultivation_realm_lake_water", CultivationRealmGameTests::lakeWater),
             new Test("cultivation_realm_lake_shore", CultivationRealmGameTests::lakeShore),
+            new Test("cultivation_realm_water_biomes", CultivationRealmGameTests::waterBiomes),
             new Test("cultivation_realm_tributaries", CultivationRealmGameTests::tributaries),
+            new Test("cultivation_realm_river_sources", CultivationRealmGameTests::riverSources),
+            new Test("cultivation_realm_estuary", CultivationRealmGameTests::estuary),
             new Test("cultivation_realm_sect_forecast", CultivationRealmGameTests::sectForecast),
             new Test("cultivation_realm_sect_retreat", CultivationRealmGameTests::sectRetreat),
             new Test("cultivation_realm_highland_retreat", CultivationRealmGameTests::highlandRetreat),
@@ -51,17 +55,21 @@ public final class SectGameTests {
             new Test("medium_variants", JigsawGameTests::mediumVariants),
             new Test("city_county", CityGameTests::county),
             new Test("city_county_natural_generation", CityGameTests::countyNaturalGeneration),
+            new Test("city_county_coarse_network", CountyNetworkGameTests::network),
             new Test("city_county_nearest_gate", CityGameTests::countyNearestGate),
             new Test("city_county_unified_settlements", CityGameTests::unifiedSettlements),
             new Test("city_county_sparse_domains", CityGameTests::sparseDomains),
             new Test("city_county_road_grading", CityGameTests::countyRoadGrading),
             new Test("city_county_cliff_walk", CityGameTests::countyCliffWalk),
+            new Test("city_county_cliff_cut", CityGameTests::countyCliffCut),
             new Test("city_county_cliff_route", CityGameTests::countyCliffRoute),
             new Test("city_county_road_fallback", CityGameTests::countyRoadFallback),
             new Test("city_county_dock", CityGameTests::countyDock),
             new Test("city_county_road_atlas_coverage", CityGameTests::countyRoadAtlasCoverage),
             new Test("city_county_high_bridge", CityGameTests::countyHighBridge),
             new Test("city_county_dry_bridge", CityGameTests::countyDryBridge),
+            new Test("city_county_sloped_bridge", CityGameTests::countySlopedBridge),
+            new Test("city_county_diagonal_width", CityGameTests::countyDiagonalWidth),
             new Test("city_county_road_merge", CityGameTests::countyRoadMerge),
             new Test("city_county_road_vegetation", CityGameTests::countyRoadVegetation),
             new Test("city_county_gate_stairs", CityGameTests::countyGateStairs),
@@ -85,6 +93,7 @@ public final class SectGameTests {
             new Test("village_spacing", JigsawGameTests::villageSpacing),
             new Test("outpost_spacing", OverworldGameTests::outpostSpacing),
             new Test("snow_on_paving", TerrainGameTests::snowOnPaving),
+            new Test("structure_generation_snow", TerrainGameTests::structureGenerationSnow),
             new Test("flat_districts", DistrictGameTests::flatDistricts),
             new Test("enormous_districts", DistrictGameTests::enormousDistricts),
             new Test("mountain_districts", DistrictGameTests::mountainDistricts),

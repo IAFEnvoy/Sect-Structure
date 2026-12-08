@@ -11,7 +11,7 @@ import static com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartograp
  */
 final class AtlasInk {
     static final int[] LAND = {0xe0d3a6, 0xd4d9ca, 0xe7c88d, 0xd9ab86};
-    static final int SEA = 0xc2c8af, SHALLOW = 0xd1d8bd, COAST = 0x625e47;
+    static final int SEA = 0xb6c1ad, OPEN_WATER = 0xc3cdb9, SHALLOW = 0xd1d8bd, COAST = 0x625e47;
 
     static NativeImage paint(byte[] cells, long seed) {
         int n = WIDTH;
@@ -29,7 +29,7 @@ final class AtlasInk {
                         south = z + 1 < n ? cells[2 * (i + n)] : owner;
                 int color;
                 if (owner < ISLAND) {
-                    color = owner == SHELF ? SHALLOW : SEA;
+                    color = owner == SHELF ? SHALLOW : (terrain & FAR_SEA) != 0 ? OPEN_WATER : SEA;
                     if (west >= ISLAND || north >= ISLAND || east >= ISLAND || south >= ISLAND)
                         color = 0xb1ab87;
                 } else if (west < ISLAND || north < ISLAND || east < ISLAND || south < ISLAND)

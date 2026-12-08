@@ -6,6 +6,12 @@
     "salt": 0,
     "county_road_max_distance": 4096,
     "county_road_candidate_limit": 4,
+    "county_road_forks": {
+      "min_length": 144,
+      "max_length": 384,
+      "min_angle": 25,
+      "penalty": 24
+    },
     "county_bridge_max_length": 128,
     "sect_cluster_max_size": 4,
     "continent_scale": 1.0,
@@ -15,7 +21,7 @@
     "plate_domain_influence": 0.8,
     "min_domains": 4,
     "max_domains": 40,
-    "shallow_sea_width": 285,
+    "shallow_sea_width": 896,
     "island_shallow_sea_width": 68,
     "min_ocean_gap": 3072,
     "biomes": {}

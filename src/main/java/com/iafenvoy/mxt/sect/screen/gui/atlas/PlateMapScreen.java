@@ -26,7 +26,7 @@ final class PlateMapScreen extends Screen {
     private static final Identifier MAP = Sect.id("dynamic/plate_map");
     private static final int INK = 0xff493b2b, BORDER = 0xff766c58;
     private static final int EDGE = 0xff904f3f, PLAYER = 0xff1d625c;
-    private static final int OCEAN = 0xffb9cdd0, SHELF = 0xffccdad3, LAND = 0xffddce9e;
+    private static final int OCEAN = 0xffb1c5cc, OPEN_WATER = 0xffbfd2d3, SHELF = 0xffccdad3, LAND = 0xffddce9e;
 
     private final PlateMapS2CPayload chart;
     private double u = .5, v = .5, zoom = 1;
@@ -60,6 +60,7 @@ final class PlateMapScreen extends Screen {
                 int color = switch (this.chart.land()[z * size + x]) {
                     case PlateCartography.LAND -> LAND;
                     case PlateCartography.SHELF -> SHELF;
+                    case PlateCartography.FAR_SEA -> OPEN_WATER;
                     case PlateCartography.OUTSIDE -> BORDER;
                     default -> OCEAN;
                 };

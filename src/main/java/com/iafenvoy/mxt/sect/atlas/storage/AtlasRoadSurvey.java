@@ -8,15 +8,12 @@ import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
-import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public final class AtlasRoadSurvey extends SavedData {
     public record Reading(long county, long destination, List<AtlasRoadSegment> segments, boolean exists,
@@ -41,7 +38,7 @@ public final class AtlasRoadSurvey extends SavedData {
 
         public List<AtlasRoadSegment> observedSegments() {
             if (this.roadVersion >= CountyRoads.LOCAL_PLAN_VERSION) return this.segments;
-            var actual = new java.util.ArrayList<>(AtlasRoadCoverage.split(this.segments, this.pavedChunks).paved());
+            ArrayList<AtlasRoadSegment> actual = new ArrayList<>(AtlasRoadCoverage.split(this.segments, this.pavedChunks).paved());
             for (AtlasRoadSegment part : this.segments) {
                 if (part.ferry() && this.pavedChunks.contains(ChunkPos.pack(part.fromX() >> 4, part.fromZ() >> 4)))
                     actual.add(part);
@@ -113,11 +110,15 @@ public final class AtlasRoadSurvey extends SavedData {
     }
 
     public @Nullable Reading recordSection(long county, long destination, List<AtlasRoadSegment> segments, long chunk) {
+        return this.recordSection(county, destination, segments, chunk, CountyRoads.PLAN_VERSION);
+    }
+
+    public @Nullable Reading recordSection(long county, long destination, List<AtlasRoadSegment> segments, long chunk, int version) {
         Edge edge = Edge.between(county, destination);
         Reading existing = this.routes.get(edge);
-        int version = CountyRoads.LOCAL_PLAN_VERSION;
-        if (existing != null && existing.roadVersion() == version && existing.pavedChunks().contains(chunk)
-                && existing.segments().containsAll(segments)) return null;
+        if (existing != null && existing.placed()) version = Math.max(version, existing.roadVersion());
+        if (existing != null && existing.roadVersion() == version && existing.pavedChunks().contains(chunk) && new HashSet<>(existing.segments()).containsAll(segments))
+            return null;
         LinkedHashSet<Long> chunks = new LinkedHashSet<>();
         LinkedHashSet<AtlasRoadSegment> actual = new LinkedHashSet<>();
         if (existing != null && existing.placed()) {

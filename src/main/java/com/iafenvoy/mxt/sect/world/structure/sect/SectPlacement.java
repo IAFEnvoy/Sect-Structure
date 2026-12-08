@@ -74,6 +74,11 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
         return this.distinct == null;
     }
 
+    public int locateSpacing(ChunkGeneratorStructureState state) {
+        SectPlacementLinks.Link link = SectPlacementLinks.get(state).forPlacement(this);
+        return link == null ? this.spacing() : link.activeSpacing();
+    }
+
     public int maxExpansionIterations() {
         return this.maxExpansionIterations;
     }

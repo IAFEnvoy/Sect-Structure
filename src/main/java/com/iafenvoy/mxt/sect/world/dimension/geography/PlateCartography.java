@@ -10,7 +10,7 @@ public final class PlateCartography {
     public static final int SIZE = 384;
     static final int REACH_IN_PLATE_SPACINGS = 3;
     public static final int MAX_EDGES = 512, MAX_LABELS = 96;
-    public static final byte OCEAN = 0, SHELF = 1, LAND = 2, OUTSIDE = 3;
+    public static final byte OCEAN = 0, SHELF = 1, LAND = 2, OUTSIDE = 3, FAR_SEA = 4;
 
     public record Edge(int fromX, int fromZ, int toX, int toZ) {
     }
@@ -37,6 +37,7 @@ public final class PlateCartography {
             int right = Math.min(SIZE, (int) Math.ceil((x + site.reach() + reach) * scale));
             int top = Math.max(0, (int) Math.floor((z - site.reach() + reach) * scale));
             int bottom = Math.min(SIZE, (int) Math.ceil((z + site.reach() + reach) * scale));
+            SeaEnvelope seas = continent.seas.get();
             for (int row = top; row < bottom; row++) {
                 for (int col = left; col < right; col++) {
                     int at = row * SIZE + col;
@@ -46,6 +47,7 @@ public final class PlateCartography {
                     double coast = continent.coast(dx, dz);
                     if (coast >= 0) land[at] = LAND;
                     else if (coast >= -continent.shallowSeaWidth(dx, dz)) land[at] = SHELF;
+                    else if (land[at] == OCEAN && !seas.outside(dx, dz)) land[at] = FAR_SEA;
                 }
             }
             for (CultivationRealmPlan.Island island : continent.islands.get()) {

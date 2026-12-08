@@ -11,6 +11,7 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site
 import com.iafenvoy.mxt.sect.world.road.CountyDock;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
+import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -28,7 +29,9 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 
 import java.util.*;
 
-/** The atlas shares coarse routes with world generation. Only world generation fits road sections. */
+/**
+ * The atlas shares coarse routes with world generation. Only world generation fits road sections.
+ */
 public final class CountyRoadPlans {
     private static final int TILE_SHIFT = 3;
     private static final Cache<ChunkGeneratorStructureState, World> WORLDS = CacheBuilder.newBuilder().weakKeys().build();
@@ -37,12 +40,26 @@ public final class CountyRoadPlans {
     }
 
     public static CountyRoads.Preview forecast(CultivationRealm generator, RegistryAccess registries,
-                                                ChunkGeneratorStructureState state, Site site) {
+                                               ChunkGeneratorStructureState state, Site site) {
         return world(state).forecasts.asMap().computeIfAbsent(site, _ -> CountyRoads.roadForecast(generator, registries, state, site));
     }
 
     public static void close(ChunkGeneratorStructureState state) {
         WORLDS.invalidate(state);
+    }
+
+    public static CountyRoads.Preview gateForecast(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+                                                   LevelHeightAccessor height, StructureTemplateManager templates, Site site) {
+        return gateLayout(generator, registries, state, height, templates, site).preview();
+    }
+
+    private static Layout gateLayout(CultivationRealm generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+                                     LevelHeightAccessor height, StructureTemplateManager templates, Site site) {
+        return world(state).layouts.asMap().computeIfAbsent(site, _ -> {
+            CultivationRealmPlan survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
+            return layout(CountyRoads.atGates(generator, registries, state, height, templates, survey, site,
+                    forecast(generator, registries, state, site)));
+        });
     }
 
     public static void generate(CultivationRealm generator, ChunkGeneratorStructureState state, ChunkAccess chunk,
@@ -55,23 +72,23 @@ public final class CountyRoadPlans {
         if (site == null || county == null || road == null || chunk.getStartForStructure(road.value()) != null) return;
         World world = world(state);
         LevelHeightAccessor height = LevelHeightAccessor.create(chunk.getMinY(), chunk.getHeight());
-        Layout layout = world.layouts.asMap().computeIfAbsent(site, _ -> layout(forecast(generator, registries, state, site)));
+        Layout layout = gateLayout(generator, registries, state, height, templates, site);
         if (layout.preview().roads().isEmpty()) return;
 
-        var context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), state.randomState(),
+        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), state.randomState(),
                 templates, state.getLevelSeed(), pos, height, county.value().biomes()::contains);
         CountyRoadMaterials local = CountyRoadMaterials.forChunk(registries, geography, pos, state.getLevelSeed());
         Set<BlockPos> occupied = new HashSet<>(), berths = new HashSet<>();
         List<StructurePiece> pieces = new ArrayList<>();
-        for (var section : world.nearby(layout, geography, pos)) {
+        for (CountyRoadSections.Section section : world.nearby(layout, geography, pos)) {
             Built built = world.fit(section, context, state, geography, site, county);
             List<SectStairway.Tread> treads = built.treads().getOrDefault(pos.pack(), List.of());
             List<CountyDock.Boat> boats = built.boats().getOrDefault(pos.pack(), List.of());
-            if (treads.isEmpty() && boats.isEmpty()) continue;
             List<AtlasRoadSegment> trace = built.trace().getOrDefault(pos.pack(), List.of());
+            if (treads.isEmpty() && boats.isEmpty() && trace.isEmpty()) continue;
             CountyRoadMaterials materials = built.docks().isEmpty() ? local
                     : new CountyRoadMaterials(local.road(), local.timber(), built.docks());
-            var route = new SectStairway.CountyRoute(section.county(), section.destination(), trace, CountyRoads.PLAN_VERSION, materials);
+            SectStairway.CountyRoute route = new SectStairway.CountyRoute(section.county(), section.destination(), trace, CountyRoads.PLAN_VERSION, materials);
             int[] packed = treads.isEmpty() ? new int[0]
                     : SectStairway.countyRoadPiece(treads, occupied, route, built.columns()).packedTreads();
             List<CountyDock.Boat> moored = boats.stream()
@@ -80,7 +97,7 @@ public final class CountyRoadPlans {
                 pieces.add(SectStairway.plannedPiece(pos, packed, route, moored));
         }
         for (ChunkPos village : CountyRoads.villageRoots(registries, state, pos)) {
-            var spur = world.villagePath(village, layout, context, state, geography, site, county);
+            Map<Long, List<SectStairway.Tread>> spur = world.villagePath(village, layout, context, state, geography, site, county);
             List<SectStairway.Tread> treads = spur.getOrDefault(pos.pack(), List.of()).stream()
                     .filter(tread -> occupied.add(tread.position().atY(0))).toList();
             if (!treads.isEmpty()) pieces.add(SectStairway.villagePath(treads));
@@ -102,8 +119,8 @@ public final class CountyRoadPlans {
     private static Layout layout(CountyRoads.Preview preview) {
         Map<Long, Set<CountyRoads.Link>> tiles = new HashMap<>();
         int halo = CountyRoadSections.GATE_REACH;
-        for (var link : preview.roads().values()) {
-            for (var leg : link.segments()) {
+        for (CountyRoads.Link link : preview.roads().values()) {
+            for (AtlasRoadSegment leg : link.segments()) {
                 int shift = 4 + TILE_SHIFT;
                 for (int x = (Math.min(leg.fromX(), leg.toX()) - halo) >> shift;
                      x <= (Math.max(leg.fromX(), leg.toX()) + halo) >> shift; x++) {
@@ -149,9 +166,9 @@ public final class CountyRoadPlans {
                                                         Site site, Holder<Structure> county) {
             if (!site.equals(geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ()))) return Map.of();
             return this.paths.asMap().computeIfAbsent(root, _ -> {
-                var context = CountyRoads.contextAt(source, root);
-                var realm = (CultivationRealm) context.chunkGenerator();
-                var village = realm.settlements(context.registryAccess(), state).village(root, context.heightAccessor(),
+                Structure.GenerationContext context = CountyRoads.contextAt(source, root);
+                CultivationRealm realm = (CultivationRealm) context.chunkGenerator();
+                CultivationSettlements.Choice village = realm.settlements(context.registryAccess(), state).village(root, context.heightAccessor(),
                         context.structureTemplateManager()).orElse(null);
                 if (village == null) return Map.of();
                 int reach = CountyVillagePaths.MAX_LENGTH;
@@ -169,7 +186,7 @@ public final class CountyRoadPlans {
                         .sorted(Comparator.comparingDouble(section -> section.distanceTo(center)))
                         .limit(3).flatMap(section -> this.fit(section, context, state, geography, site, county).paths().stream()).toList();
                 if (roads.isEmpty()) return Map.of();
-                var obstacles = CountyRoads.localReservations(context, state, site, area, county, root);
+                List<BoundingBox> obstacles = CountyRoads.localReservations(context, state, site, area, county, root);
                 return CountyVillagePaths.connect(context, village.pieces().pieces(), roads, obstacles, _ -> true);
             });
         }
@@ -187,40 +204,42 @@ public final class CountyRoadPlans {
 
         List<CountyRoadMerge.Path> paths() {
             List<CountyRoadMerge.Path> roads = new ArrayList<>();
-            for (var part : this.parts) {
+            for (CountyRoadFallbacks.Section part : this.parts) {
                 if (part.treads().isEmpty() || part.trace().isEmpty() || !part.boats().isEmpty()) continue;
                 Map<BlockPos, BlockPos> paved = new HashMap<>();
                 part.treads().forEach(tread -> paved.put(tread.position().atY(0), tread.position()));
                 List<BlockPos> controls = new ArrayList<>();
-                var first = part.trace().getFirst();
+                AtlasRoadSegment first = part.trace().getFirst();
                 controls.add(new BlockPos(first.fromX(), 0, first.fromZ()));
                 part.trace().forEach(segment -> controls.add(new BlockPos(segment.toX(), 0, segment.toZ())));
                 List<BlockPos> line = CountyRoadFallbacks.sample(controls).stream()
                         .map(point -> paved.get(point.atY(0))).filter(Objects::nonNull).toList();
-                if (!line.isEmpty()) roads.add(new CountyRoadMerge.Path(controls, new SectStairway.Route(line, part.treads())));
+                if (!line.isEmpty())
+                    roads.add(new CountyRoadMerge.Path(controls, new SectStairway.Route(line, part.treads())));
             }
             return roads;
         }
 
         static Built fit(CountyRoadSections.Section section, Structure.GenerationContext context,
                          ChunkGeneratorStructureState state, CultivationRealmPlan geography, Site site, Holder<Structure> county) {
-            var parts = CountyRoadSections.fit(section, context, state, geography, site, county);
+            List<CountyRoadFallbacks.Section> parts = CountyRoadSections.fit(section, context, state, geography, site, county);
             Map<Long, List<SectStairway.Tread>> treads = new HashMap<>();
             Map<Long, List<AtlasRoadSegment>> trace = new HashMap<>();
             Map<Long, List<CountyDock.Boat>> boats = new HashMap<>();
             Set<BlockPos> columns = new HashSet<>();
-            for (var part : parts) {
-                for (var tread : part.treads()) {
+            for (CountyRoadFallbacks.Section part : parts) {
+                for (SectStairway.Tread tread : part.treads()) {
                     if (columns.add(tread.position().atY(0)))
                         treads.computeIfAbsent(ChunkPos.containing(tread.position()).pack(), _ -> new ArrayList<>()).add(tread);
                 }
-                for (var boat : part.boats())
+                for (CountyDock.Boat boat : part.boats())
                     boats.computeIfAbsent(ChunkPos.containing(boat.water()).pack(), _ -> new ArrayList<>()).add(boat);
-                for (var segment : part.trace()) {
-                    if (segment.ferry()) {
-                        long bank = ChunkPos.pack(segment.fromX() >> 4, segment.fromZ() >> 4);
-                        trace.computeIfAbsent(bank, _ -> new ArrayList<>()).add(segment);
-                    } else AtlasRoadCoverage.byChunk(segment).forEach((chunk, clipped) ->
+                if (!part.trace().isEmpty() && part.trace().getFirst().ferry()) {
+                    long from = ChunkPos.containing(part.from()).pack(), to = ChunkPos.containing(part.to()).pack();
+                    trace.computeIfAbsent(from, _ -> new ArrayList<>()).addAll(part.trace());
+                    if (from != to) trace.computeIfAbsent(to, _ -> new ArrayList<>()).addAll(part.trace());
+                } else for (AtlasRoadSegment segment : part.trace()) {
+                    AtlasRoadCoverage.byChunk(segment).forEach((chunk, clipped) ->
                             trace.computeIfAbsent(chunk, _ -> new ArrayList<>()).add(clipped));
                 }
             }

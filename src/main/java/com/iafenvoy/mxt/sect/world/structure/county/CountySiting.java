@@ -103,20 +103,12 @@ public final class CountySiting {
         return Optional.empty();
     }
 
-    Map<Long, BlockPos> survey(Holder<Structure> county, CultivationRealmPlan.Site site) {
+    public Map<Long, BlockPos> survey(Holder<Structure> county, CultivationRealmPlan.Site site) {
         Map<Long, BlockPos> result = new HashMap<>();
         for (StructurePlacement placement : this.state.getPlacementsForStructure(county))
             if (placement instanceof RandomSpreadStructurePlacement spread)
                 result.putAll(this.survey(new SurveyKey(county.value(), spread, site)).counties());
         return Map.copyOf(result);
-    }
-
-    List<CountyBelts.Site> ringNeighbors(Holder<Structure> county, CultivationRealmPlan.Site site, ChunkPos root) {
-        return this.state.getPlacementsForStructure(county).stream()
-                .filter(RandomSpreadStructurePlacement.class::isInstance).map(RandomSpreadStructurePlacement.class::cast)
-                .filter(placement -> placement.isStructureChunk(this.state, root.x(), root.z()))
-                .flatMap(placement -> this.survey(new SurveyKey(county.value(), placement, site)).ringNeighbors(root.pack()).stream())
-                .distinct().toList();
     }
 
     List<Map.Entry<Long, BlockPos>> nearby(Holder<Structure> county, CultivationRealmPlan.Site site, BlockPos center, int distance) {

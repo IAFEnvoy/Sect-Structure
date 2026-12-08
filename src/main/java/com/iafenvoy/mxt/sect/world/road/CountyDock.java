@@ -7,7 +7,6 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.material.FluidState;
 

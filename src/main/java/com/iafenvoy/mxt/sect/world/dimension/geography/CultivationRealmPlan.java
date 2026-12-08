@@ -3,9 +3,11 @@ package com.iafenvoy.mxt.sect.world.dimension.geography;
 import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmSettings;
 import com.mojang.serialization.Codec;
 import it.unimi.dsi.fastutil.HashCommon;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
 import net.minecraft.util.StringRepresentable;
@@ -30,7 +32,9 @@ public final class CultivationRealmPlan {
     static final int ISLAND_BELT = 4608;
     public static final int SEA = 63; // First air block over still water.
     public static final int INLAND_LAKE_LEVEL = SEA + 5; // First air block over a closed coastal basin.
-    public static final int LOWEST_PLANNED_WATER = SEA - 15;
+    public static final int MIN_OCEAN_FLOOR = -44;
+    public static final int LOWEST_PLANNED_WATER = MIN_OCEAN_FLOOR + 1;
+    public static final int OCEAN_BED_COVER = 6;
     public static final int MAX_LAKE_LEVEL = 110;
     public static final int WATER_AIR_CLEARANCE = 10;
     private static final int LAKE_BANK_WIDTH = 48, LAKE_BANK_EDGE = 8;
@@ -44,7 +48,7 @@ public final class CultivationRealmPlan {
     private final Cache<Long, Region> regions = CacheBuilder.newBuilder().maximumSize(12).build();
     private volatile @Nullable Region recentRegion;
     private volatile @Nullable Continent recent;
-    private final double seaPhase;
+    private final CultivationRealmRelief oceanRelief;
 
     public CultivationRealmPlan(long seed) {
         this(seed, CultivationRealmSettings.DEFAULT);
@@ -54,7 +58,7 @@ public final class CultivationRealmPlan {
         this.seed = seed;
         this.settings = settings;
         this.plates = new ContinentPlates(seed, settings, this.drawOrigin(this.siteRandom(0, 0)));
-        this.seaPhase = new Random(seed).nextDouble() * Math.TAU;
+        this.oceanRelief = new CultivationRealmRelief(seed);
     }
 
     public String atlasCacheSuffix() {
@@ -184,12 +188,12 @@ public final class CultivationRealmPlan {
         // Atlas surveys store indices into this palette. Append new zones to keep existing indices stable.
         BAMBOO_VALLEY(Biomes.BAMBOO_JUNGLE), CLOUD_PINE_HIGHLANDS(Biomes.WINDSWEPT_FOREST),
         FROSTSTONE_PEAKS(Biomes.FROZEN_PEAKS), GREEN_RIVER(Biomes.RIVER), TIDAL_SHORE(Biomes.BEACH),
-        FORBIDDEN_LAND(Biomes.BASALT_DELTAS), SHALLOW_SEA(Biomes.OCEAN), ENDLESS_SEA(Biomes.DEEP_OCEAN),
-        FROSTPINE_VALLEY(Biomes.SNOWY_TAIGA), FROZEN_RIVER(Biomes.FROZEN_RIVER),
+        FORBIDDEN_LAND(Biomes.BASALT_DELTAS), SHALLOW_SEA(seaBiome("shallow_sea")), ENDLESS_SEA(seaBiome("endless_sea")),
+        FROSTPINE_VALLEY(Biomes.SNOWY_TAIGA), FROZEN_RIVER(Biomes.RIVER),
         OCHRE_DUNES(Biomes.DESERT), SUNBAKED_MESA(Biomes.BADLANDS),
         FORBIDDEN_CRIMSON_FOREST(Biomes.CRIMSON_FOREST), FORBIDDEN_WARPED_FOREST(Biomes.WARPED_FOREST),
         FORBIDDEN_SOUL_SAND_VALLEY(Biomes.SOUL_SAND_VALLEY), FORBIDDEN_NETHER_WASTES(Biomes.NETHER_WASTES),
-        TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST);
+        TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST), INLAND_LAKE(Biomes.RIVER), FAR_SEA(seaBiome("far_sea"));
 
         static final List<Zone> FORBIDDEN_ZONES = List.of(FORBIDDEN_LAND, FORBIDDEN_CRIMSON_FOREST,
                 FORBIDDEN_WARPED_FOREST, FORBIDDEN_SOUL_SAND_VALLEY, FORBIDDEN_NETHER_WASTES);
@@ -203,12 +207,20 @@ public final class CultivationRealmPlan {
             this.defaultBiome = defaultBiome;
         }
 
+        private static ResourceKey<Biome> seaBiome(String name) {
+            return ResourceKey.create(Registries.BIOME, Sect.id(name));
+        }
+
         public ResourceKey<Biome> defaultBiome() {
             return this.defaultBiome;
         }
 
         public boolean isForbidden() {
             return FORBIDDEN_ZONES.contains(this);
+        }
+
+        public boolean isOcean() {
+            return this == SHALLOW_SEA || this == FAR_SEA || this == ENDLESS_SEA;
         }
 
         @Override
@@ -240,17 +252,25 @@ public final class CultivationRealmPlan {
             return this.lakeLevel > 0;
         }
 
+        public boolean ocean() {
+            return this.zone.isOcean();
+        }
+
         public int waterLevel() {
             if (this.lakeLevel > 0) return this.lakeLevel;
             if (this.riverLevel > 0) return this.riverLevel;
-            return this.zone == Zone.SHALLOW_SEA || this.zone == Zone.ENDLESS_SEA ? SEA : 0;
+            return this.ocean() ? SEA : 0;
         }
     }
 
     /**
      * A dry shoreline column has bottom equal to level and supports adjacent water at level - 1.
      */
-    public record WaterColumn(int bottom, int level) {
+    public record WaterColumn(int bottom, int level, boolean ocean) {
+        public WaterColumn(int bottom, int level) {
+            this(bottom, level, false);
+        }
+
         public boolean wet() {
             return this.bottom < this.level;
         }
@@ -266,7 +286,7 @@ public final class CultivationRealmPlan {
 
     private @Nullable WaterColumn waterColumnAt(int x, int z, boolean lakesOnly) {
         Continent land = this.continentAt(x, z);
-        if (land == null) return null;
+        if (land == null) return lakesOnly ? null : waterOver(this.oceanRelief.abyss(x, z), false);
         int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
         double coast = land.coast(dx, dz);
         if (coast >= 0) {
@@ -278,13 +298,16 @@ public final class CultivationRealmPlan {
         }
         boolean lake = land.mainland.isLake(dx, dz);
         if (lakesOnly && !lake) return null;
-        Column column = seaColumn(land, dx, dz, coast, lake, 17);
+        Column column = this.seaColumn(land, dx, dz, coast, lake);
         if (column.island()) {
             if (lake) return COASTAL_LAKE_BANK;
             return column.floor < SEA + 4 ? COASTAL_SEA_BANK : null;
         }
-        if (!lake && column.zone != Zone.SHALLOW_SEA) return null;
-        return new WaterColumn(Mth.ceil(column.floor + .5), lake ? INLAND_LAKE_LEVEL : SEA);
+        return waterOver(column.floor, lake);
+    }
+
+    private static WaterColumn waterOver(double floor, boolean lake) {
+        return new WaterColumn(Mth.ceil(floor + .5), lake ? INLAND_LAKE_LEVEL : SEA, !lake);
     }
 
     private @Nullable Continent continentAt(int x, int z) {
@@ -299,35 +322,47 @@ public final class CultivationRealmPlan {
 
     public Column sample(int x, int z) {
         Continent land = this.continentAt(x, z);
-        double seabed = 17 + 4 * Math.sin(x / 211.0 + this.seaPhase) * Math.cos(z / 189.0 - this.seaPhase);
-        if (land == null) return ocean(seabed);
+        if (land == null) return ocean(this.oceanRelief.abyss(x, z));
         int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
         double coast = land.coast(dx, dz);
-        if (coast < 0) return seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz), seabed);
+        if (coast < 0) return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz));
         double lakeBank = coast < LAKE_BANK_WIDTH && land.mainland.nearLake(dx, dz)
                 ? 1 - smooth((coast - LAKE_BANK_EDGE) / (LAKE_BANK_WIDTH - LAKE_BANK_EDGE)) : 0;
         return land.column(dx, dz, coast, lakeBank);
     }
 
-    private static Column seaColumn(Continent land, int dx, int dz, double coast, boolean lake, double seabed) {
+    private Column seaColumn(Continent land, int dx, int dz, double coast, boolean lake) {
         double width = land.shallowSeaWidth(dx, dz);
-        boolean shallow = lake || coast >= -width;
+        boolean shallow = coast >= -width;
+        int x = (int) (land.site.centerX + dx), z = (int) (land.site.centerZ + dz);
         double depth = lake ? 10 + 1.5 * Math.sin(dx / 190.0) * Math.cos(dz / 240.0) : 0;
-        double mainlandFloor = lake ? lakeBed(coast, depth) : shelf(coast, width, seabed);
+        double radius = Math.hypot(dx, dz);
+        double beyond = lake ? 0 : land.seas.get().distance(dx, dz, radius);
+        double openFloor = lake ? 0 : this.openSeaFloor(x, z, radius, land.site.reach, beyond);
+        double mainlandFloor = lake ? lakeBed(coast, depth) : this.shelf(x, z, coast, width, openFloor);
+        // The same shelf profile feeds the terrain field and the source-water columns.
+        if (shallow && !lake && Math.abs(land.river(dx, dz)) < 192)
+            mainlandFloor = land.waters.get().estuaryFloor(dx, dz, coast, width, mainlandFloor);
+        double islandReach = land.islandShelfWidth + shelfSlope(land.islandShelfWidth);
         for (Island island : land.islands.get()) {
             double ix = dx - island.x, iz = dz - island.z;
-            double limit = island.radius + 2 * land.islandShelfWidth;
+            double limit = island.radius + islandReach;
             if (Math.abs(ix) > limit || Math.abs(iz) > limit) continue;
             double distance = island.coast(ix, iz);
-            if (distance <= -2 * land.islandShelfWidth) continue;
-            double floor = distance < 0
-                    ? Math.max(mainlandFloor, lake ? lakeBed(distance, depth) : shelf(distance, land.islandShelfWidth, seabed))
-                    : (lake ? INLAND_LAKE_LEVEL - 1 : SEA - .5) + land.localRelief.island(dx, dz, distance);
-            Zone zone = distance < -land.islandShelfWidth && !shallow ? Zone.ENDLESS_SEA : distance < 0 ? Zone.SHALLOW_SEA
-                    : distance < 12 ? Zone.TIDAL_SHORE : Zone.CLOUD_PINE_HIGHLANDS;
-            return new Column(floor, zone, land.site, -1, null, distance >= 0, lake && distance < 0 ? INLAND_LAKE_LEVEL : 0, 0);
+            if (distance <= -islandReach) continue;
+            if (distance >= 0) {
+                double floor = (lake ? INLAND_LAKE_LEVEL - 1 : SEA - .5) + land.localRelief.island(dx, dz, distance);
+                return new Column(floor, distance < 12 ? Zone.TIDAL_SHORE : Zone.CLOUD_PINE_HIGHLANDS,
+                        land.site, -1, null, true);
+            }
+            double islandFloor = lake ? lakeBed(distance, depth) : this.shelf(x, z, distance, land.islandShelfWidth, openFloor);
+            if (lake) islandFloor += (mainlandFloor - islandFloor) * smooth(-distance / islandReach);
+            mainlandFloor = Math.max(mainlandFloor, islandFloor);
+            shallow |= distance >= -land.islandShelfWidth;
         }
-        return shallow ? new Column(mainlandFloor, Zone.SHALLOW_SEA, land.site, -1, null, false, lake ? INLAND_LAKE_LEVEL : 0, 0) : ocean(mainlandFloor);
+        if (lake) return new Column(mainlandFloor, Zone.INLAND_LAKE, land.site, -1, null, false, INLAND_LAKE_LEVEL, 0);
+        if (shallow) return new Column(mainlandFloor, Zone.SHALLOW_SEA, land.site, -1, null, false);
+        return beyond < 0 ? new Column(mainlandFloor, Zone.FAR_SEA, land.site, -1, null, false) : ocean(mainlandFloor);
     }
 
     private static double lakeBed(double coast, double depth) {
@@ -349,6 +384,12 @@ public final class CultivationRealmPlan {
     public @Nullable Site mainlandAt(int x, int z) {
         Site site = this.siteAt(x, z);
         return site != null && this.outline(site).coast(x - site.centerX, z - site.centerZ) >= 0 ? site : null;
+    }
+
+    public boolean isEndlessSea(int x, int z) {
+        Site site = this.siteAt(x, z);
+        return site == null || this.outline(site).seas.get().outside((int) (x - site.centerX), (int) (z - site.centerZ))
+                && this.sample(x, z).zone() == Zone.ENDLESS_SEA;
     }
 
     public @Nullable Site chartableAt(int x, int z) {
@@ -378,6 +419,20 @@ public final class CultivationRealmPlan {
                 if (site != null) sites.add(site);
             }
         return List.copyOf(sites);
+    }
+
+    public List<Site> sitesIntersecting(int x, int z, int distance) {
+        int padding = this.plates.cellsForReach();
+        int left = this.placementCell(x - distance) - padding, right = this.placementCell(x + distance) + padding;
+        int top = this.placementCell(z - distance) - padding, bottom = this.placementCell(z + distance) + padding;
+        ArrayList<Site> result = new ArrayList<>();
+        for (int gz = top; gz <= bottom; gz++)
+            for (int gx = left; gx <= right; gx++) {
+                Site site = this.siteInWorld(gx, gz);
+                if (site != null && Math.abs(site.centerX() - x) <= (long) site.reach() + distance
+                        && Math.abs(site.centerZ() - z) <= (long) site.reach() + distance) result.add(site);
+            }
+        return result;
     }
 
     /**
@@ -420,9 +475,28 @@ public final class CultivationRealmPlan {
         return new Column(floor, Zone.ENDLESS_SEA, null, -1, null, false);
     }
 
-    private static double shelf(double coast, double width, double seabed) {
-        double depth = -coast / width;
-        return depth < 1 ? SEA - 2.5 - 11 * smooth(depth) : SEA - 13.5 + (seabed - SEA + 13.5) * smooth(depth - 1);
+    private double shelf(int x, int z, double coast, double width, double openFloor) {
+        double distance = -coast;
+        double slope = shelfSlope(width);
+        if (distance >= width + slope) return openFloor;
+        double shelf = this.oceanRelief.shelf(x, z);
+        if (distance <= width) {
+            double shore = SEA - 2.5;
+            return shore + (shelf - shore) * smooth(distance / Math.min(width, 40));
+        }
+        return shelf + (openFloor - shelf) * smooth((distance - width) / slope);
+    }
+
+    private static double shelfSlope(double width) {
+        return Math.clamp(width * .6, 110, 640);
+    }
+
+    private double openSeaFloor(int x, int z, double radius, int reach, double beyond) {
+        double outsideSlope = Math.min(320, reach - radius + beyond);
+        if (beyond >= outsideSlope) return this.oceanRelief.abyss(x, z);
+        double floor = this.oceanRelief.openSea(x, z);
+        if (beyond <= -320) return floor;
+        return floor + (this.oceanRelief.abyss(x, z) - floor) * smooth((beyond + 320) / (320 + outsideSlope));
     }
 
     public static double smooth(double value) {
@@ -451,6 +525,7 @@ public final class CultivationRealmPlan {
         private final double shelfVariation;
         final MainlandShape mainland;
         final Supplier<List<Island>> islands;
+        final Supplier<SeaEnvelope> seas;
 
         ContinentOutline(Site site, Random random, CultivationRealmSettings settings) {
             this.site = site;
@@ -463,6 +538,8 @@ public final class CultivationRealmPlan {
             this.mainland = new MainlandShape(random, this.size);
             long islandSeed = random.nextLong();
             this.islands = Suppliers.memoize(() -> this.placeIslands(new Random(islandSeed)));
+            this.seas = Suppliers.memoize(() -> new SeaEnvelope(this.mainland, this.islands.get(),
+                    Math.max(1200, this.shelfWidth + 640), this.islandShelfWidth, site.reach));
         }
 
         private List<Island> placeIslands(Random random) {
@@ -586,7 +663,7 @@ public final class CultivationRealmPlan {
             int lakeLevel = wet && water.pool() ? water.level() : 0;
             int riverLevel = wet && !water.pool() ? water.level() : 0;
             Zone zone;
-            if (wet && water.kind() == CultivationWaters.Kind.LAKE) zone = Zone.SHALLOW_SEA;
+            if (wet && water.pool()) zone = Zone.INLAND_LAKE;
             else if (wet)
                 zone = domain.theme() == Theme.FROZEN ? Zone.FROZEN_RIVER : Zone.GREEN_RIVER;
             else if (coast < 10) zone = Zone.TIDAL_SHORE;

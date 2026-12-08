@@ -10,7 +10,6 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 import java.util.function.Predicate;
-import java.util.function.ToIntFunction;
 
 /**
  * Reuses the graded pavement of a nearby parallel road and fits a branch at either end.
@@ -48,51 +47,6 @@ public final class CountyRoadMerge {
     }
 
     private record Junction(int trunk, int follower, int bridgeSavings, double angle, double gain) {
-    }
-
-    private record ForecastFork(int anchor, int leg, BlockPos point, double rank) {
-    }
-
-    static Optional<List<BlockPos>> forecast(List<BlockPos> follower, List<BlockPos> trunk, int oldWaterCost,
-                                             ToIntFunction<List<BlockPos>> waterCost) {
-        ArrayList<ForecastFork> forks = new ArrayList<>();
-        double shared = 0;
-        for (int anchor = 1; anchor + 1 < trunk.size(); anchor++) {
-            BlockPos landing = trunk.get(anchor);
-            shared += CountyRoadCurves.distance(trunk.get(anchor - 1), landing);
-            if (shared < MIN_LENGTH || shared > GATE_SHARE_REACH) continue;
-            double removed = 0;
-            for (int leg = 1; leg < follower.size(); leg++) {
-                BlockPos start = follower.get(leg - 1), end = follower.get(leg);
-                double length = CountyRoadCurves.distance(start, end);
-                int samples = Math.max(1, (int) Math.ceil(length / 32));
-                for (int step = 1; step < samples; step++) {
-                    double t = step / (double) samples;
-                    BlockPos split = start.offset((int) Math.round((end.getX() - start.getX()) * t), 0,
-                            (int) Math.round((end.getZ() - start.getZ()) * t));
-                    double lengthToExit = CountyRoadCurves.distance(landing, split);
-                    if (lengthToExit < 12 || lengthToExit > JUNCTION_REACH) continue;
-                    double gain = Math.min(shared, removed + t * length) - 1.3 * lengthToExit;
-                    if (gain < 36 || shared > removed + t * length + lengthToExit * .25) continue;
-                    double angle = branchAngle(landing, trunk.get(anchor + 1), split);
-                    if (angle > MAX_BRANCH_ANGLE || !CountyRoadCurves.gentle(List.of(trunk.get(anchor - 1), landing, split, end)))
-                        continue;
-                    forks.add(new ForecastFork(anchor, leg, split, gain - 6 * Math.abs(TARGET_BRANCH_ANGLE - angle)));
-                }
-                removed += length;
-            }
-        }
-        forks.sort(Comparator.comparingDouble(ForecastFork::rank).reversed());
-        for (ForecastFork fork : forks.stream().limit(8).toList()) {
-            ArrayList<BlockPos> path = new ArrayList<>(trunk.subList(0, fork.anchor() + 1));
-            path.add(fork.point());
-            path.addAll(follower.subList(fork.leg(), follower.size()));
-            if (!CountyRoadCurves.reasonable(path)) continue;
-            int cost = waterCost.applyAsInt(path);
-            if (cost != Integer.MAX_VALUE && cost <= oldWaterCost)
-                return Optional.of(List.copyOf(path));
-        }
-        return Optional.empty();
     }
 
     static Optional<Path> fromSections(List<CountyRoadFallbacks.Section> sections, BlockPos from, BlockPos to,

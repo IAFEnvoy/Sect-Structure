@@ -4,20 +4,23 @@
   "compatibilityLevel": "JAVA_25",
   "mixins": [
     "feature.BambooFeatureMixin",
-    "generation.CarvingMaskAccessor",
-    "structure.ChunkGeneratorMixin",
-    "structure.JigsawPlacementMixin",
     "feature.LakeFeatureMixin",
+    "feature.OreFeatureMixin",
+    "feature.SnowAndFreezeFeatureMixin",
+    "feature.SpringFeatureMixin",
+    "feature.TreeFeatureMixin",
+    "generation.CarvingMaskAccessor",
     "generation.NoiseBasedChunkGeneratorAccessor",
     "generation.NoiseChunkAccessor",
     "generation.NoiseChunkMixin",
     "generation.NoisesMixin",
-    "feature.OreFeatureMixin",
     "generation.ServerLevelMixin",
-    "feature.SpringFeatureMixin",
+    "generation.WorldGenRegionMixin",
+    "structure.ChunkGeneratorMixin",
+    "structure.JigsawPlacementMixin",
     "structure.StructureCheckMixin",
-    "structure.StructureTemplateAccessor",
-    "feature.TreeFeatureMixin"
+    "structure.StructureStartMixin",
+    "structure.StructureTemplateAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -88,6 +88,11 @@ public final class AtlasClient {
         if (map != null) map.updateRoadPreviews(routes);
     }
 
+    public static void updateRoadChunks(ContinentId id, List<Long> chunks) {
+        ContinentMapScreen map = map(id);
+        if (map != null) map.updateRoadChunks(chunks);
+    }
+
     public static void setLoading(ContinentId id, boolean loading) {
         ContinentMapScreen map = map(id);
         if (map != null) map.setLoading(loading);

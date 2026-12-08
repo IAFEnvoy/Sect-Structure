@@ -43,6 +43,10 @@ final class ClientNetworkHandler {
         AtlasClient.updateRoadPreviews(payload.id(), payload.routes());
     }
 
+    static void handleAtlasRoadChunks(AtlasRoadChunksS2CPayload payload, IPayloadContext context) {
+        AtlasClient.updateRoadChunks(payload.id(), payload.chunks());
+    }
+
     static void handleAtlasLoading(AtlasLoadingS2CPayload payload, IPayloadContext context) {
         AtlasClient.setLoading(payload.id(), payload.loading());
     }

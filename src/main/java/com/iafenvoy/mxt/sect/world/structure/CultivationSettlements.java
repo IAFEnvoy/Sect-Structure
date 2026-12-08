@@ -52,6 +52,7 @@ public final class CultivationSettlements {
     private final List<Holder<StructureSet>> sets, counties;
     private final SectForecast forecast;
     private final CountySiting countySites;
+    private final CultivationLocate locate;
     private final Cache<Key, Optional<Choice>> choices = CacheBuilder.newBuilder().maximumSize(1024)
             .expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Cache<FallbackKey, Optional<Choice>> fallbacks = CacheBuilder.newBuilder().maximumSize(512)
@@ -66,6 +67,7 @@ public final class CultivationSettlements {
         this.counties = this.sets.stream().filter(set -> priority(set) == 2).toList();
         this.forecast = new SectForecast(registries, state, generator.getBiomeSource());
         this.countySites = new CountySiting(registries, state, generator.getBiomeSource(), this.forecast);
+        this.locate = new CultivationLocate(this, state);
     }
 
     public CountySiting countySites() {
@@ -74,6 +76,10 @@ public final class CultivationSettlements {
 
     public SectForecast forecast() {
         return this.forecast;
+    }
+
+    public CultivationLocate locate() {
+        return this.locate;
     }
 
     public static boolean managed(Holder<StructureSet> set) {
@@ -200,7 +206,7 @@ public final class CultivationSettlements {
                         return Optional.empty();
                     Optional<Structure.GenerationStub> stub = structure instanceof CityStructure city
                             ? this.countySites.plannedAt(registry.wrapAsHolder(city), root)
-                            .flatMap(site -> city.fitCounty(context, site))
+                            .flatMap(site -> city.fitCounty(context, site, this.state))
                             : localSect && structure instanceof SectJigsawStructure sect ? sect.findLayout(context)
                             : structure.findValidGenerationPoint(context);
                     return choice(structure, stub);

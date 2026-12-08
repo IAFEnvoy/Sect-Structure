@@ -15,7 +15,7 @@ final class CountyBelts {
     private static final int SECTORS = 8;
     private static final int INDEX_CELL = 1024;
     static final int BOUNDARY_CLEARANCE = 144;
-    static final CountyBelts EMPTY = new CountyBelts(Map.of(), Map.of());
+    static final CountyBelts EMPTY = new CountyBelts(Map.of());
 
     record Site(long root, BlockPos center, Cluster cluster, int sector, double offset) {
     }
@@ -24,12 +24,10 @@ final class CountyBelts {
     }
 
     private final Map<Long, BlockPos> counties;
-    private final Map<Long, List<Site>> ringNeighbors;
     private final Map<Long, List<Map.Entry<Long, BlockPos>>> index = new HashMap<>();
 
-    private CountyBelts(Map<Long, BlockPos> counties, Map<Long, List<Site>> ringNeighbors) {
+    private CountyBelts(Map<Long, BlockPos> counties) {
         this.counties = counties;
-        this.ringNeighbors = ringNeighbors;
         counties.entrySet().forEach(entry -> {
             BlockPos pos = entry.getValue();
             this.index.computeIfAbsent(ChunkPos.pack(cell(pos.getX()), cell(pos.getZ())), _ -> new ArrayList<>()).add(entry);
@@ -37,7 +35,6 @@ final class CountyBelts {
     }
 
     static CountyBelts select(Map<Long, BlockPos> candidates, SectClusters clusters, int target) {
-        Map<Cluster, List<Site>> belts = new LinkedHashMap<>();
         Map<Sector, Integer> filled = new HashMap<>();
         Map<Long, BlockPos> selected = new HashMap<>();
         PriorityQueue<Site> ordered = new PriorityQueue<>(Comparator.comparingDouble((Site site) -> {
@@ -53,28 +50,13 @@ final class CountyBelts {
         while (selected.size() < target && !ordered.isEmpty()) {
             Site site = ordered.remove();
             selected.put(site.root, site.center);
-            belts.computeIfAbsent(site.cluster, _ -> new ArrayList<>()).add(site);
             Sector key = new Sector(site.cluster.center(), site.sector);
             filled.merge(key, 1, Integer::sum);
             ArrayDeque<Site> remaining = sectors.get(key);
             if (!remaining.isEmpty()) ordered.add(remaining.removeFirst());
         }
 
-        Map<Long, List<Site>> neighbors = new HashMap<>();
-        belts.forEach((cluster, ring) -> {
-            ring.sort(Comparator.comparingDouble((Site site) -> cluster.angle(site.center)).thenComparingLong(Site::root));
-            for (int i = 0; i < ring.size(); i++) {
-                Site current = ring.get(i);
-                Site other = ring.get((i + 1) % ring.size());
-                double arc = other.cluster.angle(other.center) - current.cluster.angle(current.center);
-                if (arc < 0) arc += Math.TAU;
-                if (arc > Math.PI * .68 || current == other) continue;
-                neighbors.computeIfAbsent(current.root, _ -> new ArrayList<>(2)).add(other);
-                neighbors.computeIfAbsent(other.root, _ -> new ArrayList<>(2)).add(current);
-            }
-        });
-        neighbors.replaceAll((_, value) -> List.copyOf(value));
-        return new CountyBelts(Map.copyOf(selected), Map.copyOf(neighbors));
+        return new CountyBelts(Map.copyOf(selected));
     }
 
     private static @Nullable Site classify(long root, BlockPos pos, SectClusters clusters) {
@@ -88,10 +70,6 @@ final class CountyBelts {
 
     Map<Long, BlockPos> counties() {
         return this.counties;
-    }
-
-    List<Site> ringNeighbors(long root) {
-        return this.ringNeighbors.getOrDefault(root, List.of());
     }
 
     List<Map.Entry<Long, BlockPos>> nearby(BlockPos pos, int distance) {

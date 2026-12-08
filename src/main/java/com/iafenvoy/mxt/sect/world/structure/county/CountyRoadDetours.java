@@ -71,7 +71,7 @@ final class CountyRoadDetours {
     }
 
     static List<BlockPos> findDry(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward,
-                                 CultivationRealmPlan geography, Predicate<BlockPos> allowed) {
+                                  CultivationRealmPlan geography, Predicate<BlockPos> allowed) {
         return find(from, fromOutward, to, toOutward, geography, null, allowed, STEP, true);
     }
 
@@ -114,7 +114,8 @@ final class CountyRoadDetours {
                         continue;
                     Surface after = heights.computeIfAbsent(key(next), _ -> surface(next, start, finish, geography, survey));
                     Surface middle = heights.computeIfAbsent(key(mid), _ -> surface(mid, start, finish, geography, survey));
-                    if (Math.max(middle.depth(), after.depth()) > (dry ? 0 : SectStairway.MAX_COUNTY_BRIDGE_DEPTH + 2)) continue;
+                    if (Math.max(middle.depth(), after.depth()) > (dry ? 0 : SectStairway.MAX_COUNTY_BRIDGE_DEPTH + 2))
+                        continue;
                     double step = Math.hypot(dx, dz);
                     double grade = Math.max(0, Math.abs(before.height() - after.height()) - step * .23);
                     double roughness = Math.max(0, after.relief() - 4);

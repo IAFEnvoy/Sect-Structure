@@ -2,6 +2,7 @@ package com.iafenvoy.mxt.sect.world.terrain;
 
 import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.tags.BlockTags;
@@ -72,6 +73,10 @@ public final class SectTerraceEdge extends StructurePiece {
 
     @Override
     public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+        StructureSnow.gradeNaturalTerrain(level, () -> this.grade(level, manager, chunkBounds, chunk));
+    }
+
+    private void grade(WorldGenLevel level, StructureManager manager, BoundingBox chunkBounds, ChunkPos chunk) {
         int minX = Math.max(this.boundingBox.minX(), chunkBounds.minX());
         int maxX = Math.min(this.boundingBox.maxX(), chunkBounds.maxX());
         int minZ = Math.max(this.boundingBox.minZ(), chunkBounds.minZ());

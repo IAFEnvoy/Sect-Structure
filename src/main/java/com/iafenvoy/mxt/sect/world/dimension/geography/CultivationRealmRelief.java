@@ -46,6 +46,24 @@ final class CultivationRealmRelief {
         return 128 + 28 * at(this.shoulders, x, z, 380);
     }
 
+    double shelf(int x, int z) {
+        return 42 + this.seafloor(x, z, 210);
+    }
+
+    double abyss(int x, int z) {
+        return -32 + 4 * at(this.hills, x, z, 360) + 1.2 * at(this.shoulders, x, z, 105);
+    }
+
+    double openSea(int x, int z) {
+        return 11 + this.seafloor(x, z, 260);
+    }
+
+    private double seafloor(int x, int z, double scale) {
+        double basin = at(this.gullies, x, z, scale * .7);
+        return 5 * at(this.hills, x, z, scale) + 1.4 * at(this.shoulders, x, z, 85)
+                - 2.5 * CultivationRealmPlan.smooth((basin + .25) / .9);
+    }
+
     double island(int x, int z, double coast) {
         double inland = CultivationRealmPlan.smooth(coast / 82);
         return Math.max(

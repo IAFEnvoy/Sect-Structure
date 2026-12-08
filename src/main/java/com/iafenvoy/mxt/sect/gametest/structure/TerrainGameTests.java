@@ -1,7 +1,9 @@
 package com.iafenvoy.mxt.sect.gametest.structure;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
+import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.road.SectStreetLayout;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
@@ -9,26 +11,38 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.StaticCache2D;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.SnowyBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
-import net.minecraft.world.level.levelgen.structure.Structure;
-import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.chunk.*;
+import net.minecraft.world.level.chunk.status.ChunkPyramid;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import net.minecraft.world.level.levelgen.structure.*;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import org.jspecify.annotations.NonNull;
 
 import java.util.List;
 
@@ -292,5 +306,117 @@ public final class TerrainGameTests {
             helper.assertTrue(level.getBlockState(snow).is(Blocks.SNOW), "Snow should remain on an unlit surface at " + surface);
         }
         helper.succeed();
+    }
+
+    public static void structureGenerationSnow(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkGenerator generator = level.getChunkSource().getGenerator();
+        Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        Structure temple = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("large"))).value();
+        Structure countyRoad = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("county_road"))).value();
+        Structure igloo = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Identifier.withDefaultNamespace("igloo"))).value();
+        for (String id : List.of("small", "medium", "large", "large_district", "enormous", "enormous_district", "county", "county_road"))
+            helper.assertTrue(structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(id))).is(SectStructureTags.PREVENT_SNOW),
+                    id + " must be included in the default snow prevention tag");
+        ChunkPos west = new ChunkPos(-1, 0);
+        BlockPos westRoof = new BlockPos(-1, 90, 4);
+        BlockPos eastRoof = westRoof.east();
+        BlockPos grass = westRoof.south().below(4);
+        BlockPos authoredSnow = grass.south();
+        BlockPos natural = authoredSnow.south();
+        BlockPos water = natural.south();
+        BlockPos road = natural.west();
+        BlockState roof = Blocks.SPRUCE_PLANKS.defaultBlockState();
+        BlockState snowyGrass = Blocks.GRASS_BLOCK.defaultBlockState().setValue(SnowyBlock.SNOWY, true);
+        BlockState snow = Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 3);
+
+        StructurePiece building = new StructurePiece(StructurePieceType.JIGSAW, 0, BoundingBox.fromCorners(natural, eastRoof)) {
+            @Override
+            protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
+            }
+
+            @Override
+            public void postProcess(@NonNull WorldGenLevel region, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
+                                    BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+                if (bounds.isInside(westRoof)) {
+                    region.setBlock(westRoof, roof, 2);
+                    region.setBlock(grass, snowyGrass, 2);
+                    region.setBlock(authoredSnow.above(), snow, 2);
+                }
+                if (bounds.isInside(eastRoof)) region.setBlock(eastRoof, roof, 2);
+            }
+        };
+        StructureStart buildingStart = new StructureStart(temple, west, 0, new PiecesContainer(List.of(building)));
+        StructureStart roadStart = new StructureStart(countyRoad, west, 0, new PiecesContainer(List.of(
+                new SectStairway(List.of(new SectStairway.Tread(road, null, -1))))));
+
+        for (ChunkPos chunk : List.of(west, new ChunkPos(0, 0))) {
+            WorldGenRegion region = snowTestRegion(level, chunk);
+            StructureManager manager = level.structureManager().forWorldGenRegion(region);
+            BoundingBox bounds = new BoundingBox(chunk.getMinBlockX(), level.getMinY(), chunk.getMinBlockZ(),
+                    chunk.getMaxBlockX(), level.getMaxY(), chunk.getMaxBlockZ());
+            boolean isWest = chunk.equals(west);
+            if (isWest) {
+                region.setBlock(grass, snowyGrass, 2);
+                region.setBlock(grass.above(), snow, 2);
+                region.setBlock(authoredSnow, Blocks.DIRT.defaultBlockState(), 2);
+                region.setBlock(natural, Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+                region.setBlock(water, Blocks.WATER.defaultBlockState(), 2);
+                region.setBlock(road.above(), snow, 2);
+                roadStart.placeInChunk(region, manager, generator, region.getRandom(), bounds, chunk);
+            }
+            buildingStart.placeInChunk(region, manager, generator, region.getRandom(), bounds, chunk);
+            if (isWest) {
+                helper.assertTrue(region.isEmptyBlock(grass.above()) && !region.getBlockState(grass).getValue(SnowyBlock.SNOWY),
+                        "Structure placement must clear existing snow and reset snowy grass");
+                helper.assertTrue(region.isEmptyBlock(road.above()), "County road construction must clear existing snow");
+            }
+
+            Feature.FREEZE_TOP_LAYER.place(NoneFeatureConfiguration.INSTANCE, region, generator, region.getRandom(), chunk.getWorldPosition());
+            BlockPos localRoof = isWest ? westRoof : eastRoof;
+            helper.assertTrue(region.getBlockState(localRoof) == roof && region.isEmptyBlock(localRoof.above()),
+                    "World generation must skip a constructed roof in either chunk");
+            if (isWest) {
+                helper.assertTrue(region.getBlockState(road).is(Blocks.POLISHED_ANDESITE) && region.isEmptyBlock(road.above()),
+                        "World generation must skip the finished county road");
+                helper.assertTrue(region.isEmptyBlock(grass.above()), "World generation must skip the constructed grass surface");
+                helper.assertTrue(region.getBlockState(authoredSnow.above()) == snow, "Authored snow layers must be preserved");
+                helper.assertTrue(region.getBlockState(natural.above()).is(Blocks.SNOW)
+                                && region.getBlockState(natural).getValue(SnowyBlock.SNOWY),
+                        "Unbuilt ground inside the structure bounds must still get snow");
+                helper.assertTrue(region.getBlockState(water).is(Blocks.ICE), "Natural water must still freeze");
+            }
+        }
+
+        ChunkPos east = ChunkPos.containing(eastRoof);
+        WorldGenRegion region = snowTestRegion(level, east);
+        BoundingBox bounds = new BoundingBox(east.getMinBlockX(), level.getMinY(), east.getMinBlockZ(),
+                east.getMaxBlockX(), level.getMaxY(), east.getMaxBlockZ());
+        new StructureStart(igloo, west, 0, new PiecesContainer(List.of(building)))
+                .placeInChunk(region, level.structureManager().forWorldGenRegion(region), generator, region.getRandom(), bounds, east);
+        Feature.FREEZE_TOP_LAYER.place(NoneFeatureConfiguration.INSTANCE, region, generator, region.getRandom(), east.getWorldPosition());
+        helper.assertTrue(region.getBlockState(eastRoof.above()).is(Blocks.SNOW),
+                "The same building piece placed by an untagged structure must still get snow");
+        helper.succeed();
+    }
+
+    private static WorldGenRegion snowTestRegion(ServerLevel level, ChunkPos pos) {
+        ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, level, PalettedContainerFactory.create(level.registryAccess()), null);
+        chunk.setPersistedStatus(ChunkStatus.CARVERS);
+        Holder<Biome> biome = level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.SNOWY_PLAINS);
+        return new WorldGenRegion(level, StaticCache2D.create(pos.x(), pos.z(), 0, (x, z) -> null),
+                ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES), chunk) {
+            @Override
+            public ChunkAccess getChunk(int x, int z, @NonNull ChunkStatus status, boolean loadOrGenerate) {
+                if (x != pos.x() || z != pos.z())
+                    throw new IllegalArgumentException("Unexpected snow fixture chunk " + new ChunkPos(x, z));
+                return chunk;
+            }
+
+            @Override
+            public @NonNull Holder<Biome> getBiome(@NonNull BlockPos ignored) {
+                return biome;
+            }
+        };
     }
 }

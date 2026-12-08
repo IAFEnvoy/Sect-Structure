@@ -10,6 +10,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.*;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
@@ -54,8 +55,8 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
 
     public static Identifier choose(RegistryAccess access, Use use, @Nullable Theme theme, long seed) {
         Registry<MaterialSet> registry = access.lookupOrThrow(MaterialSet.REGISTRY);
-        List<Identifier> candidates = registry.get(use.tag(theme)).stream().flatMap(tag -> tag.stream())
-                .flatMap(holder -> holder.unwrapKey().stream()).map(key -> key.identifier())
+        List<Identifier> candidates = registry.get(use.tag(theme)).stream().flatMap(HolderSet.ListBacked::stream)
+                .flatMap(holder -> holder.unwrapKey().stream()).map(ResourceKey::identifier)
                 .sorted(Comparator.naturalOrder()).toList();
         return candidates.isEmpty() ? use.fallback()
                 : candidates.get(Math.floorMod(HashCommon.murmurHash3(seed ^ use.ordinal()), candidates.size()));
@@ -64,7 +65,7 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
     public static CountyRoadMaterials forChunk(RegistryAccess access, CultivationRealmPlan geography, ChunkPos chunk, long seed) {
         int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
         Theme theme = geography.themeAt(x, z);
-        var domain = geography.domainCenterAt(x, z);
+        CultivationRealmPlan.DomainCenter domain = geography.domainCenterAt(x, z);
         long key = domain == null ? seed : seed ^ domain.x() ^ Long.rotateLeft(domain.z(), 32);
         return new CountyRoadMaterials(choose(access, Use.ROAD, theme, key), choose(access, Use.BRIDGE, theme, key), List.of());
     }

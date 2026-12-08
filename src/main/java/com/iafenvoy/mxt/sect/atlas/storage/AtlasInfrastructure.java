@@ -12,6 +12,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -19,10 +20,7 @@ import net.minecraft.tags.StructureTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.JigsawBlock;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
-import net.minecraft.world.level.levelgen.structure.StructurePiece;
-import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.*;
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.JigsawBlockInfo;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
@@ -96,7 +94,7 @@ public final class AtlasInfrastructure extends SavedData {
         Optional<AtlasFootprint> footprint = Optional.empty();
         Optional<Village> village = Optional.empty();
         List<AtlasRoad> roads = new ArrayList<>();
-        var structures = registries.lookupOrThrow(Registries.STRUCTURE);
+        Registry<Structure> structures = registries.lookupOrThrow(Registries.STRUCTURE);
         for (StructureStart start : chunk.getAllStarts().values()) {
             if (!start.isValid()) continue;
             if (structures.wrapAsHolder(start.getStructure()).is(StructureTags.VILLAGE)) {

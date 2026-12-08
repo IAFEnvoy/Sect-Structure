@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.ChunkPos;
+import org.jspecify.annotations.NonNull;
 
 import java.util.Locale;
 
@@ -43,7 +44,7 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
         }
 
         @Override
-        public String getSerializedName() {
+        public @NonNull String getSerializedName() {
             return this.name().toLowerCase(Locale.ROOT);
         }
     }

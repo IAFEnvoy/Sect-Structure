@@ -1,0 +1,18 @@
+{
+  "type": "sect:ocean_chamber",
+  "config": {
+    "probability": 0.065,
+    "y": {
+      "type": "minecraft:uniform",
+      "min_inclusive": { "absolute": -42 },
+      "max_inclusive": { "absolute": 28 }
+    },
+    "yScale": {
+      "type": "minecraft:uniform",
+      "min_inclusive": 0.22,
+      "max_exclusive": 0.38
+    },
+    "lava_level": { "above_bottom": 8 },
+    "replaceable": "#minecraft:overworld_carver_replaceables"
+  }
+}

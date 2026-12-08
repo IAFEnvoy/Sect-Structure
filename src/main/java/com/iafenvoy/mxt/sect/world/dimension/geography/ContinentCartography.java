@@ -7,7 +7,7 @@ package com.iafenvoy.mxt.sect.world.dimension.geography;
 public final class ContinentCartography {
     public static final int WIDTH = 512, BYTES = WIDTH * WIDTH * 2;
     public static final int OCEAN = 0, SHELF = 1, ISLAND = 2, FIRST_DOMAIN = 3;
-    public static final int RIVER = 4, RIDGE = 8, LAKE = 16;
+    public static final int RIVER = 4, RIDGE = 8, LAKE = 16, FAR_SEA = 32;
 
     public static int offset(int pixel, int reach) {
         return (int) Math.floor((pixel + .5) * (2.0 * reach / WIDTH) - reach);
@@ -23,6 +23,7 @@ public final class ContinentCartography {
         // Bilinear interpolation is a convex average. All four corners are within a cell diagonal.
         double margin = land.mainland.errorWithin(step * Math.sqrt(2) + 2) + .02;
         double shelfLimit = -land.maxShallowSeaWidth() - margin;
+        SeaEnvelope seas = land.seas.get();
         byte[] pixels = new byte[BYTES];
         for (int z = 0; z < WIDTH; z++)
             for (int x = 0; x < WIDTH; x++) {
@@ -36,6 +37,7 @@ public final class ContinentCartography {
                 int at = 2 * (z * WIDTH + x);
                 if (d < 0) {
                     if (d >= -land.shallowSeaWidth(dx, dz) || land.mainland.isLake(dx, dz)) pixels[at] = SHELF;
+                    else if (!seas.outside(dx, dz)) pixels[at + 1] = FAR_SEA;
                 } else {
                     double river = Math.abs(land.river(dx, dz));
                     DomainGrid.Sample domain = land.domainAt(dx, dz, d, river);
@@ -62,7 +64,10 @@ public final class ContinentCartography {
                     if (d >= 0) {
                         pixels[at] = ISLAND;
                         visible = true;
-                    } else if (d >= -land.islandShelfWidth && pixels[at] == OCEAN) pixels[at] = SHELF;
+                    } else if (d >= -land.islandShelfWidth && pixels[at] == OCEAN) {
+                        pixels[at] = SHELF;
+                        pixels[at + 1] = 0;
+                    }
                 }
             if (!visible) pixels[2 * (cz * WIDTH + cx)] = ISLAND;
         }

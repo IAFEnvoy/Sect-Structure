@@ -62,7 +62,8 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
     }
 
     public static boolean permitsNaturalStructure(long seed, ChunkPos root, CultivationRealmPlan plan) {
-        return survivesDomainRoll(seed, root) || !sparseTheme(plan.themeAt(root.getMiddleBlockX(), root.getMiddleBlockZ()));
+        int x = root.getMiddleBlockX(), z = root.getMiddleBlockZ();
+        return !plan.isEndlessSea(x, z) && (survivesDomainRoll(seed, root) || !sparseTheme(plan.themeAt(x, z)));
     }
 
     public static boolean permitsNaturalStructure(long seed, ChunkPos root, @Nullable Theme theme) {

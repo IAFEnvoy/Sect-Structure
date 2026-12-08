@@ -6,6 +6,7 @@ import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
@@ -19,11 +20,11 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
-import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.GenerationStep;
-import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
+import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.structure.*;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
+import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
@@ -31,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 
@@ -84,7 +86,7 @@ public final class SectStructureSpacing {
             if (set.value().structures().stream().allMatch(entry -> entry.structure().value() instanceof CityStructure
                     || entry.structure().value() instanceof LargeSectStructure)) continue;
             for (ChunkPos root : roots(search, set.value().placement(), state)) {
-                if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+                if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                 if (village && root.equals(ignoredVillage)) continue;
                 FootprintKey key = new FootprintKey(spacing.terrain, set.value(), root);
                 List<BoundingBox> boxes = ROAD_FOOTPRINTS.asMap().computeIfAbsent(key, _ -> spacing.roadFootprints(set, state, root));
@@ -113,7 +115,7 @@ public final class SectStructureSpacing {
         } else {
             for (int x = search.minX() >> 4; x <= search.maxX() >> 4; x++)
                 for (int z = search.minZ() >> 4; z <= search.maxZ() >> 4; z++) {
-                    if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+                    if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                     if (placement.isStructureChunk(state, x, z)) roots.add(new ChunkPos(x, z));
                 }
         }
@@ -126,10 +128,11 @@ public final class SectStructureSpacing {
         Optional<CultivationSettlements.Choice> choice = this.context.chunkGenerator() instanceof CultivationRealm realm
                 && CultivationSettlements.managed(set)
                 ? realm.settlements(this.context.registryAccess(), state).roadObstacle(set, root,
-                        this.context.heightAccessor(), this.context.structureTemplateManager())
+                this.context.heightAccessor(), this.context.structureTemplateManager())
                 : CultivationSettlements.select(set.value(), this.context.seed(), root, structure -> this.candidate(root, structure));
         return choice.map(selected -> {
-            if (selected.structure() instanceof CityStructure || selected.structure() instanceof LargeSectStructure) return List.<BoundingBox>of();
+            if (selected.structure() instanceof CityStructure || selected.structure() instanceof LargeSectStructure)
+                return List.<BoundingBox>of();
             if (set.is(BuiltinStructureSets.VILLAGES)) return List.of(selected.pieces().calculateBoundingBox());
             return selected.pieces().pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge))
                     .map(StructurePiece::getBoundingBox).filter(box -> this.nearSurface(selected.structure(), box)).toList();
@@ -138,7 +141,7 @@ public final class SectStructureSpacing {
 
     private boolean nearSurface(Structure structure, BoundingBox box) {
         if (structure.step().ordinal() > GenerationStep.Decoration.UNDERGROUND_STRUCTURES.ordinal()) return true;
-        var geography = CultivationRealmTerrain.plan(this.context.randomState().sampler());
+        CultivationRealmPlan geography = CultivationRealmTerrain.plan(this.context.randomState().sampler());
         double minSurface = Double.POSITIVE_INFINITY;
         for (int x : new int[]{box.minX(), box.getCenter().getX(), box.maxX()})
             for (int z : new int[]{box.minZ(), box.getCenter().getZ(), box.maxZ()})
@@ -147,7 +150,7 @@ public final class SectStructureSpacing {
     }
 
     private static List<BoundingBox> obstacles(Structure.GenerationContext context, BoundingBox area,
-                                              List<ResourceKey<StructureSet>> keys) {
+                                               List<ResourceKey<StructureSet>> keys) {
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         List<BoundingBox> occupied = new ArrayList<>();
         for (ResourceKey<StructureSet> key : keys)
