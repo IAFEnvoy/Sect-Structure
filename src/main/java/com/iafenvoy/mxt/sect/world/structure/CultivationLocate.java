@@ -98,8 +98,7 @@ public final class CultivationLocate {
         return placement instanceof CultivationSpreadPlacement || placement instanceof SectPlacement sect && !sect.isDistrict() || placement.getClass() == RandomSpreadStructurePlacement.class;
     }
 
-    public @Nullable Pair<BlockPos, Holder<Structure>> find(CultivationRealmChunkGenerator generator, ServerLevel level, List<Holder<Structure>> structures,
-                                                            BlockPos origin, int radius) {
+    public @Nullable Pair<BlockPos, Holder<Structure>> find(CultivationRealmChunkGenerator generator, ServerLevel level, List<Holder<Structure>> structures, BlockPos origin, int radius) {
         List<Target> targets = structures.stream().map(holder -> {
             RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) this.state.getPlacementsForStructure(holder).getFirst();
             int spacing = placement instanceof SectPlacement sect ? sect.locateSpacing(this.state) : placement.spacing();
@@ -119,14 +118,13 @@ public final class CultivationLocate {
             List<Candidate> candidates = new ArrayList<>();
             for (Target target : targets) {
                 Set<ChunkPos> roots = new HashSet<>(surveyed);
-                if (natural && target.county()) {
+                if (natural && target.county())
                     this.settlements.countySites().survey(target.structure(), site).keySet().forEach(root -> roots.add(ChunkPos.unpack(root)));
-                } else if (target.id().equals(Tier.SMALL.structure())) {
+                else if (target.id().equals(Tier.SMALL.structure()))
                     // Failed layouts of any tier may generate a full small sect at the same registered start.
                     planned.values().forEach(roots::addAll);
-                } else {
+                else
                     roots.addAll(planned.getOrDefault(TIERS.get(target.id()), List.of()));
-                }
                 for (ChunkPos root : roots) {
                     Candidate candidate = candidate(target, root, origin, originChunk, radius);
                     if (candidate != null && (best == null || candidate.distanceSqr() <= best.distanceSqr()))
