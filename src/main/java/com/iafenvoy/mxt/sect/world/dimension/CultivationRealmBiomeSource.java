@@ -57,7 +57,8 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
         this.biomeIds = this.biomes.values().stream().map(biome -> biome.unwrapKey().orElseThrow().identifier()).toList();
         this.grotto = features.getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("blessed_grotto")));
         this.dripstone = features.getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Sect.id("cultivation_realm/dripstone_cluster")));
-        this.grottoBiomes = Set.copyOf(List.of(this.biomes.get(BAMBOO_VALLEY), this.biomes.get(CLOUD_PINE_HIGHLANDS)));
+        this.grottoBiomes = Set.copyOf(List.of(this.biomes.get(TEMPERATE_LOWLANDS), this.biomes.get(TEMPERATE_FOREST), this.biomes.get(BAMBOO_VALLEY),
+                this.biomes.get(CLOUD_PINE_HIGHLANDS)));
         HashSet<Holder<Biome>> dripstoneAreas = new HashSet<>(List.of(this.biomes.get(CLOUD_PINE_HIGHLANDS), this.biomes.get(FROSTSTONE_PEAKS),
                 this.biomes.get(SUNBAKED_MESA)));
         this.biomes.forEach((zone, biome) -> {

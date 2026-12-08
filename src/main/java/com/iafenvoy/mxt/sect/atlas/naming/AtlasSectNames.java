@@ -29,18 +29,20 @@ public final class AtlasSectNames extends SavedData {
         ).apply(i, Reservation::new));
     }
 
-    private static final Codec<AtlasSectNames> CODEC = Reservation.CODEC.listOf().xmap(AtlasSectNames::new,
-            names -> names.reserved.entrySet().stream().map(e -> new Reservation(e.getKey(), e.getValue())).toList());
-
+    private static final Codec<AtlasSectNames> CODEC = Reservation.CODEC.listOf()
+            .xmap(AtlasSectNames::new, names -> names.reserved.entrySet().stream().map(e -> new Reservation(e.getKey(), e.getValue())).toList());
     private final Map<SectInfo.Id, AtlasName> reserved = new HashMap<>();
+
+    private AtlasSectNames() {
+        this(List.of());
+    }
 
     private AtlasSectNames(List<Reservation> names) {
         for (Reservation name : names) this.reserved.put(name.id, name.name);
     }
 
     public static SavedDataType<AtlasSectNames> type(ContinentId id, String seedSuffix) {
-        return new SavedDataType<>(Sect.id("atlas/sect_names_" + id.x() + "_" + id.z() + id.storageSuffix() + seedSuffix),
-                () -> new AtlasSectNames(List.of()), CODEC);
+        return new SavedDataType<>(Sect.id("atlas/sect_names_" + id.x() + "_" + id.z() + id.storageSuffix() + seedSuffix), AtlasSectNames::new, CODEC);
     }
 
     public void reserve(AtlasNameRules rules, long seed, Identifier dimension, Collection<SectInfo.Id> ids) {

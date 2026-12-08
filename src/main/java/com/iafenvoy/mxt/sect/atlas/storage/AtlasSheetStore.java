@@ -22,9 +22,8 @@ public final class AtlasSheetStore {
     public record Raster(byte[] packed, List<CultivationRealmPlan.Theme> themes) {
     }
 
-    public static Raster loadOrDraw(Path directory, CultivationRealmPlan plan, CultivationRealmPlan.Site site)
-            throws IOException {
-        Path path = directory.resolve(site.gridX() + "_" + site.gridZ() + ".gz");
+    public static Raster loadOrDraw(Path directory, CultivationRealmPlan plan, CultivationRealmPlan.Site site) throws IOException {
+        Path path = directory.resolve(site.gridX() + "_" + site.gridZ() + "_waters2.gz");
         if (Files.isRegularFile(path)) {
             try {
                 if (Files.size(path) > 600000) throw new IOException("Oversized atlas");
@@ -45,11 +44,7 @@ public final class AtlasSheetStore {
         try {
             Files.write(temp, packed);
             try {
-                Files.move(
-                        temp,
-                        path,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
+                Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException ignored) {
                 Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING);
             }
@@ -59,8 +54,7 @@ public final class AtlasSheetStore {
         return raster(packed, pixels, plan, site);
     }
 
-    private static Raster raster(
-            byte[] packed, byte[] pixels, CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
+    private static Raster raster(byte[] packed, byte[] pixels, CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
         CultivationRealmPlan.Theme[] themeValues = CultivationRealmPlan.Theme.values();
         CultivationRealmPlan.Theme[] themes = new CultivationRealmPlan.Theme[site.domainCount()];
         int remaining = themes.length;

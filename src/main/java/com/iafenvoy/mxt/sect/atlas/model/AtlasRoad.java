@@ -12,10 +12,12 @@ public record AtlasRoad(int minX, int minZ, int maxX, int maxZ) {
             Codec.INT.fieldOf("min_x").forGetter(AtlasRoad::minX), Codec.INT.fieldOf("min_z").forGetter(AtlasRoad::minZ),
             Codec.INT.fieldOf("max_x").forGetter(AtlasRoad::maxX), Codec.INT.fieldOf("max_z").forGetter(AtlasRoad::maxZ)
     ).apply(i, AtlasRoad::new));
-
-    public static final StreamCodec<ByteBuf, AtlasRoad> STREAM = StreamCodec.composite(
-            ByteBufCodecs.VAR_INT, AtlasRoad::minX, ByteBufCodecs.VAR_INT, AtlasRoad::minZ,
-            ByteBufCodecs.VAR_INT, AtlasRoad::maxX, ByteBufCodecs.VAR_INT, AtlasRoad::maxZ, AtlasRoad::new);
+    public static final StreamCodec<ByteBuf, AtlasRoad> STREAM_CODEC = StreamCodec.composite(
+            ByteBufCodecs.VAR_INT, AtlasRoad::minX,
+            ByteBufCodecs.VAR_INT, AtlasRoad::minZ,
+            ByteBufCodecs.VAR_INT, AtlasRoad::maxX,
+            ByteBufCodecs.VAR_INT, AtlasRoad::maxZ,
+            AtlasRoad::new);
 
     public static AtlasRoad of(BoundingBox box) {
         return new AtlasRoad(box.minX(), box.minZ(), box.maxX(), box.maxZ());

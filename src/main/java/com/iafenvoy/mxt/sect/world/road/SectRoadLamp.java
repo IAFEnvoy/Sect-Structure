@@ -15,7 +15,7 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
 import org.jspecify.annotations.NonNull;
 
 public final class SectRoadLamp extends StructurePiece {
-    public static final int SPACING = 10;
+    public static final int SPACING = 8;
     private final boolean wallOnly, bridge;
 
     public SectRoadLamp(BlockPos deck) {

@@ -89,11 +89,12 @@ public final class SectLocate {
 
     private static Optional<Structure.GenerationStub> verifyStart(Structure structure, Structure.GenerationContext context,
                                                                   Supplier<Optional<Structure.GenerationStub>> find) {
-        if (structure instanceof CityStructure && context.chunkGenerator() instanceof CultivationRealm realm
+        if ((structure instanceof CityStructure || structure instanceof SectJigsawStructure) && context.chunkGenerator() instanceof CultivationRealm realm
                 && context.heightAccessor() instanceof ServerLevel level) {
             CultivationSettlements plan = realm.settlements(context.registryAccess(), level.getChunkSource().getGeneratorState());
-            return plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager())
-                    .map(choice -> new Structure.GenerationStub(choice.position(), pieces -> choice.pieces().pieces().forEach(pieces::addPiece)));
+            Optional<CultivationSettlements.Choice> choice = structure instanceof CityStructure ? plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager())
+                    : plan.sect(structure, context.chunkPos(), context.heightAccessor(), context.structureTemplateManager());
+            return choice.map(start -> new Structure.GenerationStub(start.position(), pieces -> start.pieces().pieces().forEach(pieces::addPiece)));
         }
         return fitted(find.get());
     }

@@ -1,8 +1,10 @@
 package com.iafenvoy.mxt.sect.world.road;
 
+import com.iafenvoy.mxt.sect.world.material.MaterialSet;
 import com.iafenvoy.mxt.sect.world.processor.SectLanternSupportProcessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.ChunkPos;
@@ -12,6 +14,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CrossCollisionBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Predicate;
 
@@ -51,6 +54,10 @@ final class SectRailings {
                 ChunkPos chunk = ChunkPos.containing(edge);
                 if (!region.hasChunk(chunk.x(), chunk.z())) continue;
             }
+            if (level instanceof ServerLevel server) {
+                ChunkPos chunk = ChunkPos.containing(edge);
+                if (server.getChunkSource().getChunkNow(chunk.x(), chunk.z()) == null) continue;
+            }
             // A wall at railing height closes the edge. Starting at deck level, count three clear blocks below it.
             int depth = -1;
             for (; depth < DROP_FOR_FENCE; depth++, edge.move(Direction.DOWN)) {
@@ -64,7 +71,11 @@ final class SectRailings {
     }
 
     static void placeFence(WorldGenLevel level, BlockPos position, int connections) {
-        BlockState state = Blocks.DARK_OAK_FENCE.defaultBlockState();
+        placeFence(level, position, connections, Blocks.DARK_OAK_FENCE);
+    }
+
+    static void placeFence(WorldGenLevel level, BlockPos position, int connections, Block fence) {
+        BlockState state = fence.defaultBlockState();
         for (Direction direction : Direction.Plane.HORIZONTAL)
             if ((connections & connection(direction)) != 0)
                 state = state.setValue(CrossCollisionBlock.PROPERTY_BY_DIRECTION.get(direction), true);
@@ -74,15 +85,26 @@ final class SectRailings {
     }
 
     static void placeLamp(WorldGenLevel level, BlockPos deck) {
+        placeLamp(level, deck, Blocks.CHISELED_STONE_BRICKS, false, Blocks.STONE_BRICKS);
+    }
+
+    static void placeRoadLamp(WorldGenLevel level, BlockPos deck, boolean timber, @Nullable MaterialSet material) {
+        Block pillar = material == null ? (timber ? Blocks.SPRUCE_LOG : Blocks.CHISELED_STONE_BRICKS) : material.pillar();
+        placeLamp(level, deck, pillar, true, material == null ? Blocks.STONE_BRICKS : material.block());
+    }
+
+    private static void placeLamp(WorldGenLevel level, BlockPos deck, Block base, boolean roadEdge, Block paving) {
         BlockPos post = deck.above();
         BlockPos lamp = post.above();
         BlockState rail = level.getBlockState(post);
         if (level.isOutsideBuildHeight(lamp) || !level.isEmptyBlock(lamp) || !(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS)))
             return;
 
+        if (roadEdge && level.getBlockState(deck).is(Blocks.DIRT_PATH))
+            level.setBlock(deck, paving.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
         if (!prepareLampSupport(level, deck)) return;
-        level.setBlock(post, Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), Block.UPDATE_CLIENTS);
-        level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(post, base.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+        level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
     }
 
     static void placeBridgeLamp(WorldGenLevel level, BlockPos deck) {
@@ -97,7 +119,7 @@ final class SectRailings {
         BlockPos support = level.getBlockState(cap).hasProperty(BlockStateProperties.SLAB_TYPE) ? cap : post;
         BlockPos lamp = support.above();
         if (!level.isOutsideBuildHeight(lamp) && level.isEmptyBlock(lamp) && prepareLampSupport(level, support))
-            level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
     }
 
     private static boolean prepareLampSupport(WorldGenLevel level, BlockPos position) {
@@ -109,5 +131,23 @@ final class SectRailings {
     static boolean isLampPosition(BlockPos pos, int connections) {
         return (connections == EAST_WEST && Math.floorMod(pos.getX(), SectRoadLamp.SPACING) == 4) ||
                 (connections == NORTH_SOUTH && Math.floorMod(pos.getZ(), SectRoadLamp.SPACING) == 4);
+    }
+
+    static boolean isRoadLampPosition(BlockPos column, @Nullable Direction wall, Predicate<BlockPos> paved) {
+        if (wall != null) return isStraightRoadEdge(column, wall.getOpposite(), paved);
+        int spacing = SectRoadLamp.SPACING;
+        Direction northSouth = (Math.floorDiv(column.getX(), spacing) & 1) == 0 ? Direction.NORTH : Direction.SOUTH;
+        Direction westEast = (Math.floorDiv(column.getZ(), spacing) & 1) == 0 ? Direction.WEST : Direction.EAST;
+        return isStraightRoadEdge(column, northSouth, paved) || isStraightRoadEdge(column, westEast, paved);
+    }
+
+    private static boolean isStraightRoadEdge(BlockPos column, Direction edge, Predicate<BlockPos> paved) {
+        Direction along = edge.getClockWise();
+        int distance = along.getAxis().choose(column.getX(), 0, column.getZ());
+        if (Math.floorMod(distance, SectRoadLamp.SPACING) != 4) return false;
+        // Keep junction mouths and the middle of the road open, including where a road crosses a chunk boundary.
+        return (paved.test(column.relative(along)) || paved.test(column.relative(along.getOpposite())))
+                && !paved.test(column.relative(edge)) && !paved.test(column.relative(edge, 2))
+                && paved.test(column.relative(edge.getOpposite(), 2));
     }
 }

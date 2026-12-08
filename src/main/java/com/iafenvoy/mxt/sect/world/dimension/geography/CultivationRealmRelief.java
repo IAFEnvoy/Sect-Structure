@@ -7,13 +7,14 @@ import net.minecraft.world.level.levelgen.synth.SimplexNoise;
  * Rolling foothills and eroded ridges around the planned watersheds.
  */
 final class CultivationRealmRelief {
-    private final SimplexNoise hills, shoulders, gullies;
+    private final SimplexNoise hills, shoulders, gullies, bamboo;
 
     CultivationRealmRelief(long seed) {
         XoroshiroRandomSource random = new XoroshiroRandomSource(seed);
         this.hills = new SimplexNoise(random);
         this.shoulders = new SimplexNoise(random);
         this.gullies = new SimplexNoise(random);
+        this.bamboo = new SimplexNoise(random);
     }
 
     double land(int x, int z, double ridge, double boundary, double desertWeight) {
@@ -55,6 +56,15 @@ final class CultivationRealmRelief {
 
     double climateEdge(int x, int z) {
         return 11 * at(this.hills, x, z, 270) + 4 * at(this.gullies, x, z, 88);
+    }
+
+    boolean bambooPatch(int x, int z) {
+        return at(this.bamboo, x, z, 320) > .60;
+    }
+
+    boolean forestPatch(int x, int z) {
+        return at(this.shoulders, x - 1800, z + 2300, 650)
+                + .24 * at(this.hills, x, z, 170) > -.10;
     }
 
     private static double at(SimplexNoise noise, double x, double z, double length) {

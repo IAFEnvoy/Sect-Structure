@@ -259,6 +259,16 @@ public final class LargeSectStructure extends Structure {
         return true;
     }
 
+    public static List<BoundingBox> roadReservations(GenerationContext context, BoundingBox area) {
+        List<BoundingBox> reservations = new ArrayList<>();
+        for (Link link : SectPlacementLinks.get(context).all())
+            for (ChunkPos root : link.rootsNear(context.seed(), area))
+                site(context, root, link).ifPresent(site -> site.reservations().stream()
+                        .filter(box -> area.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))
+                        .forEach(reservations::add));
+        return List.copyOf(reservations);
+    }
+
     private static List<BoundingBox> footprint(SectTerrain.Plan plan) {
         List<BoundingBox> bounds = new ArrayList<>();
         // The first district also encloses the approach and the gate.

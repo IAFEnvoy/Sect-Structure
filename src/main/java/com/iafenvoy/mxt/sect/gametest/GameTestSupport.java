@@ -51,7 +51,7 @@ public final class GameTestSupport {
     }
 
     public static PoolElementStructurePiece piece(ServerLevel level, String pool, BlockPos origin, Rotation rotation,
-                                           int variant) {
+                                                  int variant) {
         Registry<StructureTemplatePool> registry = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
         StructurePoolElement element = registry.getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, Sect.id(pool)))
                 .value().getTemplates().get(variant).getFirst();

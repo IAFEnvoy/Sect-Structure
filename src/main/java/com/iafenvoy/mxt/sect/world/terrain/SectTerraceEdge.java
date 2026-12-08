@@ -1,12 +1,8 @@
 package com.iafenvoy.mxt.sect.world.terrain;
 
 import com.iafenvoy.mxt.sect.registry.structure.SectStructurePieceTypes;
-import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
-import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
-import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadStructure;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
@@ -19,7 +15,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
@@ -31,6 +26,7 @@ import java.util.List;
 
 public final class SectTerraceEdge extends StructurePiece {
     private static final int WIDTH = 8, MAX_CUT = 5, TOPSOIL_DEPTH = 5;
+    private static final int BUILDING_WIDTH = 14, BUILDING_MAX_CUT = 9, BUILDING_MAX_FILL = 8;
     private static final int COUNTY_WIDTH = 24, COUNTY_MAX_CUT = 12, COUNTY_MAX_FILL = 12;
     private static final int MAX_RELIEF = SectTerrain.RETAINING_DEPTH, MAX_GROUND_COVER = 4;
     private static final Comparator<SectTerraceEdge> EDGE_ORDER = Comparator
@@ -49,6 +45,10 @@ public final class SectTerraceEdge extends StructurePiece {
         return new SectTerraceEdge(terrace, deck, COUNTY_WIDTH);
     }
 
+    public static SectTerraceEdge building(BoundingBox terrace, int deck) {
+        return new SectTerraceEdge(terrace, deck, BUILDING_WIDTH);
+    }
+
     private SectTerraceEdge(BoundingBox terrace, int deck, int width) {
         super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0, new BoundingBox(terrace.minX() - width, deck - MAX_RELIEF,
                 terrace.minZ() - width, terrace.maxX() + width, deck + MAX_RELIEF, terrace.maxZ() + width));
@@ -57,7 +57,7 @@ public final class SectTerraceEdge extends StructurePiece {
 
     public SectTerraceEdge(CompoundTag tag) {
         super(SectStructurePieceTypes.TERRACE_EDGE.get(), tag);
-        this.width = tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
+        this.width = tag.getBooleanOr("building", false) ? BUILDING_WIDTH : tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
         if (this.boundingBox.getYSpan() == MAX_RELIEF + 1) {
             BoundingBox box = this.boundingBox;
             this.boundingBox = new BoundingBox(box.minX(), box.minY() - MAX_RELIEF, box.minZ(), box.maxX(), box.maxY(), box.maxZ());
@@ -67,6 +67,7 @@ public final class SectTerraceEdge extends StructurePiece {
     @Override
     protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
         if (this.width == COUNTY_WIDTH) tag.putBoolean("county", true);
+        if (this.width == BUILDING_WIDTH) tag.putBoolean("building", true);
     }
 
     @Override
@@ -75,11 +76,9 @@ public final class SectTerraceEdge extends StructurePiece {
         int maxX = Math.min(this.boundingBox.maxX(), chunkBounds.maxX());
         int minZ = Math.max(this.boundingBox.minZ(), chunkBounds.minZ());
         int maxZ = Math.min(this.boundingBox.maxZ(), chunkBounds.maxZ());
-        Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         List<BoundingBox> occupied = new ArrayList<>();
         List<SectTerraceEdge> edges = new ArrayList<>();
-        for (StructureStart start : manager.startsForStructure(chunk, structure -> structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES)
-                || structure instanceof CityStructure || structure instanceof CountyRoadStructure))
+        for (StructureStart start : manager.startsForStructure(chunk, _ -> true))
             for (StructurePiece piece : start.getPieces()) {
                 BoundingBox box = piece.getBoundingBox();
                 if (!box.intersects(minX, minZ, maxX, maxZ)) continue;
@@ -137,20 +136,24 @@ public final class SectTerraceEdge extends StructurePiece {
         int deck = this.boundingBox.maxY() - MAX_RELIEF;
         int relief = surface - deck;
         boolean county = this.width == COUNTY_WIDTH;
-        if (county && relief < 0) {
-            int fill = (int) Math.round(Math.min(-relief, COUNTY_MAX_FILL) * fade(1 - distance / this.width));
+        boolean building = this.width == BUILDING_WIDTH;
+        double strength = fade(1 - distance / this.width);
+        BlockState cover = level.getBlockState(pos);
+        if ((county || building) && relief < 0) {
+            int maxFill = county ? COUNTY_MAX_FILL : BUILDING_MAX_FILL;
+            int fill = (int) Math.round(Math.min(-relief, maxFill) * strength);
             if (fill == 0 || surface + fill > level.getMaxY()) return;
             for (int y = surface + 1; y <= surface + fill; y++)
                 if (!isGroundCover(level.getBlockState(pos.set(x, y, z)))) return;
+            BlockState subsoil = subsoil(cover);
             for (int y = surface; y < surface + fill; y++)
-                level.setBlock(pos.set(x, y, z), Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
-            level.setBlock(pos.set(x, surface + fill, z), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+                level.setBlock(pos.set(x, y, z), subsoil, Block.UPDATE_CLIENTS);
+            level.setBlock(pos.set(x, surface + fill, z), cover, Block.UPDATE_CLIENTS);
             return;
         }
         if (relief <= 0) return;
-        int maxCut = county ? COUNTY_MAX_CUT : MAX_CUT;
-        double strength = fade(1 - distance / this.width);
-        if (!county) strength *= fade((MAX_RELIEF - relief) / (double) maxCut);
+        int maxCut = county ? COUNTY_MAX_CUT : building ? BUILDING_MAX_CUT : MAX_CUT;
+        if (!county && !building) strength *= fade((MAX_RELIEF - relief) / (double) maxCut);
         int cut = (int) Math.round(Math.min(relief, maxCut) * strength);
         if (cut == 0) return;
         int target = surface - cut;
@@ -160,19 +163,27 @@ public final class SectTerraceEdge extends StructurePiece {
 
         for (int y = top; y > target; y--)
             level.setBlock(pos.set(x, y, z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-        // Replace the shallow rock layer so that the risers between the cut treads are also soil.
+        if (!county && !building) cover = Blocks.GRASS_BLOCK.defaultBlockState();
+        BlockState subsoil = subsoil(cover);
+        // Rebuild the shallow layer with material suited to the original terrain surface.
         for (int y = target - 1; y >= Math.max(level.getMinY(), target - TOPSOIL_DEPTH); y--) {
             BlockState under = level.getBlockState(pos.set(x, y, z));
             if (under.is(BlockTags.BASE_STONE_OVERWORLD) || under.is(Blocks.GRASS_BLOCK))
-                level.setBlock(pos, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+                level.setBlock(pos, subsoil, Block.UPDATE_CLIENTS);
             else if (!under.is(BlockTags.DIRT)) break;
         }
-        level.setBlock(pos.set(x, target, z), Blocks.GRASS_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(pos.set(x, target, z), cover, Block.UPDATE_CLIENTS);
+    }
+
+    private static BlockState subsoil(BlockState cover) {
+        if (cover.is(Blocks.RED_SAND)) return Blocks.RED_SANDSTONE.defaultBlockState();
+        if (cover.is(BlockTags.SAND)) return Blocks.SANDSTONE.defaultBlockState();
+        if (cover.is(Blocks.GRAVEL)) return Blocks.STONE.defaultBlockState();
+        return cover.is(Blocks.GRASS_BLOCK) || cover.is(BlockTags.DIRT) ? Blocks.DIRT.defaultBlockState() : cover;
     }
 
     private static double fade(double fraction) {
-        double t = Math.clamp(fraction, 0, 1);
-        return t * t * (3 - 2 * t);
+        return CultivationRealmPlan.smooth(fraction);
     }
 
     private static boolean isGroundCover(BlockState state) {

@@ -1,0 +1,7 @@
+{
+  "pillar": "minecraft:dark_oak_log",
+  "block": "minecraft:dark_oak_planks",
+  "slab": "minecraft:dark_oak_slab",
+  "stairs": "minecraft:dark_oak_stairs",
+  "fence": "minecraft:dark_oak_fence"
+}

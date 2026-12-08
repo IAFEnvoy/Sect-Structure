@@ -54,6 +54,10 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
                 (long) separation + 1, 4096L);
     }
 
+    public double countyToSectRatio() {
+        return this.grid.ratio;
+    }
+
     public static boolean isCultivation(ChunkGeneratorStructureState state) {
         return state.randomState().sampler().continentalness() instanceof CultivationRealmTerrain;
     }

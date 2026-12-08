@@ -1,13 +1,15 @@
 package com.iafenvoy.mxt.sect.world.dimension.geography;
 
-import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Continent;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.ContinentOutline;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import net.minecraft.world.level.Level;
 
 import java.util.List;
 
 public final class PlateCartography {
-    public static final int SIZE = 256;
+    public static final int SIZE = 384;
+    static final int REACH_IN_PLATE_SPACINGS = 3;
+    public static final int MAX_EDGES = 512, MAX_LABELS = 96;
     public static final byte OCEAN = 0, SHELF = 1, LAND = 2, OUTSIDE = 3;
 
     public record Edge(int fromX, int fromZ, int toX, int toZ) {
@@ -19,7 +21,7 @@ public final class PlateCartography {
     public record Chart(int reach, List<Site> sites, List<Edge> edges, byte[] land) {
     }
 
-    static byte[] drawLand(Region region, int centerX, int centerZ, List<Continent> continents) {
+    static byte[] drawLand(Region region, int centerX, int centerZ, List<ContinentOutline> continents) {
         byte[] land = new byte[SIZE * SIZE];
         int reach = region.reach();
         for (int z = 0; z < SIZE; z++)
@@ -28,7 +30,7 @@ public final class PlateCartography {
                         || Math.abs(centerZ + offset(z, reach)) >= Level.MAX_LEVEL_SIZE)
                     land[z * SIZE + x] = OUTSIDE;
         double scale = SIZE / (2.0 * reach);
-        for (Continent continent : continents) {
+        for (ContinentOutline continent : continents) {
             Site site = continent.site;
             long x = site.centerX() - centerX, z = site.centerZ() - centerZ;
             int left = Math.max(0, (int) Math.floor((x - site.reach() + reach) * scale));
@@ -56,7 +58,7 @@ public final class PlateCartography {
         return land;
     }
 
-    private static int offset(int pixel, int reach) {
+    public static int offset(int pixel, int reach) {
         return (int) Math.floor((pixel + .5) * (2.0 * reach / SIZE) - reach);
     }
 

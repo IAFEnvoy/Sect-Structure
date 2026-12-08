@@ -14,10 +14,10 @@ import java.nio.charset.StandardCharsets;
 public record CultivationRealmSettings(double continentScale, int minDomains, int maxDomains,
                                        int shallowSeaWidth, int islandShallowSeaWidth, int minOceanGap,
                                        int continentSpacing, double domainScale, double plateContinentInfluence,
-                                       double plateDomainInfluence) {
+                                       double plateDomainInfluence, int sectClusterMaxSize) {
     public static final int MAX_DOMAINS = 100;
     public static final int MIN_CONTINENT_SPACING = 4096;
-    public static final CultivationRealmSettings DEFAULT = new CultivationRealmSettings(1, 4, 40, 285, 68, 3072, 61440, 1.30, 0.35, 0.80);
+    public static final CultivationRealmSettings DEFAULT = new CultivationRealmSettings(1, 4, 40, 285, 68, 3072, 61440, 1.30, 0.35, 0.80, 4);
     static final MapCodec<CultivationRealmSettings> CODEC = RecordCodecBuilder.<CultivationRealmSettings>mapCodec(i -> i.group(
             Codec.doubleRange(0.25, 2).optionalFieldOf("continent_scale", DEFAULT.continentScale)
                     .forGetter(CultivationRealmSettings::continentScale),
@@ -38,7 +38,9 @@ public record CultivationRealmSettings(double continentScale, int minDomains, in
             Codec.doubleRange(0, 1).optionalFieldOf("plate_continent_influence", DEFAULT.plateContinentInfluence)
                     .forGetter(CultivationRealmSettings::plateContinentInfluence),
             Codec.doubleRange(0, 1).optionalFieldOf("plate_domain_influence", DEFAULT.plateDomainInfluence)
-                    .forGetter(CultivationRealmSettings::plateDomainInfluence)
+                    .forGetter(CultivationRealmSettings::plateDomainInfluence),
+            Codec.intRange(1, 16).optionalFieldOf("sect_cluster_max_size", DEFAULT.sectClusterMaxSize)
+                    .forGetter(CultivationRealmSettings::sectClusterMaxSize)
     ).apply(i, CultivationRealmSettings::new)).validate(settings -> settings.minDomains <= settings.maxDomains
             ? DataResult.success(settings)
             : DataResult.error(() -> "min_domains must be less than or equal to max_domains"));
@@ -48,11 +50,18 @@ public record CultivationRealmSettings(double continentScale, int minDomains, in
     }
 
     public String atlasCacheSuffix() {
-        if (this.equals(DEFAULT)) return "";
+        // Settlement density is independent of the geographical raster and bound continent identity.
+        if (this.withDefaultClusterSize().equals(DEFAULT)) return "";
         String fields = Double.toHexString(this.continentScale) + "/" + this.minDomains + "/" + this.maxDomains
                 + "/" + this.shallowSeaWidth + "/" + this.islandShallowSeaWidth + "/" + this.minOceanGap
                 + "/" + this.continentSpacing + "/" + Double.toHexString(this.domainScale)
                 + "/" + Double.toHexString(this.plateContinentInfluence) + "/" + Double.toHexString(this.plateDomainInfluence);
         return "_" + Hashing.sha256().hashString(fields, StandardCharsets.UTF_8).toString().substring(0, 24);
+    }
+
+    private CultivationRealmSettings withDefaultClusterSize() {
+        return new CultivationRealmSettings(this.continentScale, this.minDomains, this.maxDomains, this.shallowSeaWidth,
+                this.islandShallowSeaWidth, this.minOceanGap, this.continentSpacing, this.domainScale,
+                this.plateContinentInfluence, this.plateDomainInfluence, DEFAULT.sectClusterMaxSize);
     }
 }

@@ -174,7 +174,7 @@ final class PlateMapScreen extends Screen {
 
     private void zoomAt(double x, double y, double factor) {
         double before = this.zoom;
-        this.zoom = Math.clamp(before * factor, 1, 5);
+        this.zoom = Math.clamp(before * factor, 1, 7.5);
         this.u += (x - .5) * (1 / before - 1 / this.zoom);
         this.v += (y - .5) * (1 / before - 1 / this.zoom);
         this.constrain();

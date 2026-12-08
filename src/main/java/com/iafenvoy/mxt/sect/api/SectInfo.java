@@ -3,9 +3,13 @@ package com.iafenvoy.mxt.sect.api;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.ChunkPos;
+
+import java.util.Locale;
 
 /**
  * A named primary sect on a continent. Its ID survives corrections to the surveyed position.
@@ -24,8 +28,9 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
         return this.fallback ? Tier.SMALL : this.tier;
     }
 
-    public enum Tier {
+    public enum Tier implements StringRepresentable {
         SMALL("small"), MEDIUM("medium"), LARGE("large"), ENORMOUS("enormous");
+        public static final Codec<Tier> CODEC = StringRepresentable.fromValues(Tier::values);
 
         private final Identifier structure;
 
@@ -35,6 +40,11 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
 
         public Identifier structure() {
             return this.structure;
+        }
+
+        @Override
+        public String getSerializedName() {
+            return this.name().toLowerCase(Locale.ROOT);
         }
     }
 }

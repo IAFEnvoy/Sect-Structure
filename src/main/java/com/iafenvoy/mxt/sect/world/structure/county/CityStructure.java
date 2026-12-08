@@ -55,12 +55,18 @@ public final class CityStructure extends Structure {
         if (!(context.chunkGenerator() instanceof CultivationRealm realm)) return this.fit(context, context, null);
         ChunkGeneratorStructureState state = realm.createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET),
                 context.randomState(), context.seed());
-        CountySiting sites = new CountySiting(context.registryAccess(), state, realm.getBiomeSource());
-        return sites.at(this, context.chunkPos()).flatMap(site -> this.fitCounty(context, site));
+        CountySiting sites = realm.settlements(context.registryAccess(), state).countySites();
+        return sites.plannedAt(context.registryAccess().lookupOrThrow(Registries.STRUCTURE).wrapAsHolder(this), context.chunkPos())
+                .flatMap(site -> this.fitCounty(context, site));
     }
 
     public Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site) {
-        return this.fit(context, anchorContext(context, site), site);
+        GenerationContext anchor = anchorContext(context, site);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Optional<GenerationStub> fitted = this.fit(context, anchor, site);
+            if (fitted.isPresent()) return fitted;
+        }
+        return Optional.empty();
     }
 
     List<JigsawBlockInfo> forecastGates(GenerationContext context, BlockPos site) {

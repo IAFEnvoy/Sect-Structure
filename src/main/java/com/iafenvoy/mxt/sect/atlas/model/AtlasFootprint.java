@@ -16,9 +16,11 @@ public record AtlasFootprint(int minX, int minZ, int maxX, int maxZ) {
             Codec.INT.fieldOf("max_x").forGetter(AtlasFootprint::maxX),
             Codec.INT.fieldOf("max_z").forGetter(AtlasFootprint::maxZ)
     ).apply(i, AtlasFootprint::new));
-    static final StreamCodec<ByteBuf, AtlasFootprint> STREAM = StreamCodec.composite(
-            ByteBufCodecs.VAR_INT, AtlasFootprint::minX, ByteBufCodecs.VAR_INT, AtlasFootprint::minZ,
-            ByteBufCodecs.VAR_INT, AtlasFootprint::maxX, ByteBufCodecs.VAR_INT, AtlasFootprint::maxZ,
+    public static final StreamCodec<ByteBuf, AtlasFootprint> STREAM_CODEC = StreamCodec.composite(
+            ByteBufCodecs.VAR_INT, AtlasFootprint::minX,
+            ByteBufCodecs.VAR_INT, AtlasFootprint::minZ,
+            ByteBufCodecs.VAR_INT, AtlasFootprint::maxX,
+            ByteBufCodecs.VAR_INT, AtlasFootprint::maxZ,
             AtlasFootprint::new);
 
     public static AtlasFootprint of(BoundingBox box) {

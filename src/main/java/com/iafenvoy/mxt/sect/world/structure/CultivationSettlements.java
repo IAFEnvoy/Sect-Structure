@@ -4,15 +4,18 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.county.CountySiting;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.*;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -61,12 +64,16 @@ public final class CultivationSettlements {
         this.sets = state.possibleStructureSets().stream().filter(CultivationSettlements::managed)
                 .sorted(Comparator.comparingInt(CultivationSettlements::priority)).toList();
         this.counties = this.sets.stream().filter(set -> priority(set) == 2).toList();
-        this.forecast = generator.sectForecast(registries, state);
-        this.countySites = new CountySiting(registries, state, generator.getBiomeSource());
+        this.forecast = new SectForecast(registries, state, generator.getBiomeSource());
+        this.countySites = new CountySiting(registries, state, generator.getBiomeSource(), this.forecast);
     }
 
     public CountySiting countySites() {
         return this.countySites;
+    }
+
+    public SectForecast forecast() {
+        return this.forecast;
     }
 
     public static boolean managed(Holder<StructureSet> set) {
@@ -92,9 +99,12 @@ public final class CultivationSettlements {
         }
         if (chunk.getAllStarts().values().stream().noneMatch(start -> start.isValid() && this.isPrimary(start.getStructure()))) {
             this.fallback(chunk.getPos(), chunk, templates).ifPresent(choice -> {
-                BoundingBox bounds = choice.pieces().calculateBoundingBox();
+                List<BoundingBox> occupied = choice.pieces().pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge))
+                        .map(StructurePiece::getBoundingBox).toList();
                 if (chunk.getAllStarts().values().stream().filter(StructureStart::isValid)
-                        .noneMatch(start -> start.getBoundingBox().intersects(bounds))) commit(chunk, choice);
+                        .flatMap(start -> start.getPieces().stream()).filter(piece -> !(piece instanceof SectTerraceEdge))
+                        .map(StructurePiece::getBoundingBox)
+                        .noneMatch(existing -> occupied.stream().anyMatch(existing::intersects))) commit(chunk, choice);
             });
         }
         this.county(chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
@@ -150,25 +160,56 @@ public final class CultivationSettlements {
         return this.county(root, height, templates).map(Choice::position);
     }
 
+    public Optional<Choice> sect(Structure structure, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        return this.sets.stream().filter(set -> priority(set) == 1
+                        && set.value().structures().stream().anyMatch(entry -> entry.structure().value() == structure))
+                .flatMap(set -> this.at(set, root, height, templates).stream()).filter(choice -> choice.structure() == structure).findFirst()
+                .or(() -> this.fallback(root, height, templates).filter(choice -> choice.structure() == structure));
+    }
+
     public Optional<Choice> county(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         return this.counties.stream().flatMap(set -> this.at(set, root, height, templates).stream())
                 .filter(choice -> choice.structure instanceof CityStructure).findFirst();
+    }
+
+    public Optional<Choice> village(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        return this.sets.stream().filter(set -> set.is(BuiltinStructureSets.VILLAGES))
+                .findFirst().flatMap(set -> this.at(set, root, height, templates));
+    }
+
+    Optional<Choice> roadObstacle(Holder<StructureSet> set, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
+        Optional<Choice> choice = this.at(set, root, height, templates);
+        if (choice.isPresent() || set.is(BuiltinStructureSets.VILLAGES)) return choice;
+        return this.fallback(root, height, templates).filter(fallback -> set.value().structures().stream()
+                .anyMatch(entry -> entry.structure().value() == fallback.structure()));
     }
 
     private Optional<Choice> at(Holder<StructureSet> set, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         if (!set.value().placement().isStructureChunk(this.state, root.x(), root.z())) return Optional.empty();
         return this.choices.asMap().computeIfAbsent(new Key(set.value(), root, height.getMinY(), height.getHeight(), templates),
                 key -> selectChoice(set.value(), this.state.getLevelSeed(), root, structure -> {
+                    Registry<Structure> registry = this.registries.lookupOrThrow(Registries.STRUCTURE);
+                    Identifier id = registry.getKey(structure);
+                    boolean localSect = structure instanceof SectJigsawStructure &&
+                            (SectInfo.Tier.SMALL.structure().equals(id) || SectInfo.Tier.MEDIUM.structure().equals(id));
+                    if (localSect && !this.plansSect(root, id)) return Optional.empty();
                     Structure.GenerationContext context = new Structure.GenerationContext(this.registries, this.generator,
                             this.generator.getBiomeSource(), this.state.randomState(), templates, this.state.getLevelSeed(), root,
                             height, structure.biomes()::contains);
                     if (!SectLocate.supports(structure) && !CultivationSiting.permitsNaturalStructure(context))
                         return Optional.empty();
                     Optional<Structure.GenerationStub> stub = structure instanceof CityStructure city
-                            ? this.countySites.at(city, root).flatMap(site -> city.fitCounty(context, site))
+                            ? this.countySites.plannedAt(registry.wrapAsHolder(city), root)
+                            .flatMap(site -> city.fitCounty(context, site))
+                            : localSect && structure instanceof SectJigsawStructure sect ? sect.findLayout(context)
                             : structure.findValidGenerationPoint(context);
                     return choice(structure, stub);
                 }));
+    }
+
+    private boolean plansSect(ChunkPos root, Identifier id) {
+        SectForecast.Candidate candidate = this.forecast.at(root, CultivationRealmTerrain.plan(this.state.randomState().sampler()));
+        return candidate != null && candidate.tier().structure().equals(id);
     }
 
     static Optional<Choice> select(StructureSet set, long seed, ChunkPos root, Function<Structure, Structure.GenerationContext> context) {

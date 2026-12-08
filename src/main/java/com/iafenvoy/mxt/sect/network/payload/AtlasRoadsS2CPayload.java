@@ -17,7 +17,7 @@ public record AtlasRoadsS2CPayload(ContinentId id, List<AtlasRoad> entries) impl
     public static final Type<AtlasRoadsS2CPayload> TYPE = new Type<>(Sect.id("atlas_roads"));
     public static final StreamCodec<ByteBuf, AtlasRoadsS2CPayload> STREAM = StreamCodec.composite(
             ContinentId.STREAM, AtlasRoadsS2CPayload::id,
-            AtlasRoad.STREAM.apply(ByteBufCodecs.list(MAX_ENTRIES)), AtlasRoadsS2CPayload::entries,
+            AtlasRoad.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ENTRIES)), AtlasRoadsS2CPayload::entries,
             AtlasRoadsS2CPayload::new);
 
     @Override

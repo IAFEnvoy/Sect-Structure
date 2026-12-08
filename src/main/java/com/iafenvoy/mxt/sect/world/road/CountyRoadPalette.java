@@ -2,6 +2,7 @@ package com.iafenvoy.mxt.sect.world.road;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
+import com.iafenvoy.mxt.sect.world.material.MaterialSet;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -48,17 +49,30 @@ public record CountyRoadPalette(List<Block> paving, List<Block> steps) {
     }
 
     static BlockState surface(Styles styles, long seed, SectStairway.CountyRoute road, BlockPos pos, boolean step) {
-        AtlasRoadSegment first = road.segments().getFirst();
-        AtlasRoadSegment last = road.segments().getLast();
         int x = pos.getX(), z = pos.getZ();
-        boolean gate = Math.max(Math.abs(x - first.fromX()), Math.abs(z - first.fromZ())) < 8
-                || Math.max(Math.abs(x - last.toX()), Math.abs(z - last.toZ())) < 8;
+        boolean gate = !road.segments().isEmpty() && nearRouteEnd(road.segments(), x, z);
         long key = HashCommon.murmurHash3(seed ^ road.county() ^ Long.rotateLeft(road.destination(), 19));
         double patch = field(key, x, z, 27), wear = field(seed, x, z, 6);
         CountyRoadPalette palette = gate ? styles.gate : styles.styles.get(Math.min(styles.styles.size() - 1, (int) (patch * styles.styles.size())));
         double detail = .8 * wear + .2 * noise(seed ^ 0x51a2fa78ed9c66ebL, x, z);
         if (step) return palette.steps.get(detail < .33 ? 0 : detail < .67 ? 1 : 2).defaultBlockState();
         return palette.paving.get(detail < .26 ? 0 : detail < .50 ? 1 : detail < .74 ? 2 : 3).defaultBlockState();
+    }
+
+    private static boolean nearRouteEnd(List<AtlasRoadSegment> segments, int x, int z) {
+        AtlasRoadSegment first = segments.getFirst(), last = segments.getLast();
+        return Math.max(Math.abs(x - first.fromX()), Math.abs(z - first.fromZ())) < 8
+                || Math.max(Math.abs(x - last.toX()), Math.abs(z - last.toZ())) < 8;
+    }
+
+    static BlockState surface(MaterialSet material, long seed, BlockPos pos) {
+        List<Block> weathered = material.weatheredBlocks();
+        if (weathered.isEmpty()) return material.block().defaultBlockState();
+        int x = pos.getX(), z = pos.getZ();
+        double wear = .8 * field(seed, x, z, 6) + .2 * noise(seed ^ 0x51a2fa78ed9c66ebL, x, z);
+        if (wear < .54) return material.block().defaultBlockState();
+        int choice = Math.min(weathered.size() - 1, (int) ((wear - .54) / .46 * weathered.size()));
+        return weathered.get(choice).defaultBlockState();
     }
 
     private static double field(long seed, int x, int z, int size) {

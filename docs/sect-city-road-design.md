@@ -4,21 +4,63 @@
 
 ## 县城原型
 
-`sect:county` 在灵域自然生成，可用 `/locate structure sect:county` 定位。默认把 3×3 个布点网格作为一个片区，每片按种子有 55% 的概率布点。启用片区内，每个有效的 33×33 区块网格随机提议一处，经 65% 的频率筛选后再做泊松盘筛选。数据包可用 `placement.cluster_cells`、`placement.cluster_chance` 调整片区，用 `placement.poisson_min_distance` 调整最小间隔，默认 22 区块。`placement.county_to_sect_ratio` 默认 2.5，通过缩放网格调节目标密度，填 0 关闭新的县城生成。实际数量也受地形和生物群系影响。荒漠和冰封界域只保留约一半符合条件的县城。[结构集](../src/main/resources/data/sect/worldgen/structure_set/county.json) · [城池结构](../src/main/resources/data/sect/worldgen/structure/county.json)
+`sect:county` 在灵域自然生成，可用 `/locate structure sect:county` 定位。`placement.county_to_sect_ratio` 默认 2.5，每块大陆以宗门主起点的规划数量乘以 2.5，四舍五入得到县城名额。候选县城先通过地形、群系、结构避让和泊松盘间距筛选，再按种子选入名额。合适地点不足时，县城数量取实际能用的候选数。舆图、定位和自然生成共用已选地点，填 0 关闭新的县城生成。
 
-舆图、主路和自然生成共用县城选址。先稀疏采样城址地坪与城门落脚处，地坪允许削低 24 格、填高 20 格和少量浅湖边缘。小中型宗门按通过布点判定的起点及其结构引用范围避让，大型和超大型宗门按界域选出的主起点及外围最大范围避让，两类宗门均额外预留 192 格。村庄和前哨站按结构起点预留空间。确定城心后拼装县城，常规城门坡道无法适配时可用整坡引道。舆图打开时即可使用同一城心，区块加载后绘制已测量的城墙范围。[共用选址](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountySiting.java)
+先在原有宗门候选中按泊松盘间距选簇中心，再在中心附近按种子挑选抖动后的候选。同簇通常有两到三座宗门。灵域生成器的 `sect_cluster_max_size` 默认 4，可填 1～16。大型和超大型仍先按界域分配，再计入所在簇的名额。大片宗门预留更大的内部空间。
 
-县城同池抽取原型、双门驿城、四门街市或四门水市。四种底座共用 97×113 格占地与 24 个沿街地块，分别用城门、铺面和集市场景区分。每扇门接 12 格模板引道和 20 格地形坡道。城墙外 24 格内按距离削坡与垫坡，优先保留水面、树林和既有道路。每县城最多发起两条主路，也可接收邻城发起的连接。[县城模板池](../src/main/resources/data/sect/worldgen/template_pool/city/county.json) · [县城选址](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CityStructure.java)
+县城候选沿宗门簇外缘布置。同一簇优先在不同方向各选一个合适城址，尽量绕簇形成连续的县城带。默认间距由结构集的 30 区块基准和 2.5 的比例换算，候选的泊松盘最小间距为 22 区块。城址预选采样地坪和城门落脚处，避开村庄、前哨站及宗门内部。完整布局可重试拼图，常规门外坡道失败时使用整坡引道。荒漠和冰封界域沿用各自的结构保留率。[县城结构集](../src/main/resources/data/sect/worldgen/structure_set/county.json) · [共用选址](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountySiting.java)
 
-主路连接同一大陆的两座县城。灵域生成器的 `county_road_max_distance` 控制两城城心的最大试连直线距离，默认 2,048 格，可填 0～4,096。可试连的候选道路按种子和两端县城抽签，`county_road_connection_chance` 默认 `0.8`，舆图预测与区块铺路使用同一结果。任一参数填 `0` 可关闭新主路。先在城址连线上取 2～4 个点并横向偏移，再按旋转后的城门和实际地表定线。干地路面通常最多高过最低原地面两格，短跨的上桥坡道可局部填高四格。能接稳两岸的短水面使用木桥，湿跨至多 32 格，桥面下净空两格，云杉桥墩周期性落在河床。各区块保存自己的铺面和整条中心线。村庄参与避让。[县城道路](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoads.java) · [铺面和桥梁](../src/main/java/com/iafenvoy/mxt/sect/world/road/SectStairway.java)
+县城同池抽取原型、双门驿城、四门街市或四门水市。四种底座共用 97×113 格占地与 24 个沿街地块，分别用城门、铺面和集市场景区分。每扇门接 12 格模板引道和 20 格地形坡道。城墙外 24 格内按距离削坡与垫坡，优先保留水面、树林和既有道路。[县城模板池](../src/main/resources/data/sect/worldgen/template_pool/city/county.json) · [县城选址](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CityStructure.java)
 
-每条候选边由种子指定其中一端发起。`county_road_candidate_limit` 默认每座县城可发起三条候选连线，按附近县城由近到远尝试。其他县城发起的道路也可以接入。[灵域生成配置](../src/main/resources/data/sect/dimension/cultivation.json)
+主路连接同一大陆的县城。灵域生成器的 `county_road_max_distance` 控制两城城心的最大试连直线距离，可填 0～4,096。省略字段时取 2,048 格，随模组提供的灵域数据包设为 4,096 格。填 `0` 可关闭新主路和村庄支路。舆图使用县城中心、河道采样和已知占地计算粗略折线。路段用同一条粗线作走向，在对应区块生成时校验城门、地形、结构和路幅。规划控制折线的内角至少为 112.5°，较急的弯先拆成多段再使用二次 Bézier 曲线平滑。干地路面通常最多高过最低原地面两格，上桥坡道可局部填高。城门和街道复用旋转后的实际拼图接口。[县城道路](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoads.java) · [铺面和桥梁](../src/main/java/com/iafenvoy/mxt/sect/world/road/SectStairway.java)
+
+主路过河时优先找两处干燥高岸。有合适桥头时用水平木桥跨过水面与两侧低坡，高桥至少高过水面 8 格。平缓河岸使用低桥，桥面下至少留两格过船净空。灵域生成器的 `county_bridge_max_length` 默认 128 格，可填 0～128 格。宽河、内陆湖和海岸在能落脚的一侧建码头。码头平台标准为宽 5 格、长 9 格，用所选材料的上半砖铺在水面上一格，两侧各三根带灯立柱。狭窄水道可缩短平台，高岸以三格宽楼梯接路。每座码头按种子抽取 1～5 艘云杉木船，按安全泊位容量摆放，船头各自随机朝向。船只随所在区块生成。舆图用虚线连接水道相通的两座码头。[桥头与跨距](../src/main/java/com/iafenvoy/mxt/sect/world/road/CountyBridgeSpans.java) · [码头选址](../src/main/java/com/iafenvoy/mxt/sect/world/road/CountyDock.java)
+
+斜桥边缘横移一格时，两侧各用转角栅栏连接前后排。两端接路处保留通行开口。
+
+岸路比码头平台低一格时，入口两根立柱之间用同材质的下半砖过渡。岸路与平台齐平时，入口沿用上半砖。
+
+干峡谷也可架桥。区块内地形校验发现贴地走线难以通过时，可在有落脚点的两侧之间选择水平桥面。桥跨沿用 `county_bridge_max_length`，桥墩深度、地形净空和结构避让按实际铺面检查。
+
+遇到连续的水湾，分段规划会尝试沿岸移动码头，以实路连起两段渡线之间的陆地。渡线会复查所经水道。分段规划优先采用能从一座县城走到另一座县城的方案。
+
+通往同一县城且来向相近的主路按来向接近程度分组。粗算用少量采样查河流与静水，避开沿途其他县城的保留区和宗门簇内部。城外来向夹角小于 45° 时，优先寻找夹角约 60° 的分岔，比较独立走线与复用主线的涉水代价。每次入水与连续水面分别计入代价。区块施工时优先验证干路和局部绕行，再校验桥面。重合的铺面按列去重。
+
+主路优先用干地削坡不超过两格的方案。选线以两端较高的接点为标高基准。干地超出基准 6 格的部分会增加路线代价，连续升高的路段会额外比较沿山腰的走法。纵坡过陡，或横向五格路宽容不下两格内的削填时，也会尝试折返。符合贴壁支撑条件的临崖横断面按栈道路面标高评分。整条路线和分段选线都找不到低削坡的通路时，才采用挖方最少的可施工备选。贴地路面上方只清出三格通行空间。并路拓宽要求路肩同样能浅削通过。
+
+连续的临崖路段可以沿墙架设五格宽的栈道。规划时会检查贴壁一侧的支点、路幅下的落差和两端道路标高。临空边缘至少有四格落差，路幅内的最大落差为十二格。栈道外侧加护栏，斜撑约每七格向山体方向逐级下探。每一列的铺板和支撑由所在区块放置。
+
+县城主路、木桥和临崖栈道每隔约八格在路边选一处灯位，灯柱使用该路段的立柱材质。灯位避开路口，码头沿用自身的带灯立柱。
+
+盘山路遇到局部两格高差的干地岩坎时，可留下短台阶。较低一排加半砖踏步，较高一排用楼梯接续，弯道和桥面继续使用平缓标高。
+
+每条候选边由种子指定其中一端发起。`county_road_candidate_limit` 设定每座县城发起的候选上限。同一簇外缘相邻的县城优先接路，其余优先接近邻，并过滤能经更近县城串接的长边。候选线避开宗门簇内部，并优先选远离其他县城墙体的走廊。规划时优先复用能贯通的原版村街。前哨站等已知占地由侧面绕过。无法绕过的保留区切断线路并保留仍接得上县城的部分。过陡时试盘山路线。[灵域生成配置](../src/main/resources/data/sect/dimension/cultivation.json)
 
 底座模板在 `city_street` 接口旁为 13×13 格的地块留出空间。民居、商铺和工坊各有四套同占地变体，原版拼图从对应池按权重抽取。地块南边 `[6,2,12]` 的 `sect:city_lot` 朝外，门前铺装和公共街道同高。城门通过 `sect:city_approach` 接入引道，朝城外的 `sect:city_road_end` 提供区域道路使用的接缝坐标和朝向。Builder 中可直接编辑这些模板，换件时保留路面标高及拼图接口。[模板目录](../src/main/resources/data/sect/structure/city) · [拼图池](../src/main/resources/data/sect/worldgen/template_pool/city)
 
-城外路线在长直段上追加侧向偏移点，再检查地形并按区块铺设。路面按种子成片混用风化石砖、苔石和土径，台阶使用各套对应的半砖。数据包可覆写或添加 `data/<命名空间>/sect/county_road_palette/` 下的模板，每套填写四种 `paving` 方块和三种 `steps` 半砖。[道路材质模板](../src/main/resources/data/sect/sect/county_road_palette)
+城外先用少量折线点控制走向。近城路段按来路一侧选择实际城门，门前保留一段沿城门朝向的直道。常规选线失败时用 12 格网格尝试局部干地绕行。铺设前用二次 Bézier 曲线圆顺拐角。主路与桥面铺五格宽，接入县城引道。村庄草径铺三格宽。
 
-灵域由同一个结构规划器生成原版村庄、县城和宗门。村庄继续使用原版变体和权重。舆图使用预测城心和按种子旋转后的城门显示县城及主路，生成后绘制实际城墙范围。任一端县城收录后，后台用完整铺设条件核验这条路，成功时用实际走向替换预估，失败时擦除并记录。县城与主路分别通过图例控制。[舆图收录](../src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java) · [县城词库](../src/main/resources/data/sect/atlas/names/counties.json)
+### 材料风格数据包
+
+`sect:material_set` 的条目放在 `data/<命名空间>/sect/material_set/<风格>.json`。每套填写 `pillar`（立柱）、`block`（整块）、`slab`（半砖）和 `stairs`（楼梯）。可用 `fence` 配置护栏，用 `weathered_blocks` 追加最多 16 种路面变化。[云杉示例](../src/main/resources/data/sect/sect/material_set/spruce.json) · [风化石砖示例](../src/main/resources/data/sect/sect/material_set/weathered_stone.json)
+
+用 `data/sect/tags/sect/material_set/<用途>/<界域>.json` 指定可抽取的材料集合。用途为 `road`、`dock` 和 `bridge`，其中桥梁和栈道共用 `bridge`。在相应标签的 `values` 中加入条目 ID，例如 `my_pack:oak`。需要替换默认列表时使用 `"replace": true`。[默认标签](../src/main/resources/data/sect/tags/sect/material_set)
+
+| 界域 | 县城主路 | 码头、桥梁和栈道 |
+| --- | --- | --- |
+| 温带 `temperate` | 风化石砖 | 云杉 |
+| 冰封 `frozen` | 深板岩砖 | 深色橡木 |
+| 荒漠 `desert` | 切制砂岩 | 金合欢 |
+
+主路、桥梁和栈道按施工区块中心所属界域选材，同一界域使用由世界种子决定的风格。码头按登陆点所在界域和位置各自选材。禁地和未划入界域的岸边使用温带标签。道路计划按区块保存选中的条目 ID。
+
+舆图先显示粗略走廊，涉及过水的候选保留各自的预估。线路通过校验后换成施工中心线。实际使用共桥时显示同一条过河线，实际分开时显示各自的桥。就近调度按走廊到玩家和已加载区块的距离排序，刚有施工结果的已加载区块优先铺设。
+
+施工精算读取当前维度启用的结构集，并为道路附近的自然结构核对分件占地。地表附近的地下分件也参与避让。县城和大型宗门继续使用各自的实际布局，县城从城门接路，村庄仅在已验证的街道接缝处开放。原版神殿和数据包新增结构可在这一阶段绕开。
+
+舆图记录已勘测村庄的中心和占地，使用独立的村庄标记与名称。若同一条已勘测主路的两个端点从两侧朝向该村庄，舆图用一段直线连接两端。实地通行仍沿原版村街。
+
+灵域由同一个结构规划器生成原版村庄、县城和宗门。村庄继续使用原版变体和权重。大陆首次有陆地区块加载或首次打开舆图时，舆图可预热、保存并读取粗略路网。实际区块生成按粗线附近的路段施工，干地接缝由种子、粗线和地形固定。同一段由共享缓存计算，并可从路中间先生成。地形校验、避障和铺面只在区块生成链中发生，每个区块保存自己的铺面与中心线。舆图在区块勘测后用深色实线替换对应粗线，未生成的浅色段按实铺端点续接。可通船的渡线用虚线。勘测到的县城以实际城墙范围显示，县城与主路分别通过图例控制。[分段施工](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadPlans.java) · [舆图收录](../src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
 
 ## RoadWeaver 与 RW-Structures-Awareness
 
@@ -85,7 +127,7 @@
 2. **从村外街道末端确定接缝。** 按模板池和街道模板的路径识别普通或废弃村庄的街道分件，把外围候选末端随分件一起旋转，再依据 `terrain_matching`、处理器和地表求实际踏面或可验证的预测踏面。检查末端朝外、条带宽度和净空，并沿街道追到村庄中心。贴地街有可能由泥土小径变成草地或跨水木板，不能只按某个方块 ID 判定路口。村庄定位点、屋门和整村外包围盒边缘只用于查询或避让。房屋、农田、围栏等继续按分件保护，外路只获得指定街口的接缝权限。街口无法确认时，该村庄只提供避让占地。
 3. **默认作为支线终点。** 村庄可以直接接城池、另一座村庄，或吸附到附近区域道路的独立岔口。首轮每村接一个经验证的外围路口，在可施工的候选中择优。岔口到村口沿途复用避让、坡度和桥梁检查，接近村口时逐步过渡到原版街宽与标高。生成村庄后校核已规划的接缝，偏差超出净空或铺面阈值时，Sect 路面在施工安全的位置收口，村内照常生成。
 
-灵域生成器已调用原版结构生成流程。当前默认生物群系与原版五类村庄的生成标签只在 `minecraft:desert` 重叠，灵域原型先以沙漠村庄做实档接路。霜松雪谷使用 `minecraft:snowy_taiga`，原版雪村要求 `minecraft:snowy_plains`。若需要竹谷、霜松雪谷等地也有村庄，可额外提供数据包选项，用灵域专用结构集和允许的生物群系复用原版村庄模板池，并把新增结构集纳入接路目标。这样能够单独扩展灵域里的村庄分布。[灵域结构生成入口](../src/main/java/com/iafenvoy/mxt/sect/world/dimension/CultivationRealm.java#L92) · [灵域生物群系映射](../src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/CultivationRealmPlan.java#L134)
+灵域默认能生成原版平原和沙漠村庄。村庄的外围街口通过旋转后的模板铺面确定，向 192 格内最近的可施工主路接一条草径。草径的标高接实际主路路面，确认沿途是干地并避开周围分件后才铺设。[村庄支路](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyVillagePaths.java)
 
 ### 从聚落图到可铺的道路
 

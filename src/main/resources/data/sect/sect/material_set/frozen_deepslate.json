@@ -1,0 +1,12 @@
+{
+  "pillar": "minecraft:chiseled_deepslate",
+  "block": "minecraft:deepslate_bricks",
+  "slab": "minecraft:deepslate_brick_slab",
+  "stairs": "minecraft:deepslate_brick_stairs",
+  "fence": "minecraft:dark_oak_fence",
+  "weathered_blocks": [
+    "minecraft:cracked_deepslate_bricks",
+    "minecraft:polished_deepslate",
+    "minecraft:tuff"
+  ]
+}

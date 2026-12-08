@@ -73,11 +73,15 @@ final class MainlandShape {
     }
 
     boolean isLake(int x, int z) {
-        return this.lakeCoverage(x, z) >= .5;
+        return this.withinLakeBounds(x, z) && this.lakes.get().isLake(this, x, z);
     }
 
-    double lakeCoverage(int x, int z) {
-        return Math.abs(x) <= this.bound && Math.abs(z) <= this.bound ? this.lakes.get().coverage(x, z) : 0;
+    boolean nearLake(int x, int z) {
+        return this.withinLakeBounds(x, z) && this.lakes.get().nearLake(x, z);
+    }
+
+    private boolean withinLakeBounds(int x, int z) {
+        return Math.abs(x) <= this.bound && Math.abs(z) <= this.bound;
     }
 
     // Each ellipse is 1-Lipschitz. Smooth maximum has convex gradient weights.

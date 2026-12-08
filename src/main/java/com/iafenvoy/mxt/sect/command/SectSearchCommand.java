@@ -57,7 +57,7 @@ public final class SectSearchCommand {
         AtlasNamingData naming = AtlasNamingData.get(level);
         CultivationRealmPlan plan = AtlasService.plan(level);
         Stream<Match> matches = plan.nearbySites(origin.getX(), origin.getZ()).stream()
-                .map(site -> new Match(naming.continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site), plan),
+                .map(site -> new Match(naming.continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan),
                         (int) site.centerX(), (int) site.centerZ(), false));
         return report(source, query, matches);
     }

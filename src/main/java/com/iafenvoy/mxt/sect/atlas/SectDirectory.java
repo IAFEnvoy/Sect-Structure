@@ -13,7 +13,6 @@ import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasSectNames;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasAnnotations;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasSectSurvey;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
@@ -48,13 +47,6 @@ import java.util.concurrent.RejectedExecutionException;
 final class SectDirectory {
     private static final Tier[] TIERS = Tier.values();
     private static final Identifier LARGE_DISTRICT = Sect.id("large_district"), ENORMOUS_DISTRICT = Sect.id("enormous_district");
-
-    private record Site(Tier tier, ChunkPos root, BlockPos position, Status status, boolean fallback) {
-        Id id() {
-            return new Id(this.tier.structure(), this.root);
-        }
-    }
-
     private final Cache<ContinentId, List<SectForecast.Candidate>> cache = CacheBuilder.newBuilder().maximumSize(16).build();
     private final Map<ContinentId, CompletableFuture<List<SectForecast.Candidate>>> pending = new HashMap<>();
     private final ServerLevel level;
@@ -67,7 +59,7 @@ final class SectDirectory {
     private final Identifier dimension;
     private final long seed;
 
-    SectDirectory(ServerLevel level, CultivationRealmPlan plan, AtlasNameRules names, Executor worker,
+    SectDirectory(ServerLevel level, CultivationRealmPlan plan, SectForecast forecast, AtlasNameRules names, Executor worker,
                   String surveySuffix, String seedSuffix) {
         this.level = level;
         this.plan = plan;
@@ -77,12 +69,11 @@ final class SectDirectory {
         this.seed = level.getSeed();
         this.surveySuffix = surveySuffix;
         this.seedSuffix = seedSuffix;
-        ServerChunkCache chunks = level.getChunkSource();
-        this.forecast = ((CultivationRealm) chunks.getGenerator()).sectForecast(level.registryAccess(), chunks.getGeneratorState());
+        this.forecast = forecast;
     }
 
     CompletableFuture<List<SectForecast.Candidate>> request(CultivationRealmPlan.Site site) {
-        ContinentId id = ContinentId.of(site);
+        ContinentId id = ContinentId.of(site, this.level.dimension());
         if (SharedConstants.DEBUG_DISABLE_STRUCTURES || !this.level.structureManager().shouldGenerateStructures())
             return CompletableFuture.completedFuture(List.of());
         List<SectForecast.Candidate> cached = this.cache.getIfPresent(id);
@@ -164,9 +155,13 @@ final class SectDirectory {
         return markers;
     }
 
-    List<AtlasMarker> verify(ContinentId continent, ChunkPos root, List<CultivationSettlements.PlannedSect> planned) {
+    boolean observed(ContinentId continent, ChunkPos root) {
         AtlasSectSurvey survey = this.level.getDataStorage().get(AtlasSectSurvey.type(continent, this.surveySuffix));
-        if (survey != null && survey.readings().containsKey(root.pack())) return List.of();
+        return survey != null && survey.readings().containsKey(root.pack());
+    }
+
+    List<AtlasMarker> verify(ContinentId continent, ChunkPos root, List<CultivationSettlements.PlannedSect> planned) {
+        if (this.observed(continent, root)) return List.of();
         AtlasSectNames assignments = this.level.getDataStorage().computeIfAbsent(AtlasSectNames.type(continent, this.seedSuffix));
         assignments.reserve(this.names, this.seed, this.dimension, planned.stream()
                 .map(sect -> new Id(sect.tier().structure(), root)).toList());
@@ -260,5 +255,11 @@ final class SectDirectory {
     private static SectInfo entry(ContinentId continent, Site site, AtlasSectNames assignments) {
         Id id = site.id();
         return new SectInfo(id, continent, site.tier, site.position, assignments.get(id), site.status, site.fallback);
+    }
+
+    private record Site(Tier tier, ChunkPos root, BlockPos position, Status status, boolean fallback) {
+        Id id() {
+            return new Id(this.tier.structure(), this.root);
+        }
     }
 }

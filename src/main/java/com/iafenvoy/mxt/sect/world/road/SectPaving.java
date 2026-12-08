@@ -25,15 +25,12 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
+import java.util.function.Predicate;
 
 public final class SectPaving {
     private static final int PLANT_CLEARANCE = 3;
 
     private SectPaving() {
-    }
-
-    public static boolean contains(LevelReader level, BlockPos deck) {
-        return contains(level, deck, level.getBlockState(deck));
     }
 
     public static boolean contains(LevelReader level, BlockPos deck, BlockState state) {
@@ -57,6 +54,35 @@ public final class SectPaving {
     }
 
     private static boolean onDeck(LevelReader level, ChunkAccess chunk, BlockPos deck) {
+        return anyPaving(level, chunk, deck, piece -> hasDeck(piece, deck));
+    }
+
+    public static boolean blocksVegetation(WorldGenRegion level, BlockPos pos, boolean footing) {
+        return blocksVegetation(level, pos, footing, 0);
+    }
+
+    public static boolean blocksVegetation(WorldGenRegion level, BlockPos pos, boolean footing, int growth) {
+        ChunkAccess chunk = availableChunk(level, ChunkPos.containing(pos), ChunkStatus.STRUCTURE_REFERENCES);
+        if (chunk == null) return false;
+        return anyPaving(level, chunk, pos, piece -> switch (piece) {
+            case SectStairway stairs -> stairs.blocksVegetation(pos, footing, growth);
+            case SectGroundPiece ground ->
+                    vegetationAt(pos.getY(), growth, ground.deckY(), ground.getBoundingBox().maxY(), footing);
+            case PoolElementStructurePiece template when template.getElement() instanceof SectStreetElement street ->
+                    street.deckAt(template.getPosition(), pos).filter(deck ->
+                            vegetationAt(pos.getY(), growth, deck.getY(), deck.getY() + PLANT_CLEARANCE, footing)).isPresent();
+            default -> false;
+        });
+    }
+
+    static boolean vegetationAt(int y, int growth, int deck, int top, boolean footing) {
+        return y + growth >= deck - (footing ? 2 : 0) && y <= top + (footing ? 1 : 0);
+    }
+
+    private static boolean anyPaving(LevelReader level, ChunkAccess chunk, BlockPos pos, Predicate<StructurePiece> matches) {
+        for (StructureStart start : chunk.getAllStarts().values())
+            if (start.getStructure() instanceof CountyRoadStructure && matchesPaving(start, pos, matches)) return true;
+        if (!chunk.hasAnyStructureReferences()) return false;
         Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
             Structure structure = entry.getKey();
@@ -67,12 +93,17 @@ public final class SectPaving {
                 ChunkPos origin = ChunkPos.unpack(references.nextLong());
                 ChunkAccess startChunk = origin.equals(chunk.getPos()) ? chunk : availableChunk(level, origin, ChunkStatus.STRUCTURE_STARTS);
                 if (startChunk == null) continue;
-                StructureStart start = startChunk.getStartForStructure(structure);
-                if (start != null && start.isValid() && start.getBoundingBox().isInside(deck) && start.getPieces().stream().anyMatch(piece -> hasDeck(piece, deck)))
-                    return true;
+                if (matchesPaving(startChunk.getStartForStructure(structure), pos, matches)) return true;
             }
         }
         return false;
+    }
+
+    private static boolean matchesPaving(@Nullable StructureStart start, BlockPos pos, Predicate<StructurePiece> matches) {
+        int x = pos.getX(), z = pos.getZ();
+        return start != null && start.isValid() && start.getBoundingBox().intersects(x, z, x, z)
+                && start.getPieces().stream().anyMatch(piece ->
+                piece.getBoundingBox().intersects(x, z, x, z) && matches.test(piece));
     }
 
     private static boolean hasDeck(StructurePiece piece, BlockPos deck) {

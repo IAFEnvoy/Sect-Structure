@@ -12,9 +12,10 @@ public final class AtlasDisplaySettings {
         SMALL_SECTS("sect.1", Zoom.STEP_2), MEDIUM_SECTS("sect.2", Zoom.STEP_1),
         LARGE_SECTS("sect.3", Zoom.STEP_1), ENORMOUS_SECTS("sect.4", Zoom.ALWAYS),
         SECT_NAMES("sect_names", Zoom.STEP_3), DOMAIN_NAMES("domain_names", Zoom.ALWAYS),
-        COUNTIES("settings.surveyed_counties", Zoom.ALWAYS), PREDICTED_COUNTIES("settings.predicted_counties", Zoom.STEP_4),
+        COUNTIES("settings.surveyed_counties", Zoom.ALWAYS), PREDICTED_COUNTIES("settings.predicted_counties", Zoom.STEP_2),
         ROADS("roads", Zoom.STEP_2), PREDICTED_ROADS("settings.predicted_roads", Zoom.STEP_4),
-        COUNTY_NAMES("settings.county_names", Zoom.STEP_2), PINS("pin", Zoom.ALWAYS);
+        COUNTY_NAMES("settings.county_names", Zoom.STEP_2), PINS("pin", Zoom.ALWAYS), VILLAGES("village", Zoom.STEP_2),
+        VILLAGE_NAMES("settings.village_names", Zoom.STEP_3);
         private final String label;
         private final Zoom defaultZoom;
         private ModConfigSpec.EnumValue<Zoom> zoom;

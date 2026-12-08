@@ -88,6 +88,11 @@ public final class AtlasClient {
         if (map != null) map.updateRoadPreviews(routes);
     }
 
+    public static void setLoading(ContinentId id, boolean loading) {
+        ContinentMapScreen map = map(id);
+        if (map != null) map.setLoading(loading);
+    }
+
     private static @Nullable ContinentMapScreen map(ContinentId id) {
         Screen screen = Minecraft.getInstance().screen;
         if (screen instanceof AtlasSettingsScreen settings) screen = settings.map();

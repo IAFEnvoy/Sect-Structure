@@ -112,7 +112,7 @@ public final class SectTeleportCommand {
             if (!level.getWorldBorder().isWithinBounds(pos) || !site.equals(plan.mainlandAt(pos.getX(), pos.getZ())))
                 continue;
             CultivationRealmPlan.Column column = plan.sample(pos.getX(), pos.getZ());
-            if (column.floor() >= CultivationRealmPlan.SEA && column.theme() != CultivationRealmPlan.Theme.FORBIDDEN)
+            if (column.waterLevel() == 0 && column.floor() >= CultivationRealmPlan.SEA && column.theme() != CultivationRealmPlan.Theme.FORBIDDEN)
                 anchors.add(pos);
             if (anchors.size() - count >= MAINLAND_LIMIT) break;
         }

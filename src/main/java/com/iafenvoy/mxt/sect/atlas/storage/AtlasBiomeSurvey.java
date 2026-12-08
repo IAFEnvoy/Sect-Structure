@@ -34,44 +34,31 @@ public final class AtlasBiomeSurvey extends SavedData {
     private record Tile(int index, byte[] samples) {
     }
 
-    private static final Codec<byte[]> SAMPLES =
-            Codec.BYTE_BUFFER.comapFlatMap(
-                    b -> {
-                        if (b.remaining() != SIDE * SIDE)
-                            return DataResult.error(() -> "Invalid atlas survey tile");
-                        byte[] bytes = new byte[b.remaining()];
-                        b.duplicate().get(bytes);
-                        return DataResult.success(bytes);
-                    },
-                    ByteBuffer::wrap);
-    private static final Codec<Tile> TILE =
-            RecordCodecBuilder.create(
-                    i ->
-                            i.group(
-                                            Codec.intRange(0, TILES * TILES - 1)
-                                                    .fieldOf("index")
-                                                    .forGetter(Tile::index),
-                                            SAMPLES.fieldOf("samples").forGetter(Tile::samples))
-                                    .apply(i, Tile::new));
-    private static final Codec<AtlasBiomeSurvey> CODEC =
-            TILE.listOf()
-                    .xmap(
-                            AtlasBiomeSurvey::new,
-                            survey ->
-                                    survey.tiles.entrySet().stream()
-                                            .map(e -> new Tile(e.getKey(), e.getValue()))
-                                            .toList());
+    private static final Codec<byte[]> SAMPLES = Codec.BYTE_BUFFER.comapFlatMap(b -> {
+        if (b.remaining() != SIDE * SIDE)
+            return DataResult.error(() -> "Invalid atlas survey tile");
+        byte[] bytes = new byte[b.remaining()];
+        b.duplicate().get(bytes);
+        return DataResult.success(bytes);
+    }, ByteBuffer::wrap);
+    private static final Codec<Tile> TILE = RecordCodecBuilder.create(i -> i.group(
+            Codec.intRange(0, TILES * TILES - 1).fieldOf("index").forGetter(Tile::index),
+            SAMPLES.fieldOf("samples").forGetter(Tile::samples)
+    ).apply(i, Tile::new));
+    private static final Codec<AtlasBiomeSurvey> CODEC = TILE.listOf()
+            .xmap(AtlasBiomeSurvey::new, survey -> survey.tiles.entrySet().stream().map(e -> new Tile(e.getKey(), e.getValue())).toList());
     private final Map<Integer, byte[]> tiles = new HashMap<>();
+
+    private AtlasBiomeSurvey() {
+        this(List.of());
+    }
 
     private AtlasBiomeSurvey(List<Tile> entries) {
         for (Tile tile : entries) this.tiles.put(tile.index, tile.samples);
     }
 
     public static SavedDataType<AtlasBiomeSurvey> type(ContinentId id, String settingsSuffix) {
-        return new SavedDataType<>(
-                Sect.id("atlas/survey_" + id.x() + "_" + id.z() + settingsSuffix),
-                () -> new AtlasBiomeSurvey(List.of()),
-                CODEC);
+        return new SavedDataType<>(Sect.id("atlas/survey_" + id.x() + "_" + id.z() + settingsSuffix), AtlasBiomeSurvey::new, CODEC);
     }
 
     public record Reading(int x, int z, byte biome) {

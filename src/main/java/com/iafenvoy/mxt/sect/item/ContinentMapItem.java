@@ -26,7 +26,7 @@ public final class ContinentMapItem extends Item {
     public void appendHoverText(ItemStack stack, @NonNull TooltipContext context, @NonNull TooltipDisplay display, @NonNull Consumer<Component> lines, @NonNull TooltipFlag flags) {
         ContinentId id = stack.get(SectDataComponents.CONTINENT);
         if (id != null && display.shows(SectDataComponents.CONTINENT.get()))
-            lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z()));
+            lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z(), id.dimension().identifier().toString()));
     }
 
     @Override

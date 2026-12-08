@@ -12,7 +12,10 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.StructureTags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.JigsawBlock;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -29,22 +32,38 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import java.util.*;
 
 public final class AtlasInfrastructure extends SavedData {
-    public record Reading(long root, Optional<BlockPos> county, List<AtlasRoad> roads, Optional<AtlasFootprint> footprint) {
+    public record Village(BlockPos position, AtlasFootprint bounds) {
+        private static final Codec<Village> CODEC = RecordCodecBuilder.create(i -> i.group(
+                BlockPos.CODEC.fieldOf("position").forGetter(Village::position),
+                AtlasFootprint.CODEC.fieldOf("bounds").forGetter(Village::bounds)
+        ).apply(i, Village::new));
+    }
+
+    public record Reading(long root, Optional<BlockPos> county, List<AtlasRoad> roads,
+                          Optional<AtlasFootprint> footprint, Optional<Village> village) {
         private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.LONG.fieldOf("root").forGetter(Reading::root), BlockPos.CODEC.optionalFieldOf("county").forGetter(Reading::county),
                 AtlasRoad.CODEC.listOf().fieldOf("roads").forGetter(Reading::roads),
-                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Reading::footprint)
+                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Reading::footprint),
+                Village.CODEC.optionalFieldOf("village").forGetter(Reading::village)
         ).apply(i, Reading::new));
 
         public Optional<AtlasMarker> marker(AtlasNameRules names, long seed, Identifier dimension) {
-            return this.county.map(pos -> AtlasMarker.county(pos, this.root, names.county(seed, dimension, ChunkPos.unpack(this.root)),
-                    false, this.footprint));
+            return this.county.map(pos -> AtlasMarker.county(pos, this.root, names.county(seed, dimension, ChunkPos.unpack(this.root)), false, this.footprint));
+        }
+
+        public Optional<AtlasMarker> villageMarker(AtlasNameRules names, long seed, Identifier dimension) {
+            return this.village.map(value -> AtlasMarker.village(this.root, value.position(), value.bounds(),
+                    names.village(seed, dimension, ChunkPos.unpack(this.root))));
         }
     }
 
-    private static final Codec<AtlasInfrastructure> CODEC = Reading.CODEC.listOf().xmap(
-            AtlasInfrastructure::new, data -> List.copyOf(data.readings.values()));
+    private static final Codec<AtlasInfrastructure> CODEC = Reading.CODEC.listOf().xmap(AtlasInfrastructure::new, data -> List.copyOf(data.readings.values()));
     private final Map<Long, Reading> readings = new TreeMap<>();
+
+    private AtlasInfrastructure() {
+        this(List.of());
+    }
 
     private AtlasInfrastructure(List<Reading> readings) {
         readings.forEach(reading -> this.readings.put(reading.root(), reading));
@@ -59,8 +78,7 @@ public final class AtlasInfrastructure extends SavedData {
     }
 
     private static SavedDataType<AtlasInfrastructure> type(ContinentId id, String suffix, String prefix) {
-        return new SavedDataType<>(Sect.id("atlas/" + prefix + "_" + id.x() + "_" + id.z() + suffix),
-                () -> new AtlasInfrastructure(List.of()), CODEC);
+        return new SavedDataType<>(Sect.id("atlas/" + prefix + "_" + id.x() + "_" + id.z() + suffix), AtlasInfrastructure::new, CODEC);
     }
 
     public Iterable<Reading> readings() {
@@ -73,12 +91,18 @@ public final class AtlasInfrastructure extends SavedData {
         return true;
     }
 
-    public static Optional<Reading> read(LevelChunk chunk, StructureTemplateManager templates) {
+    public static Optional<Reading> read(LevelChunk chunk, RegistryAccess registries, StructureTemplateManager templates) {
         Optional<BlockPos> county = Optional.empty();
         Optional<AtlasFootprint> footprint = Optional.empty();
+        Optional<Village> village = Optional.empty();
         List<AtlasRoad> roads = new ArrayList<>();
+        var structures = registries.lookupOrThrow(Registries.STRUCTURE);
         for (StructureStart start : chunk.getAllStarts().values()) {
             if (!start.isValid()) continue;
+            if (structures.wrapAsHolder(start.getStructure()).is(StructureTags.VILLAGE)) {
+                BoundingBox bounds = BoundingBox.encapsulatingBoxes(start.getPieces().stream().map(StructurePiece::getBoundingBox).toList()).orElseThrow();
+                village = Optional.of(new Village(start.getPieces().getFirst().getBoundingBox().getCenter(), AtlasFootprint.of(bounds)));
+            }
             if (start.getStructure() instanceof CityStructure) {
                 for (StructurePiece piece : start.getPieces()) {
                     if (piece instanceof SectStairway stairs) addStairway(roads, stairs);
@@ -101,9 +125,9 @@ public final class AtlasInfrastructure extends SavedData {
                 }
             }
         }
-        return county.isEmpty() && roads.isEmpty() ? Optional.empty() : Optional.of(new Reading(chunk.getPos().pack(), county,
+        return county.isEmpty() && village.isEmpty() && roads.isEmpty() ? Optional.empty() : Optional.of(new Reading(chunk.getPos().pack(), county,
                 roads.stream().distinct().sorted(Comparator.comparingInt(AtlasRoad::minX).thenComparingInt(AtlasRoad::minZ)
-                        .thenComparingInt(AtlasRoad::maxX).thenComparingInt(AtlasRoad::maxZ)).toList(), footprint));
+                        .thenComparingInt(AtlasRoad::maxX).thenComparingInt(AtlasRoad::maxZ)).toList(), footprint, village));
     }
 
     private static void addStairway(List<AtlasRoad> roads, SectStairway stairs) {

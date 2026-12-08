@@ -13,6 +13,7 @@ import com.iafenvoy.mxt.sect.registry.world.SectBiomeSources;
 import com.iafenvoy.mxt.sect.registry.world.SectChunkGenerators;
 import com.iafenvoy.mxt.sect.registry.world.SectDensityFunctions;
 import com.iafenvoy.mxt.sect.registry.world.SectFeatures;
+import com.iafenvoy.mxt.sect.world.material.MaterialSet;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadPalette;
 import com.mojang.logging.LogUtils;
 import net.minecraft.resources.Identifier;
@@ -38,7 +39,10 @@ public class Sect {
         SectItems.REGISTRY.register(bus);
         SectDataComponents.REGISTRY.register(bus);
         bus.addListener(NetworkManager::register);
-        bus.addListener((DataPackRegistryEvent.NewRegistry event) -> event.dataPackRegistry(CountyRoadPalette.REGISTRY, CountyRoadPalette.CODEC));
+        bus.addListener((DataPackRegistryEvent.NewRegistry event) -> {
+            event.dataPackRegistry(MaterialSet.REGISTRY, MaterialSet.CODEC);
+            event.dataPackRegistry(CountyRoadPalette.REGISTRY, CountyRoadPalette.CODEC);
+        });
         bus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) {
                 event.accept(SectItems.CONTINENT_MAP.get());

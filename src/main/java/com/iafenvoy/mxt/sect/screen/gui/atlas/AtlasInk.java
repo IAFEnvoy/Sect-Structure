@@ -7,11 +7,11 @@ import java.util.Random;
 import static com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography.*;
 
 /**
- * Drawn once on paper at chart resolution. Borders and terrain symbols stay anchored when panning.
+ * Drawn once on paper at chart resolution. Terrain symbols stay anchored when panning.
  */
 final class AtlasInk {
     static final int[] LAND = {0xe0d3a6, 0xd4d9ca, 0xe7c88d, 0xd9ab86};
-    static final int SEA = 0xc2c8af, SHALLOW = 0xd1d8bd, COAST = 0x625e47, BORDER = 0x9a7454;
+    static final int SEA = 0xc2c8af, SHALLOW = 0xd1d8bd, COAST = 0x625e47;
 
     static NativeImage paint(byte[] cells, long seed) {
         int n = WIDTH;
@@ -34,7 +34,7 @@ final class AtlasInk {
                         color = 0xb1ab87;
                 } else if (west < ISLAND || north < ISLAND || east < ISLAND || south < ISLAND)
                     color = COAST;
-                else if (owner >= FIRST_DOMAIN && (west != owner || north != owner)) color = BORDER;
+                else if ((terrain & LAKE) != 0) color = 0x90aaa1;
                 else if ((terrain & RIVER) != 0) color = 0x809c8b;
                 else color = LAND[theme];
                 int grain = random.nextInt(9) - 4 + (int) (2 * Math.sin(x * .033 + z * .016));
@@ -61,7 +61,7 @@ final class AtlasInk {
                         line(image, x - 4, z + 2, x, z - 4, 0x746a51);
                         line(image, x, z - 4, x + 4, z + 2, 0x746a51);
                         line(image, x, z - 2, x + 1, z + 1, 0x958668);
-                    } else if ((terrain & RIVER) == 0 && random.nextInt(3) == 0) {
+                    } else if ((terrain & (RIVER | LAKE)) == 0 && random.nextInt(3) == 0) {
                         if (theme == 2) {
                             line(image, x - 3, z + 1, x + 1, z - 1, 0xb09360);
                             line(image, x + 1, z - 1, x + 4, z, 0xb09360);

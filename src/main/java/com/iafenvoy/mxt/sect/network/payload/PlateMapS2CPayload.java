@@ -11,7 +11,7 @@ import org.jspecify.annotations.NonNull;
 import java.util.List;
 
 public record PlateMapS2CPayload(int centerX, int centerZ, int reach, byte[] land, List<PlateCartography.Edge> edges,
-                       List<AtlasNeighbor> continents) implements CustomPacketPayload {
+                                 List<AtlasNeighbor> continents) implements CustomPacketPayload {
     public static final Type<PlateMapS2CPayload> TYPE = new Type<>(Sect.id("plate_map"));
     private static final StreamCodec<ByteBuf, PlateCartography.Edge> EDGE = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, PlateCartography.Edge::fromX, ByteBufCodecs.VAR_INT, PlateCartography.Edge::fromZ,
@@ -20,8 +20,8 @@ public record PlateMapS2CPayload(int centerX, int centerZ, int reach, byte[] lan
     public static final StreamCodec<ByteBuf, PlateMapS2CPayload> STREAM = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, PlateMapS2CPayload::centerX, ByteBufCodecs.VAR_INT, PlateMapS2CPayload::centerZ,
             ByteBufCodecs.VAR_INT, PlateMapS2CPayload::reach, ByteBufCodecs.byteArray(PlateCartography.SIZE * PlateCartography.SIZE), PlateMapS2CPayload::land,
-            EDGE.apply(ByteBufCodecs.list(256)), PlateMapS2CPayload::edges,
-            AtlasNeighbor.STREAM.apply(ByteBufCodecs.list(64)), PlateMapS2CPayload::continents,
+            EDGE.apply(ByteBufCodecs.list(PlateCartography.MAX_EDGES)), PlateMapS2CPayload::edges,
+            AtlasNeighbor.STREAM.apply(ByteBufCodecs.list(PlateCartography.MAX_LABELS)), PlateMapS2CPayload::continents,
             PlateMapS2CPayload::new);
 
     @Override

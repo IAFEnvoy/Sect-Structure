@@ -71,7 +71,7 @@ final class SectDomainSects {
                 int margin = Level.MAX_LEVEL_SIZE - 16;
                 if (Math.abs(x) >= margin || Math.abs(z) >= margin) continue;
                 CultivationRealmPlan.Column column = plan.sample(x, z);
-                if (column.domain() < 0 || !site.equals(column.continent()) || column.floor() < CultivationRealmPlan.SEA
+                if (column.domain() < 0 || !site.equals(column.continent()) || column.waterLevel() > 0 || column.floor() < CultivationRealmPlan.SEA
                         || !link.primary().biomes().contains(biomes.biomeForZone(column.zone()))) continue;
                 double chance = siting.chance(root, plan);
                 double roll = CultivationSiting.roll(seed, root);

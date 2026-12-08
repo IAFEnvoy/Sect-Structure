@@ -161,7 +161,7 @@ final class ContinentPlates {
     }
 
     PlateCartography.Region chart(int x, int z) {
-        int reach = 2 * this.minDistance;
+        int reach = PlateCartography.REACH_IN_PLATE_SPACINGS * this.minDistance;
         int limit = Level.MAX_LEVEL_SIZE;
         double left = Math.max(-limit, x - reach), right = Math.min(limit, x + reach);
         double top = Math.max(-limit, z - reach), bottom = Math.min(limit, z + reach);

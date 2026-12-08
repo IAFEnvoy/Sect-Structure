@@ -19,71 +19,42 @@ import java.util.function.Predicate;
  * Frozen for a save. Labels use their own hash stream and never consume world generation
  * randomness.
  */
-public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Optional<Pool> counties) {
+public record AtlasNameRules(int version, Pool continent, Domains domains, Pool sects, Optional<Pool> counties, Optional<Pool> villages) {
     static final int VERSION = 1;
-    private static final Identifier COUNTY = Sect.id("county");
+    private static final Identifier COUNTY = Sect.id("county"), VILLAGE = Sect.id("village");
     // Two continents can be at opposite edges of the same search area.
     private static final int CONTINENT_NAME_RADIUS = 2 * CultivationRealmPlan.CONTINENT_SEARCH_RADIUS;
     private static final long RETRY_SALT = 0x9e3779b97f4a7c15L;
     private static final Comparator<SectInfo.Id> SECT_ORDER = Comparator.comparing(SectInfo.Id::structure)
-            .thenComparingInt(id -> id.startChunk().x()).thenComparingInt(id -> id.startChunk().z());
-
-    public static final Codec<AtlasNameRules> CODEC =
-            RecordCodecBuilder.create(
-                    i ->
-                            i.group(
-                                            Codec.intRange(VERSION, VERSION)
-                                                    .fieldOf("version")
-                                                    .forGetter(AtlasNameRules::version),
-                                            Pool.CODEC
-                                                    .fieldOf("continent")
-                                                    .forGetter(AtlasNameRules::continent),
-                                            Domains.CODEC
-                                                    .fieldOf("domains")
-                                                    .forGetter(AtlasNameRules::domains),
-                                            Pool.CODEC
-                                                    .fieldOf("sects")
-                                                    .forGetter(AtlasNameRules::sects),
-                                            Pool.CODEC.optionalFieldOf("counties").forGetter(AtlasNameRules::counties))
-                                    .apply(i, AtlasNameRules::new));
+            .thenComparingInt(id -> id.startChunk().x())
+            .thenComparingInt(id -> id.startChunk().z());
+    public static final Codec<AtlasNameRules> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.intRange(VERSION, VERSION).fieldOf("version").forGetter(AtlasNameRules::version),
+            Pool.CODEC.fieldOf("continent").forGetter(AtlasNameRules::continent),
+            Domains.CODEC.fieldOf("domains").forGetter(AtlasNameRules::domains),
+            Pool.CODEC.fieldOf("sects").forGetter(AtlasNameRules::sects),
+            Pool.CODEC.optionalFieldOf("counties").forGetter(AtlasNameRules::counties),
+            Pool.CODEC.optionalFieldOf("villages").forGetter(AtlasNameRules::villages)
+    ).apply(i, AtlasNameRules::new));
 
     public AtlasNameRules(int version, Pool continent, Domains domains, Pool sects) {
-        this(version, continent, domains, sects, Optional.empty());
+        this(version, continent, domains, sects, Optional.empty(), Optional.empty());
     }
 
     public record Title(AtlasName name, int weight) {
-        static final Codec<Title> CODEC =
-                RecordCodecBuilder.create(
-                        i ->
-                                i.group(
-                                                AtlasName.TERM_CODEC
-                                                        .fieldOf("name")
-                                                        .forGetter(Title::name),
-                                                Codec.intRange(1, 10_000)
-                                                        .fieldOf("weight")
-                                                        .forGetter(Title::weight))
-                                        .apply(i, Title::new));
+        static final Codec<Title> CODEC = RecordCodecBuilder.create(i -> i.group(
+                AtlasName.TERM_CODEC.fieldOf("name").forGetter(Title::name),
+                Codec.intRange(1, 10_000).fieldOf("weight").forGetter(Title::weight)
+        ).apply(i, Title::new));
     }
 
     public record Pool(List<AtlasName> prefixes, List<AtlasName> roots, List<Title> suffixes) {
         static final int MAX_TERMS = 256, MAX_SUFFIXES = 32;
-        static final Codec<Pool> CODEC =
-                RecordCodecBuilder.create(
-                        i ->
-                                i.group(
-                                                AtlasName.TERM_CODEC
-                                                        .listOf(1, MAX_TERMS)
-                                                        .fieldOf("prefixes")
-                                                        .forGetter(Pool::prefixes),
-                                                AtlasName.TERM_CODEC
-                                                        .listOf(1, MAX_TERMS)
-                                                        .fieldOf("roots")
-                                                        .forGetter(Pool::roots),
-                                                Title.CODEC
-                                                        .listOf(1, MAX_SUFFIXES)
-                                                        .fieldOf("suffixes")
-                                                        .forGetter(Pool::suffixes))
-                                        .apply(i, Pool::new));
+        static final Codec<Pool> CODEC = RecordCodecBuilder.create(i -> i.group(
+                AtlasName.TERM_CODEC.listOf(1, MAX_TERMS).fieldOf("prefixes").forGetter(Pool::prefixes),
+                AtlasName.TERM_CODEC.listOf(1, MAX_TERMS).fieldOf("roots").forGetter(Pool::roots),
+                Title.CODEC.listOf(1, MAX_SUFFIXES).fieldOf("suffixes").forGetter(Pool::suffixes)
+        ).apply(i, Pool::new));
 
         public Pool {
             prefixes = List.copyOf(prefixes);
@@ -122,16 +93,7 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
 
         private Pool withGeographicSuffixes(Predicate<AtlasName> valid, AtlasName fallback) {
             if (this.suffixes.stream().allMatch(title -> valid.test(title.name))) return this;
-            return new Pool(
-                    this.prefixes,
-                    this.roots,
-                    this.suffixes.stream()
-                            .map(
-                                    title ->
-                                            valid.test(title.name)
-                                                    ? title
-                                                    : new Title(fallback, title.weight))
-                            .toList());
+            return new Pool(this.prefixes, this.roots, this.suffixes.stream().map(title -> valid.test(title.name) ? title : new Title(fallback, title.weight)).toList());
         }
 
         private static int index(long seed, int size) {
@@ -190,7 +152,7 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
         for (int dz = -CONTINENT_NAME_RADIUS; dz <= CONTINENT_NAME_RADIUS; dz++)
             for (int dx = -CONTINENT_NAME_RADIUS; dx <= CONTINENT_NAME_RADIUS; dx++) {
                 if (dx == 0 && dz == 0) continue;
-                ContinentId other = new ContinentId(id.x() + dx, id.z() + dz);
+                ContinentId other = new ContinentId(id.x() + dx, id.z() + dz, id.dimension());
                 if (!other.withinWorldGrid() || earlierOnly && !earlier(other, id)) continue;
                 AtlasName candidate = this.continent.draw(this.continentKey(seed, dimension, other) + salt);
                 if (!zh.equals(normalized(candidate.zh())) && !en.equals(normalized(candidate.en()))) continue;
@@ -221,7 +183,7 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
                                 name -> name.zh().equals("禁地"),
                                 new AtlasName("禁地", "Forbidden Land")));
         if (continentPool == this.continent && domainPools.equals(this.domains)) return this;
-        return new AtlasNameRules(this.version, continentPool, domainPools, this.sects, this.counties);
+        return new AtlasNameRules(this.version, continentPool, domainPools, this.sects, this.counties, this.villages);
     }
 
     public List<AtlasName> domains(
@@ -258,6 +220,10 @@ public record AtlasNameRules(int version, Pool continent, Domains domains, Pool 
 
     public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
         return this.counties.orElseThrow().draw(this.sectKey(seed, dimension, COUNTY, root.x(), root.z()));
+    }
+
+    public AtlasName village(long seed, Identifier dimension, ChunkPos root) {
+        return this.villages.orElseThrow().draw(this.sectKey(seed, dimension, VILLAGE, root.x(), root.z()));
     }
 
     /**

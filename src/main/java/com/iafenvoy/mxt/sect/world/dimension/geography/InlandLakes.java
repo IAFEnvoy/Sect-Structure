@@ -11,7 +11,7 @@ import java.util.BitSet;
 final class InlandLakes {
     private static final int STEP = 32, TILE = 32;
     private final int firstX, firstZ, width;
-    private final BitSet[] enclosed;
+    private final BitSet[] enclosed, ocean;
 
     InlandLakes(MainlandShape shore, int minX, int maxX, int minZ, int maxZ) {
         this.firstX = Math.floorDiv(minX, STEP) - 1;
@@ -27,7 +27,9 @@ final class InlandLakes {
             for (int x = 0; x < this.width; x += TILE) {
                 this.classify(shore, x, z, margins.length - 1, margins);
             }
+        this.ocean = Arrays.stream(this.enclosed).map(bits -> (BitSet) bits.clone()).toArray(BitSet[]::new);
         this.removeOcean();
+        for (int z = 0; z < height; z++) this.ocean[z].andNot(this.enclosed[z]);
     }
 
     private void classify(MainlandShape shore, int x, int z, int depth, double[] margins) {
@@ -69,12 +71,45 @@ final class InlandLakes {
             pending.add(row * this.width + next);
     }
 
-    double coverage(int x, int z) {
+    boolean nearLake(int x, int z) {
         int col = Math.floorDiv(x, STEP) - this.firstX;
         int row = Math.floorDiv(z, STEP) - this.firstZ;
-        double dx = Math.floorMod(x, STEP) / (double) STEP, dz = Math.floorMod(z, STEP) / (double) STEP;
-        BitSet north = this.enclosed[row], south = this.enclosed[row + 1];
-        return ((north.get(col) ? 1 - dx : 0) + (north.get(col + 1) ? dx : 0)) * (1 - dz)
-                + ((south.get(col) ? 1 - dx : 0) + (south.get(col + 1) ? dx : 0)) * dz;
+        return nearby(this.enclosed, col, row);
+    }
+
+    boolean isLake(MainlandShape shore, int x, int z) {
+        int col = Math.floorDiv(x, STEP) - this.firstX;
+        int row = Math.floorDiv(z, STEP) - this.firstZ;
+        if (!nearby(this.enclosed, col, row)) return false;
+        if (!nearby(this.ocean, col, row)) return true;
+        // At a narrow spit, identify the water on this side of the exact shoreline.
+        double sea = this.connectedDistance(this.ocean, shore, x, z, col, row, Double.POSITIVE_INFINITY);
+        return this.connectedDistance(this.enclosed, shore, x, z, col, row, sea) < sea;
+    }
+
+    private static boolean nearby(BitSet[] samples, int col, int row) {
+        for (int z = Math.max(0, row - 1); z < Math.min(samples.length, row + 3); z++)
+            for (int x = Math.max(0, col - 1); x <= col + 2; x++)
+                if (samples[z].get(x)) return true;
+        return false;
+    }
+
+    private double connectedDistance(BitSet[] samples, MainlandShape shore, int x, int z, int col, int row, double best) {
+        int from = Math.max(0, col - 1), to = col + 2;
+        for (int r = Math.max(0, row - 1); r < Math.min(samples.length, row + 3); r++)
+            for (int c = samples[r].nextSetBit(from); c >= 0 && c <= to; c = samples[r].nextSetBit(c + 1)) {
+                int dx = (this.firstX + c) * STEP - x, dz = (this.firstZ + r) * STEP - z;
+                double square = dx * dx + dz * dz;
+                if (square >= best) continue;
+                int steps = Math.ceilDiv(Math.max(Math.abs(dx), Math.abs(dz)), 4);
+                boolean connected = true;
+                for (int i = 1; i < steps; i++)
+                    if (shore.coast(x + dx * (i / (double) steps), z + dz * (i / (double) steps)) >= 0) {
+                        connected = false;
+                        break;
+                    }
+                if (connected) best = square;
+            }
+        return best;
     }
 }

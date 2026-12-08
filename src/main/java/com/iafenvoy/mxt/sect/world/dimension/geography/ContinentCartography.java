@@ -7,7 +7,7 @@ package com.iafenvoy.mxt.sect.world.dimension.geography;
 public final class ContinentCartography {
     public static final int WIDTH = 512, BYTES = WIDTH * WIDTH * 2;
     public static final int OCEAN = 0, SHELF = 1, ISLAND = 2, FIRST_DOMAIN = 3;
-    public static final int RIVER = 4, RIDGE = 8;
+    public static final int RIVER = 4, RIDGE = 8, LAKE = 16;
 
     public static int offset(int pixel, int reach) {
         return (int) Math.floor((pixel + .5) * (2.0 * reach / WIDTH) - reach);
@@ -40,13 +40,11 @@ public final class ContinentCartography {
                     double river = Math.abs(land.river(dx, dz));
                     DomainGrid.Sample domain = land.domainAt(dx, dz, d, river);
                     pixels[at] = (byte) (FIRST_DOMAIN + domain.id());
-                    int relief =
-                            river < Math.max(20, step * .22)
-                                    ? RIVER
-                                    : land.ridge(dx, dz) > 70 ? RIDGE : 0;
+                    int relief = land.ridge(dx, dz) > 70 ? RIDGE : 0;
                     pixels[at + 1] = (byte) (domain.theme().ordinal() | relief);
                 }
             }
+        drawWater(pixels, land.waters.get(), reach);
         // Rasterize islands only inside their own bounding boxes. Tiny islands keep a one-pixel
         // chart symbol.
         for (CultivationRealmPlan.Island island : land.islands.get()) {
@@ -69,6 +67,34 @@ public final class ContinentCartography {
             if (!visible) pixels[2 * (cz * WIDTH + cx)] = ISLAND;
         }
         return pixels;
+    }
+
+    private static void drawWater(byte[] pixels, CultivationWaters water, int reach) {
+        double scale = WIDTH / (2.0 * reach);
+        for (CultivationWaters.Point point : water.mainStream())
+            waterPixel(pixels, pixel(point.x(), reach, scale), pixel(point.z(), reach, scale), RIVER);
+        for (CultivationWaters.Tributary stream : water.streams()) {
+            for (CultivationWaters.Point point : stream.points())
+                waterPixel(pixels, pixel(point.x(), reach, scale), pixel(point.z(), reach, scale), RIVER);
+        }
+        for (CultivationWaters.Pond pond : water.chartPonds()) {
+            int cx = pixel(pond.x(), reach, scale), cz = pixel(pond.z(), reach, scale);
+            int radius = (int) Math.ceil(1.2 * pond.major() * scale);
+            for (int z = Math.max(0, cz - radius); z <= Math.min(WIDTH - 1, cz + radius); z++)
+                for (int x = Math.max(0, cx - radius); x <= Math.min(WIDTH - 1, cx + radius); x++)
+                    if (x == cx && z == cz || pond.distance(offset(x, reach), offset(z, reach)) <= 1)
+                        waterPixel(pixels, x, z, LAKE);
+        }
+    }
+
+    private static int pixel(double block, int reach, double scale) {
+        return (int) Math.floor((block + reach) * scale);
+    }
+
+    private static void waterPixel(byte[] pixels, int x, int z, int flag) {
+        if (x < 0 || x >= WIDTH || z < 0 || z >= WIDTH) return;
+        int i = 2 * (z * WIDTH + x);
+        if (pixels[i] >= FIRST_DOMAIN) pixels[i + 1] = (byte) ((pixels[i + 1] & ~RIDGE) | flag);
     }
 
     private ContinentCartography() {

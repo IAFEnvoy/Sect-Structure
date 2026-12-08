@@ -1,10 +1,12 @@
 # Sect
 
 Follow a lantern-lit stone path through a mountain gate and into a cultivation sect. **Sect** adds Chinese-inspired
-compounds to Minecraft's Overworld, from quiet garden courtyards to sprawling settlements with bridges, temple halls,
-and winding mountain stairs.
+compounds to Minecraft's Overworld and a separate **Cultivation Realm** with continents, county towns, and roads you
+can follow from one settlement to the next.
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/1.webp)
+![A cultivation sect built into the landscape](img/1.webp)
+
+**Minecraft 26.1.2 · NeoForge 26.1.2.129 or later.** The mod JAR includes a bundled build of Ultramarine.
 
 ## What you'll find
 
@@ -16,6 +18,11 @@ and winding mountain stairs.
   loop back through neighboring districts.
 - **Buildings to explore.** Look for training yards, libraries, alchemy halls, dormitories, and herb gardens. If you
   find a treasury, look for its loot chest.
+- **A realm shaped by mountains and water.** The Cultivation Realm divides its continents into domains along
+  mountain ranges and rivers. Explore temperate lowlands, snowy forests, desert badlands, and forbidden lands.
+- **County towns and local roads.** Walled towns have gates, streets, and markets. Main roads connect counties,
+  and nearby vanilla villages can gain paths to them. Roads adapt to the terrain with switchbacks, cliffside
+  walkways, bridges over rivers and dry ravines, and docks for water crossings.
 
 ## How to play
 
@@ -26,58 +33,58 @@ If you have permission to use commands, try `/locate structure sect:large` for a
 `/locate structure sect:enormous` for the biggest size. `/locate structure #sect:all` searches all Sect structures,
 including outer districts.
 
-### Charting the Cultivation Realm
+To enter the **Cultivation Realm**, use `/sect tp sect:cultivation`. This command requires the same permission as
+vanilla `/tp` and accepts a player name or selector, as in `/sect tp sect:cultivation @a`. It looks for safe ground
+near each player's current X/Z and searches for the nearest mainland when those coordinates are at sea. For a
+custom dimension using the `sect:cultivation_realm` generator, pass that dimension's ID instead.
 
-Craft a **Continent Chart** with an empty map and an ink sac. Use the blank sheet on a continent or in its coastal
-waters in `sect:cultivation` to draw the chart and bind it permanently. Use it again to open it. In open ocean,
-the action bar reports that there is no continent to bind to. You can take a bound chart home and read it in
-any dimension. The chart shows domain
-borders, offshore islands, rivers and named sects across the continent. Light sect icons are estimates.
-Exploring confirms their locations and adds surveyed biomes. If the terrain cannot fit the planned
-buildings, a small retreat takes their place and keeps the sect's name.
+## Maps and navigation
 
-Scroll to zoom around the cursor, drag to pan, and use **Fit** to see the continent again. The scale bar measures
-blocks. Right-click the paper to name a pin, or right-click an existing pin to rename or remove it.
-Everyone reading a chart of the same continent shares its pins.
+| Item | How to get it | What it does |
+| --- | --- | --- |
+| **Continent Chart** | Empty map + ink sac | Use a blank chart on a continent or in its coastal waters to bind it, then use it again to open it. Read the bound chart from any dimension. |
+| **Continent Compass** | Compass + gold ingot | Bind it to a continent from land or coastal waters. Its needle points to that continent's center in the bound dimension. |
+| **Landfinder Compass** | Compass + amethyst shard | Points to the nearest continent at sea and to the nearest other continent from the mainland. |
+| **Plate Survey Map** | Creative inventory, under Tools & Utilities | Use in Creative mode in a Cultivation Realm dimension to see nearby continents, plate boundaries, and your position. |
 
-Map labels start enabled. The full map shows enormous sects. From **Fit**, zoom in one step to reveal large and medium sect icons,
-then another to reveal small sect icons. Hover over a realm or marker to highlight it.
-The player marker points where you are facing. Zoom all the way out for bearings to nearby continents,
-and hover over an arrow to see the destination and its distance. The legend toggles sect icons, map pins,
-domain names, sect names and bearings separately. A grey entry means the layer is hidden.
-After use, the chart's item name includes the continent's name.
+The Continent Chart shows domain borders, offshore islands, rivers, named sects and towns, surveyed villages, and main
+roads. Pale markers and lines show predictions. An asterisk identifies an estimated structure in its tooltip.
+As chunks load, the chart adds surveyed terrain and structure footprints, and dark road lines replace the corresponding
+predictions. Ferry crossings appear as dashed lines. Players reading the same continent in the same save share its
+survey and pins.
 
-Craft a **Continent Compass** with a compass and a gold ingot. Use it on a continent or in coastal
-waters to bind it to that continent permanently. Craft a **Landfinder Compass** with a compass and
-an amethyst shard. It points to the nearest continent at sea and to the closest other continent from
-the mainland. Both compasses point toward the destination's center in the Cultivation Realm. Use either
-compass to see the destination's name and distance.
+Scroll to zoom around the cursor, drag to pan, and use **Fit** to see the whole continent again. Right-click the map to
+add or edit a pin. Hover over a structure to read its details or over a domain to highlight its borders and read its
+name in the sidebar. The legend toggles layers such as towns, villages, and roads independently. Use the gear button
+to adjust zoom thresholds for map details. Those settings apply across charts on your client. Each chart remembers its
+position and zoom for the current session.
 
-To give someone a chart of the origin continent, use `/give @s sect:continent_map[sect:continent={x:0,z:0}]`.
-The two numbers identify a continent's placement grid cell. A bound chart shows its grid coordinates in the tooltip.
+![Continent Chart showing a county town, a named village, and a surveyed road](img/atlas-continent.webp)
 
-In the Cultivation Realm, `/sect search continent <query>` searches continent names within nine placement cells
-in each direction, and
-`/sect search sect <query>` searches the current continent. Both accept Chinese and English name fragments.
-Click a result's coordinates to fill in a teleport command.
+![Creative Plate Survey Map showing nearby continents and their plate boundaries](img/atlas-plates.webp)
 
-Operators with the same permission as vanilla `/tp` can use `/sect tp <dimension> [<players>]` to enter any dimension using the Cultivation Realm
-generator. For example, `/sect tp sect:cultivation` teleports the executor and `/sect tp sect:cultivation @a`
-teleports all online players. The command looks for solid, dry ground near each player's current X/Z and searches
-the nearest mainland when those coordinates are at sea.
+In a Cultivation Realm dimension, `/sect search continent <query>` searches nearby continents and
+`/sect search sect <query>` searches the current continent. Both accept Chinese and English name fragments. Click a
+result's coordinates to fill in a teleport command. To obtain a chart already bound to the origin continent, use
+`/give @s sect:continent_map[sect:continent={x:0,z:0,dimension:"sect:cultivation"}]`.
 
-Continent, realm and sect names are generated from the world seed. The chart displays them in Chinese or English.
-The default dictionaries are separate files under `data/sect/atlas/names/`. To add sect vocabulary, put a JSON file
-such as `data/your_pack/atlas/names/sects/extra.json` in a data pack and include the lists you want to extend.
-Enable the pack before the dimension first uses the naming rules. The save keeps a snapshot to preserve existing names.
+## Data packs and development
 
-**Note: Since Ultramarine don't publish 26.1.2 version, this mod Jar-in-Jar own compiled version. This will be removed
-once they release official version.**
+- Adjust continent spacing, domain size, biomes, and road limits in a dimension's generator settings. The bundled
+  Cultivation Realm tries connections between counties up to 4,096 blocks apart and allows bridges up to 128 blocks
+  long. Generation settings apply to new chunks. [Cultivation Realm settings](research/cultivation-realm-worldgen.md#数据包生成参数)
+- County placement targets 2.5 towns per sect. Data packs can adjust the ratio and supply different material sets for
+  roads, bridges, and docks in each climate. [County placement settings](src/main/resources/data/sect/worldgen/structure_set/county.json) · [Road and material settings](docs/sect-city-road-design.md#材料风格数据包)
+- Continents, domains, sects, counties, and villages have seed-based Chinese and English names. Each save keeps a
+  naming snapshot. Enable your naming pack before the dimension first uses its naming rules. [Naming data packs](research/cultivation-realm-worldgen.md#舆图命名)
+
+Use JDK 25 and the Gradle Wrapper. Run `./gradlew build` to package the mod, `./gradlew runClient` to launch the
+development client, or `./gradlew runGameTestServer` to run the GameTests. On Windows, use `gradlew.bat`.
 
 ## Gallery
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/2.webp)
+![Sect architecture and grounds](img/2.webp)
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/3.webp)
+![Sect buildings and paths](img/3.webp)
 
-![](https://raw.githubusercontent.com/IAFEnvoy/Sect-Structure/refs/heads/master/img/4.webp)
+![Another view of the sect grounds](img/4.webp)

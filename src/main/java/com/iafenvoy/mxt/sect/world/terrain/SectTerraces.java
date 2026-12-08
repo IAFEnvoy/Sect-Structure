@@ -144,13 +144,21 @@ public final class SectTerraces {
     }
 
     public static Range groupRange(List<PoolElementStructurePiece> pieces, SectTerrain.Ground terrain) {
+        return groupRange(pieces, terrain, MAX_CUT, MAX_FILL);
+    }
+
+    public static Range retreatRange(List<PoolElementStructurePiece> pieces, SectTerrain.Ground terrain) {
+        return groupRange(pieces, terrain, 12, 12);
+    }
+
+    private static Range groupRange(List<PoolElementStructurePiece> pieces, SectTerrain.Ground terrain, int cut, int fill) {
         int minimum = Integer.MIN_VALUE;
         int maximum = Integer.MAX_VALUE;
         int preferredTotal = 0;
         for (PoolElementStructurePiece piece : pieces) {
             BoundingBox bounds = piece.getBoundingBox();
             int deck = piece.getPosition().getY() + LargeSectStructure.DECK_HEIGHT;
-            Range range = range(bounds, deck, terrain);
+            Range range = range(bounds, deck, terrain, SAMPLE_STEP, shoreLimit(bounds, SHORE_SAMPLE_DIVISOR), cut, fill);
             minimum = Math.max(minimum, range.min());
             maximum = Math.min(maximum, range.max());
             if (minimum > maximum) return UNSUITABLE;

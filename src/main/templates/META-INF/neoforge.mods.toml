@@ -7,7 +7,7 @@ displayName="${mod_name}" #mandatory
 logoFile="logo.png"
 authors="IAFEnvoy"
 description='''
-Add Chinese-style sect structures.
+Add cultivation-style sect structures and dimensions.
 '''
 
 [[mixins]]

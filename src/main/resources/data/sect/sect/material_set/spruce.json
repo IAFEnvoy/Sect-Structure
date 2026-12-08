@@ -1,0 +1,7 @@
+{
+  "pillar": "minecraft:spruce_log",
+  "block": "minecraft:spruce_planks",
+  "slab": "minecraft:spruce_slab",
+  "stairs": "minecraft:spruce_stairs",
+  "fence": "minecraft:spruce_fence"
+}

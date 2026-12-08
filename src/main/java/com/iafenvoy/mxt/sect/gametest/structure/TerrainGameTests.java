@@ -232,6 +232,35 @@ public final class TerrainGameTests {
         helper.succeed();
     }
 
+    public static void buildingTerraceEdges(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos area = helper.absolutePos(BlockPos.ZERO).offset(448, 80, 512);
+        ChunkPos west = ChunkPos.containing(area);
+        BlockPos edge = new BlockPos(west.getMaxBlockX(), area.getY(), west.getMiddleBlockZ());
+        BlockPos mound = edge.east(), hollow = edge.west(4).south(2), water = edge.east(2).south(2);
+        BlockPos far = edge.east(11), outside = edge.east(14);
+        for (BlockPos column : List.of(mound, far, outside)) {
+            for (int y = -2; y < 8; y++)
+                level.setBlockAndUpdate(column.above(y), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(column.above(8), Blocks.SAND.defaultBlockState());
+        }
+        level.setBlockAndUpdate(hollow.below(6), Blocks.SANDSTONE.defaultBlockState());
+        level.setBlockAndUpdate(hollow.below(5), Blocks.SAND.defaultBlockState());
+        level.setBlockAndUpdate(water.below(), Blocks.SANDSTONE.defaultBlockState());
+        level.setBlockAndUpdate(water, Blocks.WATER.defaultBlockState());
+        SectTerraceEdge slope = SectTerraceEdge.building(BoundingBox.fromCorners(edge.west(8).north(), edge.south()), edge.getY());
+        SectTerraceEdge restored = new SectTerraceEdge(slope.createTag(StructurePieceSerializationContext.fromLevel(level)));
+        placeTestPieces(level, List.of(restored), edge);
+        helper.assertTrue(level.getBlockState(mound).is(Blocks.SAND) && level.isEmptyBlock(mound.above()),
+                "The high side must transition to the building and retain its sand surface across chunks");
+        helper.assertTrue(level.getBlockState(hollow).is(Blocks.SAND) && level.getBlockState(hollow.below()).is(Blocks.SANDSTONE),
+                "The low side must rise to the building and support its sand surface");
+        helper.assertTrue(level.getBlockState(far.above(7)).is(Blocks.SAND) && level.getBlockState(outside.above(8)).is(Blocks.SAND)
+                        && level.getBlockState(water).is(Blocks.WATER),
+                "The grade must taper at its perimeter and preserve water");
+        helper.succeed();
+    }
+
     public static void snowOnPaving(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         ChunkPos chunkPos = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO).offset(384, 80, 448));
@@ -252,8 +281,7 @@ public final class TerrainGameTests {
         level.setBlockAndUpdate(outside, Blocks.POLISHED_ANDESITE.defaultBlockState());
         Biome cold = level.registryAccess().lookupOrThrow(Registries.BIOME).getOrThrow(Biomes.SNOWY_PLAINS).value();
 
-        helper.assertFalse(cold.shouldSnow(level, deck.above()), "New snow must skip sect paving");
-        for (BlockPos control : List.of(garden, roof, outside)) {
+        for (BlockPos control : List.of(deck, garden, roof, outside)) {
             helper.assertTrue(cold.shouldSnow(level, control.above()), "Snow should still settle at " + control);
         }
         for (BlockPos surface : List.of(deck, garden, roof, outside)) {
@@ -261,8 +289,7 @@ public final class TerrainGameTests {
             BlockState state = Blocks.SNOW.defaultBlockState();
             level.setBlockAndUpdate(snow, state);
             state.randomTick(level, snow, RandomSource.create(0));
-            helper.assertTrue(surface.equals(deck) ? level.isEmptyBlock(snow) : level.getBlockState(snow).is(Blocks.SNOW),
-                    "Existing snow was not handled according to its surface at " + surface);
+            helper.assertTrue(level.getBlockState(snow).is(Blocks.SNOW), "Snow should remain on an unlit surface at " + surface);
         }
         helper.succeed();
     }

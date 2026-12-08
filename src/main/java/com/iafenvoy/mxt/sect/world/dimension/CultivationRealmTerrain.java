@@ -15,8 +15,7 @@ import java.util.function.Supplier;
  * Shared 2D height field in the noise router. The climate sampler also exposes it to structure biome checks.
  */
 public final class CultivationRealmTerrain implements DensityFunction.SimpleFunction {
-    public static final KeyDispatchDataCodec<CultivationRealmTerrain> CODEC = KeyDispatchDataCodec.of(
-            NoiseHolder.CODEC.fieldOf("seed_noise").xmap(CultivationRealmTerrain::new, t -> t.noise));
+    public static final KeyDispatchDataCodec<CultivationRealmTerrain> CODEC = KeyDispatchDataCodec.of(NoiseHolder.CODEC.fieldOf("seed_noise").xmap(CultivationRealmTerrain::new, t -> t.noise));
 
     private record PlanKey(long seed, CultivationRealmSettings settings) {
     }
@@ -36,8 +35,7 @@ public final class CultivationRealmTerrain implements DensityFunction.SimpleFunc
         this.plan = Suppliers.memoize(() -> {
             // RandomState wires this named noise to the world's seed before any chunk or locate query.
             long seed = Double.doubleToLongBits(noise.getValue(17, 41, -29));
-            return PLANS.asMap().computeIfAbsent(new PlanKey(seed, settings),
-                    key -> new CultivationRealmPlan(key.seed, key.settings));
+            return PLANS.asMap().computeIfAbsent(new PlanKey(seed, settings), key -> new CultivationRealmPlan(key.seed, key.settings));
         });
     }
 
@@ -64,8 +62,7 @@ public final class CultivationRealmTerrain implements DensityFunction.SimpleFunc
     // RandomState and NoiseChunk share equal density nodes, including repeated flat caches of this field.
     @Override
     public boolean equals(Object other) {
-        return other instanceof CultivationRealmTerrain terrain
-                && this.noise.equals(terrain.noise) && this.settings.equals(terrain.settings);
+        return other instanceof CultivationRealmTerrain terrain && this.noise.equals(terrain.noise) && this.settings.equals(terrain.settings);
     }
 
     @Override

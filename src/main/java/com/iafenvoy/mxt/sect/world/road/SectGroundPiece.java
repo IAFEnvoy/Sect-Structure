@@ -6,6 +6,7 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
@@ -88,11 +89,16 @@ public final class SectGroundPiece extends StructurePiece {
             }
     }
 
+    static int pavingUpdates(WorldGenLevel level) {
+        return level instanceof ServerLevel
+                ? Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE : Block.UPDATE_CLIENTS;
+    }
+
     static void prepareColumn(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int bottom, int deck, int top, boolean support) {
         if (support) fillDown(level, pos, x, z, bottom, Blocks.STONE_BRICKS, Blocks.STONE_BRICKS);
         for (int y = Math.max(deck + 1, level.getMinY()); y <= Math.min(top, level.getMaxY()); y++)
             if (!level.isEmptyBlock(pos.set(x, y, z)))
-                level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), pavingUpdates(level));
     }
 
     static void placePier(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int deck, Block shaft) {
@@ -107,7 +113,7 @@ public final class SectGroundPiece extends StructurePiece {
             if (state.is(material)) continue;
             if (state.isFaceSturdy(level, pos, Direction.UP) && state.getFluidState().isEmpty() && !state.is(BlockTags.LEAVES) && !state.is(BlockTags.LOGS))
                 break;
-            level.setBlock(pos, material.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos, material.defaultBlockState(), pavingUpdates(level));
         }
     }
 

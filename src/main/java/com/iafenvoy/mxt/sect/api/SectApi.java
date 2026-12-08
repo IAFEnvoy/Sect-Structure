@@ -33,13 +33,13 @@ public final class SectApi {
         ServerChunkCache chunks = level.getChunkSource();
         if (!(chunks.getGenerator() instanceof CultivationRealm)) return Optional.empty();
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(chunks.randomState().sampler());
-        return Optional.ofNullable(plan.plateAt(blockX, blockZ)).map(ContinentId::of);
+        return Optional.ofNullable(plan.plateAt(blockX, blockZ)).map(site -> ContinentId.of(site, level.dimension()));
     }
 
     /**
      * Returns an immutable snapshot with the same names and positions as the chart. Call on the server
      * thread and consume asynchronously. Planned entries can move or disappear as chunks are explored.
-     * An unknown continent or unsupported level yields an empty list.
+     * An unknown continent, a continent in another dimension or an unsupported level yields an empty list.
      */
     public static CompletableFuture<List<SectInfo>> sects(ServerLevel level, ContinentId continent) {
         return AtlasService.sects(level, continent);

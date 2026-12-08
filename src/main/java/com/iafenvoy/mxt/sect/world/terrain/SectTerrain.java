@@ -610,8 +610,9 @@ public final class SectTerrain {
         if (length == 1) return new int[]{startY};
         boolean crossing = false;
         for (boolean row : wet) crossing |= row;
+        boolean rough = !crossing && stepLimits != null && Arrays.stream(stepLimits).anyMatch(step -> step == 2);
         // Water approaches can choose their step offset. Track the previous step to leave a flat row between rises.
-        int states = crossing ? 2 : 1;
+        int states = crossing ? 2 : rough ? 3 : 1;
         long unreachable = Long.MAX_VALUE / 2;
         long stepCost = followGround ? 2 : 1L + length * (maxY - (long) minY + 2);
         byte[][] nextStep = new byte[length - 1][];
@@ -620,7 +621,7 @@ public final class SectTerrain {
             int step = stepLimits == null ? (row + 1) % 2 == 0 ? 1 : 0 : stepLimits[row + 1];
             if (crossing) {
                 if (!followGround) step = wet[row] && wet[row + 1] ? 0 : 1;
-                else if (wet[row] && wet[row + 1]) step = 0;
+                else step = wet[row] && wet[row + 1] ? 0 : Math.min(1, step);
             }
             int nextLow = lower[row + 1];
             int nextHigh = upper[row + 1];
@@ -634,11 +635,12 @@ public final class SectTerrain {
             for (int height = lower[row]; height <= upper[row]; height++) {
                 int index = (height - lower[row]) * states;
                 for (int previous = 0; previous < states; previous++) {
-                    int reach = previous == 0 ? step : 0;
+                    int reach = previous == 0 ? step : rough && previous == 1 ? Math.min(step, 1) : 0;
                     long best = unreachable;
                     for (int next = Math.max(nextLow, height - reach); next <= Math.min(nextHigh, height + reach); next++) {
                         int rise = Math.abs(next - height);
-                        long cost = nextCosts[(next - nextLow) * states + (crossing ? rise : 0)] + rise * stepCost;
+                        long cost = nextCosts[(next - nextLow) * states + (states > 1 ? rise : 0)]
+                                + rise * stepCost + (rise == 2 ? 10 : 0);
                         if (cost < best) {
                             best = cost;
                             nextStep[row][index + previous] = (byte) (next - height);
@@ -658,7 +660,7 @@ public final class SectTerrain {
             heights[row] = elevation;
             int step = nextStep[row][(elevation - lower[row]) * states + previous];
             elevation += step;
-            previous = crossing ? Math.abs(step) : 0;
+            previous = states > 1 ? Math.abs(step) : 0;
         }
         heights[length - 1] = endY;
         return heights;
@@ -690,6 +692,10 @@ public final class SectTerrain {
 
         default int waterDepth(int x, int z) {
             return Math.max(0, this.at(x, z) - this.solidAt(x, z));
+        }
+
+        default boolean allowsCountyBridge(int x, int z) {
+            return true;
         }
 
         default int roadHeight(int x, int z) {

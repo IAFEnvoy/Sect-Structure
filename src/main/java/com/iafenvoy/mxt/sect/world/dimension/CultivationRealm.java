@@ -1,10 +1,13 @@
 package com.iafenvoy.mxt.sect.world.dimension;
 
+import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.mixin.generation.CarvingMaskAccessor;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
-import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
+import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadPlans;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.HashCommon;
@@ -12,64 +15,63 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.chunk.CarvingMask;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
-import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
-import net.minecraft.world.level.levelgen.NoiseRouter;
-import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import org.jspecify.annotations.NonNull;
 
 import java.util.List;
 
 public final class CultivationRealm extends NoiseBasedChunkGenerator {
+    public static final ResourceKey<Level> DEFAULT_DIMENSION = ResourceKey.create(Registries.DIMENSION, Sect.id("cultivation"));
     public static final int DEFAULT_COUNTY_ROAD_MAX_DISTANCE = 2048;
-    public static final double DEFAULT_COUNTY_ROAD_CONNECTION_CHANCE = 0.8;
     public static final int DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT = 3;
-    public static final MapCodec<CultivationRealm> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+    public static final int DEFAULT_COUNTY_BRIDGE_MAX_LENGTH = 128;
+    public static final MapCodec<CultivationRealm> CODEC = RecordCodecBuilder.<CultivationRealm>mapCodec(i -> i.group(
             CultivationRealmBiomeSource.CODEC.forGetter(CultivationRealm::getBiomeSource),
             NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(g -> g.noiseSettings),
             CultivationRealmSettings.CODEC.forGetter(g -> g.geography),
             Codec.LONG.optionalFieldOf("salt", 0L).forGetter(CultivationRealm::salt),
-            Codec.intRange(0, 4096).optionalFieldOf("county_road_max_distance", DEFAULT_COUNTY_ROAD_MAX_DISTANCE)
-                    .forGetter(CultivationRealm::countyRoadMaxDistance),
-            Codec.doubleRange(0, 1).optionalFieldOf("county_road_connection_chance", DEFAULT_COUNTY_ROAD_CONNECTION_CHANCE)
-                    .forGetter(CultivationRealm::countyRoadConnectionChance),
-            Codec.intRange(1, 8).optionalFieldOf("county_road_candidate_limit", DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT)
-                    .forGetter(CultivationRealm::countyRoadCandidateLimit)
-    ).apply(i, CultivationRealm::new));
+            Codec.intRange(0, 4096).optionalFieldOf("county_road_max_distance", DEFAULT_COUNTY_ROAD_MAX_DISTANCE).forGetter(CultivationRealm::countyRoadMaxDistance),
+            Codec.intRange(1, 8).optionalFieldOf("county_road_candidate_limit", DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT).forGetter(CultivationRealm::countyRoadCandidateLimit),
+            Codec.intRange(0, 128).optionalFieldOf("county_bridge_max_length", DEFAULT_COUNTY_BRIDGE_MAX_LENGTH).forGetter(CultivationRealm::countyBridgeMaxLength)
+    ).apply(i, CultivationRealm::new)).validate(generator -> hasCultivationTerrain(generator.noiseSettings.value().noiseRouter().continents())
+            ? DataResult.success(generator) : DataResult.error(() ->
+            "Cultivation noise settings must use sect:cultivation_realm_terrain in noise_router.continents"));
 
     private final Holder<NoiseGeneratorSettings> noiseSettings;
     private final CultivationRealmSettings geography;
     private final long salt;
     private final int countyRoadMaxDistance;
-    private final double countyRoadConnectionChance;
     private final int countyRoadCandidateLimit;
+    private final int countyBridgeMaxLength;
 
-    private record Forecast(ChunkGeneratorStructureState state, SectForecast value) {
-    }
-
-    private volatile Forecast forecast;
-
-    private record Settlements(ChunkGeneratorStructureState state, CultivationSettlements plan) {
+    private record Settlements(RegistryAccess registries, ChunkGeneratorStructureState state,
+                               CultivationSettlements plan) {
     }
 
     private volatile Settlements settlements;
 
     private CultivationRealm(CultivationRealmBiomeSource biomes, Holder<NoiseGeneratorSettings> settings,
                              CultivationRealmSettings geography, long salt, int countyRoadMaxDistance,
-                             double countyRoadConnectionChance, int countyRoadCandidateLimit) {
+                             int countyRoadCandidateLimit, int countyBridgeMaxLength) {
         super(biomes, configure(settings, geography));
         this.noiseSettings = settings;
         this.geography = geography;
         this.salt = salt;
         this.countyRoadMaxDistance = countyRoadMaxDistance;
-        this.countyRoadConnectionChance = countyRoadConnectionChance;
         this.countyRoadCandidateLimit = countyRoadCandidateLimit;
+        this.countyBridgeMaxLength = countyBridgeMaxLength;
     }
 
     public long salt() {
@@ -80,16 +82,30 @@ public final class CultivationRealm extends NoiseBasedChunkGenerator {
         return this.countyRoadMaxDistance;
     }
 
-    public double countyRoadConnectionChance() {
-        return this.countyRoadConnectionChance;
-    }
-
     public int countyRoadCandidateLimit() {
         return this.countyRoadCandidateLimit;
     }
 
+    public int countyBridgeMaxLength() {
+        return this.countyBridgeMaxLength;
+    }
+
+    public CultivationRealm forRoadPlanning() {
+        return new CultivationRealm(this.getBiomeSource(), this.noiseSettings, this.geography, this.salt,
+                this.countyRoadMaxDistance, this.countyRoadCandidateLimit, this.countyBridgeMaxLength);
+    }
+
     public long saltedSeed(long worldSeed) {
         return this.salt == 0 ? worldSeed : HashCommon.murmurHash3(worldSeed ^ HashCommon.murmurHash3(this.salt));
+    }
+
+    private static boolean hasCultivationTerrain(DensityFunction continents) {
+        return switch (continents) {
+            case CultivationRealmTerrain ignored -> true;
+            case DensityFunctions.HolderHolder holder -> hasCultivationTerrain(holder.function().value());
+            case DensityFunctions.MarkerOrMarked marker -> hasCultivationTerrain(marker.wrapped());
+            default -> false;
+        };
     }
 
     private static Holder<NoiseGeneratorSettings> configure(Holder<NoiseGeneratorSettings> holder,
@@ -116,19 +132,19 @@ public final class CultivationRealm extends NoiseBasedChunkGenerator {
     }
 
     public SectForecast sectForecast(RegistryAccess registries, ChunkGeneratorStructureState state) {
-        Forecast cached = this.forecast;
-        if (cached != null && cached.state == state) return cached.value;
-        SectForecast value = new SectForecast(registries, state, this.getBiomeSource());
-        this.forecast = new Forecast(state, value);
-        return value;
+        return this.settlements(registries, state).forecast();
     }
 
     public CultivationSettlements settlements(RegistryAccess registries, ChunkGeneratorStructureState state) {
         Settlements cached = this.settlements;
-        if (cached != null && cached.state() == state) return cached.plan();
-        CultivationSettlements plan = new CultivationSettlements(this, registries, state);
-        this.settlements = new Settlements(state, plan);
-        return plan;
+        if (cached != null && cached.state() == state && cached.registries() == registries) return cached.plan();
+        synchronized (this) {
+            cached = this.settlements;
+            if (cached != null && cached.state() == state && cached.registries() == registries) return cached.plan();
+            CultivationSettlements plan = new CultivationSettlements(this, registries, state);
+            this.settlements = new Settlements(registries, state, plan);
+            return plan;
+        }
     }
 
     @Override
@@ -137,7 +153,40 @@ public final class CultivationRealm extends NoiseBasedChunkGenerator {
         super.createStructures(registries, state, structures, chunk, templates, dimension);
         if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures()) {
             this.settlements(registries, state).generate(chunk, templates);
-            CountyRoads.generate(this, registries, state, chunk, templates);
+            if (this.countyRoadMaxDistance != 0) CountyRoadPlans.generate(this, state, chunk, registries, templates);
+        }
+    }
+
+    @Override
+    public void applyCarvers(@NonNull WorldGenRegion region, long seed, @NonNull RandomState random,
+                             @NonNull BiomeManager biomes, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
+        if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION || SharedConstants.DEBUG_DISABLE_CARVERS
+                || !(random.sampler().continentalness() instanceof CultivationRealmTerrain)) {
+            super.applyCarvers(region, seed, random, biomes, structures, chunk);
+            return;
+        }
+        ChunkPos pos = chunk.getPos();
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(random.sampler());
+        CultivationRealmPlan.WaterColumn[] columns = new CultivationRealmPlan.WaterColumn[256];
+        boolean[] sampled = new boolean[256];
+        CarvingMask mask = ((ProtoChunk) chunk).getOrCreateCarvingMask();
+        CarvingMask.Mask previous = ((CarvingMaskAccessor) mask).sect$additionalMask();
+        mask.setAdditionalMask((x, y, z) -> {
+            if (previous.test(x, y, z)) return true;
+            if (y < CultivationRealmPlan.LOWEST_PLANNED_WATER - 1 || y >= CultivationRealmPlan.MAX_LAKE_LEVEL)
+                return false;
+            int index = (z & 15) * 16 + (x & 15);
+            if (!sampled[index]) {
+                columns[index] = plan.waterColumnAt(pos.getMinBlockX() + (x & 15), pos.getMinBlockZ() + (z & 15));
+                sampled[index] = true;
+            }
+            CultivationRealmPlan.WaterColumn water = columns[index];
+            return water != null && y >= water.bottom() - 1 && y < water.level();
+        });
+        try {
+            super.applyCarvers(region, seed, random, biomes, structures, chunk);
+        } finally {
+            mask.setAdditionalMask(previous);
         }
     }
 

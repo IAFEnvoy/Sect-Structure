@@ -4,19 +4,11 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
-import com.iafenvoy.mxt.sect.atlas.AtlasService;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
-import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
-import com.iafenvoy.mxt.sect.atlas.model.AtlasRoad;
-import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
+import com.iafenvoy.mxt.sect.atlas.model.*;
 import com.iafenvoy.mxt.sect.config.AtlasDisplaySettings.Element;
-import com.iafenvoy.mxt.sect.network.payload.AtlasCloseC2SPayload;
-import com.iafenvoy.mxt.sect.network.payload.AtlasEditC2SPayload;
-import com.iafenvoy.mxt.sect.network.payload.AtlasNeighbor;
+import com.iafenvoy.mxt.sect.network.payload.*;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
-import com.iafenvoy.mxt.sect.network.payload.AtlasSettlementViewC2SPayload;
-import com.iafenvoy.mxt.sect.network.payload.AtlasSheetS2CPayload;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -34,8 +26,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
 import org.joml.Matrix3x2fStack;
@@ -61,10 +53,11 @@ public final class ContinentMapScreen extends Screen {
     private final byte[] pixels;
     private final String language;
     private final List<MapLabelLayout.Domain> domainAnchors;
+    private final AtlasBorders borders;
     private @Nullable AtlasHighlight highlight;
     private @Nullable List<MapLabelLayout.Label> placedLabels;
 
-    private enum Layer {SECTS, PINS, DOMAIN_NAMES, SECT_NAMES, DIRECTIONS, PLAYER, COUNTIES, ROADS}
+    private enum Layer {SECTS, PINS, DOMAIN_NAMES, SECT_NAMES, DIRECTIONS, PLAYER, COUNTIES, VILLAGES, ROADS}
 
     private static final EnumSet<Layer> SHOWN_LAYERS = EnumSet.allOf(Layer.class);
     private final List<LegendToggle> legendToggles = new ArrayList<>();
@@ -82,17 +75,19 @@ public final class ContinentMapScreen extends Screen {
 
     private final Map<Key, AtlasMarker> markers = new LinkedHashMap<>();
     private final Set<AtlasRoad> roads = new HashSet<>();
-    private final Map<Edge, RoadPreview> estimatedRoads = new HashMap<>();
-    private final Map<Edge, List<AtlasRoadSegment>> confirmedRoads = new HashMap<>();
+    private final Map<Edge, RoadPreview> roadPreviews = new HashMap<>();
+    private final Map<Edge, AtlasRoadCoverage> roadCoverage = new HashMap<>();
+    private final Map<Long, AtlasFootprint> villages = new TreeMap<>();
     private int recordedSects;
     private final Map<Integer, byte[]> surveys = new HashMap<>();
     private @Nullable List<AtlasMarker> visibleMarkers;
     private @Nullable List<ScreenFootprint> visibleFootprints;
     private static final int INK = 0xff493b2b, FADED = 0xff776349, RED = 0xff9c4434;
     private static final int HIDDEN = 0xff77736e;
-    private static final int COUNTY_INK = 0xff813e2d, ROAD_INK = 0xff995b32;
+    private static final int COUNTY_INK = 0xff813e2d, VILLAGE_INK = 0xff795731, ROAD_INK = 0xff995b32;
     private static final int DISTRICT_SEAM = 32;
     private static final int TERRAIN_ROW_HEIGHT = 10, DETAILS_HEIGHT = 32;
+    private static final int PLANNING_DOTS = 6, PLANNING_DOT_TICKS = 5;
     private static final Identifier TEXTURE = Sect.id("dynamic/continent_sheet"),
             HIGHLIGHT = Sect.id("dynamic/continent_highlight"),
             PAPER = Sect.id("textures/gui/atlas_paper.png"),
@@ -105,6 +100,8 @@ public final class ContinentMapScreen extends Screen {
     private boolean uploaded, dragging, editing, existing;
     private boolean settingsOpen;
     private @Nullable AtlasSettlementViewC2SPayload settlementView;
+    private boolean loading;
+    private int loadingTicks;
     private int unchangedViewTicks;
     private int editX, editZ;
     private EditBox label;
@@ -124,6 +121,7 @@ public final class ContinentMapScreen extends Screen {
         this.pixels = pixels;
         this.language = language;
         this.domainAnchors = MapLabelLayout.domains(pixels, sheet.domains().size());
+        this.borders = new AtlasBorders(pixels);
         this.fitLand();
         View view = stack == null ? null : VIEWS.getIfPresent(stack);
         if (view != null && view.id().equals(sheet.id())) {
@@ -199,15 +197,25 @@ public final class ContinentMapScreen extends Screen {
     }
 
     void update(List<AtlasMarker> updates) {
+        boolean villagesChanged = false;
         for (AtlasMarker mark : updates) {
             boolean pin = mark.kind() == AtlasMarker.PIN;
-            boolean sect = !pin && mark.kind() != AtlasMarker.COUNTY && !mark.isDistrict();
+            boolean village = mark.kind() == AtlasMarker.VILLAGE;
+            boolean sect = !pin && !village && mark.kind() != AtlasMarker.COUNTY && !mark.isDistrict();
             long position = pin ? ((long) mark.x() << 32) | Integer.toUnsignedLong(mark.z()) : mark.root();
             Key key = new Key(position, mark.kind());
+            if (village) {
+                if (mark.removed()) villagesChanged |= this.villages.remove(mark.root()) != null;
+                else if (mark.footprint().isPresent()) {
+                    AtlasFootprint bounds = mark.footprint().get();
+                    villagesChanged |= !bounds.equals(this.villages.put(mark.root(), bounds));
+                }
+            }
             if (mark.removed()) {
                 if (this.markers.remove(key) != null && sect) this.recordedSects--;
             } else if (this.markers.put(key, mark) == null && sect) this.recordedSects++;
         }
+        if (villagesChanged) this.roadPreviews.forEach(this::updateRoadCoverage);
         this.visibleMarkers = null;
         this.visibleFootprints = null;
         this.placedLabels = null;
@@ -222,15 +230,25 @@ public final class ContinentMapScreen extends Screen {
     void updateRoadPreviews(List<RoadPreview> routes) {
         for (RoadPreview route : routes) {
             Edge edge = Edge.between(route.county(), route.destination());
-            if (route.confirmed()) {
-                this.estimatedRoads.remove(edge);
-                if (route.segments().isEmpty()) this.confirmedRoads.remove(edge);
-                else this.confirmedRoads.put(edge, route.segments());
-            } else if (!this.confirmedRoads.containsKey(edge)) {
-                if (route.segments().isEmpty()) this.estimatedRoads.remove(edge);
-                else this.estimatedRoads.put(edge, route);
+            if (route.segments().isEmpty() && route.forecast().isEmpty()) {
+                this.roadPreviews.remove(edge);
+                this.roadCoverage.remove(edge);
+                continue;
             }
+            this.roadPreviews.put(edge, route);
+            this.updateRoadCoverage(edge, route);
         }
+    }
+
+    private void updateRoadCoverage(Edge edge, RoadPreview route) {
+        this.roadCoverage.put(edge, AtlasRoadCoverage.forDisplay(route.segments(), route.forecast(), route.pavedChunks(),
+                route.surveyed(), this.villages.values()));
+    }
+
+    void setLoading(boolean loading) {
+        if (this.loading && !loading) this.settlementView = null;
+        if (!this.loading && loading) this.loadingTicks = 0;
+        this.loading = loading;
     }
 
     private static Component tr(String key, Object... args) {
@@ -262,31 +280,32 @@ public final class ContinentMapScreen extends Screen {
         boolean hovering = !this.editing && !this.dragging && this.inside(mx, my);
         Direction target = hovering ? this.directionAt(mx, my) : null;
         AtlasMarker hit = hovering && target == null ? this.hit(mx, my) : null;
-        int hoveredDomain = -1;
+        int hoveredOwner = -1;
         if (hovering && target == null) {
             int owner = hit == null ? this.ownerAt(this.worldX(mx), this.worldZ(my)) : this.ownerAt(hit.x(), hit.z());
-            if (this.domainName(owner) != null)
-                hoveredDomain = owner - ContinentCartography.FIRST_DOMAIN;
+            if (this.domainName(owner) != null) hoveredOwner = owner;
         }
+        int hoveredDomain = hoveredOwner < 0 ? -1 : hoveredOwner - ContinentCartography.FIRST_DOMAIN;
         g.blit(TEXTURE, this.x0, this.y0, this.x0 + this.side, this.y0 + this.side, u0, u1, v0, v1);
-        if (hoveredDomain >= 0) {
+        if (hoveredOwner >= 0) {
             if (this.highlight == null) {
                 this.highlight = new AtlasHighlight(this.pixels);
                 this.minecraft.getTextureManager().register(HIGHLIGHT, this.highlight.texture());
             }
-            this.highlight.select(hoveredDomain + ContinentCartography.FIRST_DOMAIN);
+            this.highlight.select(hoveredOwner);
             g.blit(HIGHLIGHT, this.x0, this.y0, this.x0 + this.side, this.y0 + this.side, u0, u1, v0, v1);
         }
         g.outline(this.x0 - 1, this.y0 - 1, this.side + 2, this.side + 2, 0xff8c795c);
         g.enableScissor(this.x0, this.y0, this.x0 + this.side, this.y0 + this.side);
+        this.borders.draw(g, this.x0, this.y0, this.side, this.u, this.v, this.zoom, hoveredOwner);
         this.drawFootprints(g, hit);
         if (this.roadsVisible()) this.drawRoads(g);
         this.drawLabels(g, hoveredDomain, hit);
         for (AtlasMarker m : this.visibleMarks()) {
-            if (m.footprint().isPresent()) continue;
+            if (m.footprint().isPresent() && m.kind() != AtlasMarker.VILLAGE) continue;
             int x = this.screenX(m.x()), z = this.screenZ(m.z());
             if (m == hit) {
-                int radius = m.kind() == AtlasMarker.PIN || m.kind() == AtlasMarker.COUNTY ? 6 : 3 + m.displayKind();
+                int radius = m.kind() == AtlasMarker.VILLAGE || m.kind() == AtlasMarker.PIN || m.kind() == AtlasMarker.COUNTY ? 6 : 3 + m.displayKind();
                 g.fill(x - radius, z - 6, x + radius + 1, z + 6, 0xfff9d995);
                 g.outline(x - radius, z - 6, 2 * radius + 1, 12, 0xffa85029);
             }
@@ -297,7 +316,7 @@ public final class ContinentMapScreen extends Screen {
                 arrow(g, direction.x(), direction.y(), direction.rotation(), direction == target ? 10 : 8, .5f);
         }
         LocalPlayer p = this.minecraft.player;
-        if (p != null && p.level().dimension().equals(AtlasService.DIMENSION) && SHOWN_LAYERS.contains(Layer.PLAYER)) {
+        if (p != null && p.level().dimension().equals(this.sheet.id().dimension()) && SHOWN_LAYERS.contains(Layer.PLAYER)) {
             int px = this.screenX(p.getBlockX()), pz = this.screenZ(p.getBlockZ());
             if (this.inside(px, pz)) arrow(g, px, pz, facingRotation(p.getYRot()), 8, 0);
         }
@@ -333,18 +352,8 @@ public final class ContinentMapScreen extends Screen {
                     FADED,
                     false);
         super.extractRenderState(g, mx, my, delta);
-        if (target != null) {
-            AtlasNeighbor neighbor = target.neighbor();
-            MutableComponent name = Component.literal(neighbor.name().localized(this.language));
-            long distance = Math.round(Math.hypot(neighbor.dx(), neighbor.dz()));
-            g.setTooltipForNextFrame(this.font, List.of(name, tr("direction_distance", distance)), Optional.empty(), mx, my, null);
-        } else if (hit != null) {
+        if (hit != null && hit.kind() != AtlasMarker.PIN)
             g.setTooltipForNextFrame(this.font, this.markerTooltip(hit), Optional.empty(), mx, my, null);
-        } else if (hoveredDomain >= 0 && this.domainNamesVisible()) {
-            String name = this.sheet.domains().get(hoveredDomain).localized(this.language);
-            if (!this.showsPlaceDetails() || this.font.width(name) > this.pageRight - this.rail)
-                g.setTooltipForNextFrame(this.font, Component.literal(name), mx, my);
-        }
     }
 
     private boolean roadsVisible() {
@@ -363,18 +372,24 @@ public final class ContinentMapScreen extends Screen {
         return element.zoom().shows(this.zoom, this.fittedZoom);
     }
 
-    private boolean countyForecastZoom() {
-        return Math.nextUp(this.zoom) >= this.fittedZoom * 5.0625 && this.blocksPerPixel() <= 24;
-    }
-
     @Override
     public void tick() {
         super.tick();
-        if (!this.countyForecastZoom() || this.dragging || this.editing) return;
-        int half = Math.min(8192, (int) Math.ceil(this.side * this.blocksPerPixel() / 2 / 512) * 512 + 1536);
+        if (this.loading) this.loadingTicks = (this.loadingTicks + 1) % (PLANNING_DOTS * PLANNING_DOT_TICKS);
+        if (this.dragging || this.editing) return;
+        int layers = 0;
+        if (SHOWN_LAYERS.contains(Layer.SECTS))
+            for (int tier = 1; tier <= 4; tier++) if (this.shows(Element.sect(tier))) layers |= 1 << (tier - 1);
+        if (SHOWN_LAYERS.contains(Layer.COUNTIES) && this.shows(Element.PREDICTED_COUNTIES))
+            layers |= AtlasSettlementViewC2SPayload.COUNTIES;
+        if (SHOWN_LAYERS.contains(Layer.ROADS) && this.shows(Element.PREDICTED_ROADS))
+            layers |= AtlasSettlementViewC2SPayload.ROADS;
+        if (layers == 0) return;
+        int half = Math.min(Math.min(131072, 2 * this.sheet.reach() + 2048),
+                (int) Math.ceil(this.side * this.blocksPerPixel() / 2 / 512) * 512 + 512);
         int x = Math.floorDiv(this.worldX(this.x0 + this.side / 2.0), 512) * 512 + 256;
         int z = Math.floorDiv(this.worldZ(this.y0 + this.side / 2.0), 512) * 512 + 256;
-        AtlasSettlementViewC2SPayload view = new AtlasSettlementViewC2SPayload(this.sheet.id(), x, z, half);
+        AtlasSettlementViewC2SPayload view = new AtlasSettlementViewC2SPayload(this.sheet.id(), x, z, half, layers);
         if (!view.equals(this.settlementView)) {
             this.settlementView = view;
             this.unchangedViewTicks = 0;
@@ -397,7 +412,7 @@ public final class ContinentMapScreen extends Screen {
         Map<Key, List<AtlasMarker>> groups = new LinkedHashMap<>();
         ArrayList<AtlasMarker> legacy = new ArrayList<>();
         for (AtlasMarker marker : this.markers.values()) {
-            if (marker.footprint().isEmpty() || !this.showsMarker(marker)) continue;
+            if (marker.kind() == AtlasMarker.VILLAGE || marker.footprint().isEmpty() || !this.showsMarker(marker)) continue;
             if (marker.isDistrict() && marker.campusRoot().isEmpty()) {
                 legacy.add(marker);
             } else {
@@ -465,28 +480,14 @@ public final class ContinentMapScreen extends Screen {
     private void drawRoads(GuiGraphicsExtractor g) {
         int left = this.worldX(this.x0), right = this.worldX(this.x0 + this.side);
         int top = this.worldZ(this.y0), bottom = this.worldZ(this.y0 + this.side);
-        if (this.shows(Element.PREDICTED_ROADS)) {
-            boolean countiesShown = SHOWN_LAYERS.contains(Layer.COUNTIES) && this.shows(Element.PREDICTED_COUNTIES);
-            Set<Long> visibleCounties = new HashSet<>();
-            if (countiesShown) for (AtlasMarker marker : this.visibleMarks())
-                if (marker.kind() == AtlasMarker.COUNTY) visibleCounties.add(marker.root());
-            for (RoadPreview route : this.estimatedRoads.values()) {
-                if (this.routeEndShown(route.county(), visibleCounties, countiesShown)
-                        && this.routeEndShown(route.destination(), visibleCounties, countiesShown))
-                    this.drawRoute(g, route.segments(), left, right, top, bottom, 0x80995b32);
-            }
-        }
+        if (this.shows(Element.PREDICTED_ROADS))
+            for (var coverage : this.roadCoverage.values())
+                this.drawRoute(g, coverage.unpaved(), left, right, top, bottom, 0x80995b32);
         if (this.shows(Element.ROADS)) {
-            for (List<AtlasRoadSegment> segments : this.confirmedRoads.values())
-                this.drawRoute(g, segments, left, right, top, bottom, ROAD_INK);
+            for (var coverage : this.roadCoverage.values())
+                this.drawRoute(g, coverage.paved(), left, right, top, bottom, ROAD_INK);
             this.drawRoads(g, this.roads, left, right, top, bottom, ROAD_INK);
         }
-    }
-
-    private boolean routeEndShown(long county, Set<Long> visibleCounties, boolean countiesShown) {
-        AtlasMarker marker = this.markers.get(new Key(county, AtlasMarker.COUNTY));
-        return marker != null && (!countiesShown || marker.footprint().isPresent() || visibleCounties.contains(county)
-                || !this.inside(this.screenX(marker.x()), this.screenZ(marker.z())));
     }
 
     private void drawRoute(GuiGraphicsExtractor g, List<AtlasRoadSegment> segments, int left, int right, int top, int bottom, int ink) {
@@ -500,8 +501,14 @@ public final class ContinentMapScreen extends Screen {
             float length = (float) Math.hypot(dx, dz);
             pose.pushMatrix();
             pose.translate(x + 0.5f, z + 0.5f).rotate((float) Math.atan2(dz, dx));
-            pose.translate(-0.5f, -0.5f).scale(length + 1, 1);
-            g.fill(0, 0, 1, 1, ink);
+            pose.translate(-0.5f, -0.5f);
+            if (segment.ferry()) {
+                for (int offset = 0; offset <= length; offset += 7)
+                    g.fill(offset, 0, Math.min(offset + 4, (int) length + 1), 1, ink);
+            } else {
+                pose.scale(length + 1, 1);
+                g.fill(0, 0, 1, 1, ink);
+            }
             pose.popMatrix();
         }
     }
@@ -565,21 +572,17 @@ public final class ContinentMapScreen extends Screen {
     }
 
     private List<Component> markerTooltip(AtlasMarker mark) {
-        MutableComponent coords = Component.literal(mark.x() + ", " + mark.z());
-        if (mark.kind() == AtlasMarker.PIN) return List.of(Component.literal(mark.label()), coords);
+        Component coords = Component.literal(mark.x() + ", " + mark.z());
+        if (mark.kind() == AtlasMarker.VILLAGE)
+            return List.of(mark.name().<Component>map(name -> Component.literal(name.localized(this.language))).orElseGet(() -> tr("village")), coords);
         boolean county = mark.kind() == AtlasMarker.COUNTY;
-        Component scale = tr(county ? "county" : mark.fallback() ? "sect_retreat" : "sect." + mark.displayKind());
-        AtlasName domain = this.domainNamesVisible() ? this.domainName(this.ownerAt(mark.x(), mark.z())) : null;
-        Component details =
-                domain == null
-                        ? scale
-                        : scale.copy().append(" · ").append(domain.localized(this.language));
-        ArrayList<Component> lines = new ArrayList<>(4);
+        Component type = tr(county ? "county" : mark.fallback() ? "sect_retreat" : "sect." + mark.displayKind());
+        Component scale = mark.estimated() ? Component.literal("* ").append(type) : type;
+        ArrayList<Component> lines = new ArrayList<>(3);
         if (county ? this.shows(Element.COUNTY_NAMES)
                 : SHOWN_LAYERS.contains(Layer.SECT_NAMES) && this.shows(Element.SECT_NAMES))
             mark.name().ifPresent(name -> lines.add(Component.literal(name.localized(this.language))));
-        lines.add(details);
-        if (mark.estimated()) lines.add(tr("sect_estimated"));
+        lines.add(scale);
         lines.add(coords);
         return lines;
     }
@@ -617,7 +620,7 @@ public final class ContinentMapScreen extends Screen {
         List<AtlasMarker> marks = this.visibleMarks();
         for (AtlasMarker mark : marks) {
             int x = this.screenX(mark.x()), z = this.screenZ(mark.z());
-            int radius = mark.kind() == AtlasMarker.PIN ? 3 : mark.kind() == AtlasMarker.COUNTY ? 5 : 2 + mark.displayKind();
+            int radius = mark.kind() == AtlasMarker.PIN || mark.kind() == AtlasMarker.VILLAGE ? 4 : mark.kind() == AtlasMarker.COUNTY ? 5 : 2 + mark.displayKind();
             layout.reserveIcon(x, z, radius);
         }
         for (AtlasMarker mark : marks) {
@@ -630,7 +633,9 @@ public final class ContinentMapScreen extends Screen {
             else if (mark.kind() == AtlasMarker.COUNTY && this.shows(Element.COUNTY_NAMES)) {
                 String name = mark.name().map(value -> value.localized(this.language)).orElseGet(() -> tr("county").getString());
                 layout.sideMarker(mark, this.fitText(name, this.side / 2), this.screenX(mark.x()), this.screenZ(mark.z()));
-            }
+            } else if (mark.kind() == AtlasMarker.VILLAGE && this.shows(Element.VILLAGE_NAMES))
+                mark.name().ifPresent(name -> layout.sideMarker(mark, this.fitText(name.localized(this.language), this.side / 2),
+                        this.screenX(mark.x()), this.screenZ(mark.z())));
         }
         if (this.domainNamesVisible()) this.placeDomainLabels(layout);
         if (SHOWN_LAYERS.contains(Layer.SECT_NAMES) && this.shows(Element.SECT_NAMES))
@@ -717,6 +722,7 @@ public final class ContinentMapScreen extends Screen {
                 case DIRECTIONS -> tr("directions");
                 case PLAYER -> tr("player");
                 case COUNTIES -> tr("county");
+                case VILLAGES -> tr("village");
                 case ROADS -> tr("roads");
             });
             this.layer = layer;
@@ -728,6 +734,7 @@ public final class ContinentMapScreen extends Screen {
                 case DIRECTIONS -> tr("directions_hint");
                 case PLAYER -> tr("player_hint");
                 case COUNTIES -> tr("county_hint");
+                case VILLAGES -> tr("village_hint");
                 case ROADS -> tr("roads_hint");
             }));
         }
@@ -756,6 +763,7 @@ public final class ContinentMapScreen extends Screen {
                 case PLAYER ->
                         g.text(ContinentMapScreen.this.font, "▲", x + 1, y + 1, shown ? 0xff1d625c : HIDDEN, false);
                 case COUNTIES -> drawMark(g, x + 4, iconY, AtlasMarker.COUNTY, false, shown ? COUNTY_INK : HIDDEN);
+                case VILLAGES -> drawMark(g, x + 4, iconY, AtlasMarker.VILLAGE, false, shown ? VILLAGE_INK : HIDDEN);
                 case ROADS -> g.fill(x, iconY, x + 9, iconY + 1, shown ? ROAD_INK : HIDDEN);
             }
             g.text(ContinentMapScreen.this.font, ContinentMapScreen.this.fitText(this.getMessage().getString(), this.getWidth() - 12), x + 12, y + 1, color, false);
@@ -769,55 +777,76 @@ public final class ContinentMapScreen extends Screen {
     }
 
     private void legend(GuiGraphicsExtractor g, int mx, int my, int hoveredDomain) {
-        g.text(this.font, tr("legend"), this.rail, this.y0 + 4, INK, false);
-        if (this.terrainLegendY() + this.legendSpacing() <= this.zoomY()) this.drawTerrainLegend(g, mx, my);
-        if (this.inside(mx, my) && this.showsPlaceDetails()) {
-            int x = this.worldX(mx), z = this.worldZ(my);
-            int px = this.pixel(x, this.sheet.centerX()), pz = this.pixel(z, this.sheet.centerZ());
-            int i = 2 * (pz * ContinentCartography.WIDTH + px);
-            int owner = this.pixels[i];
-            byte[] tile = this.surveys.get((pz / 32) * 16 + px / 32);
-            int biome = tile == null ? 0 : tile[(pz % 32) * 32 + px % 32];
-            if (biome > 0 && biome <= this.sheet.biomes().size()) {
-                Identifier id = this.sheet.biomes().get(biome - 1);
-                g.text(
-                        this.font,
-                        this.fitText(
-                                Component.translatableWithFallback(id.toLanguageKey("biome"), id.toString()).getString(),
-                                this.pageRight - this.rail),
-                        this.rail,
-                        this.zoomY() - DETAILS_HEIGHT + 1,
-                        INK,
-                        false);
-            }
-            AtlasName domain = this.domainName(owner);
-            if (domain == null || this.domainNamesVisible()) {
-                String name = domain != null ? domain.localized(this.language)
-                        : tr(owner == ContinentCartography.ISLAND ? "island" : owner == ContinentCartography.SHELF ? "shelf" : "ocean").getString();
-                int color = domain != null && owner - ContinentCartography.FIRST_DOMAIN == hoveredDomain ? RED : INK;
-                g.text(this.font, this.fitText(name, this.pageRight - this.rail), this.rail, this.zoomY() - 21, color, false);
-            }
-            g.text(
-                    this.font,
-                    this.font.plainSubstrByWidth(x + ", " + z, this.pageRight - this.rail),
-                    this.rail,
-                    this.zoomY() - 11,
-                    FADED,
-                    false);
-        }
+        if (this.loading) this.drawPlanningStatus(g);
+        else g.text(this.font, tr("legend"), this.rail, this.y0 + 4, INK, false);
+        int terrainBottom = this.zoomY() - DETAILS_HEIGHT;
+        if (this.inside(mx, my) && this.showsPlaceDetails())
+            terrainBottom = this.drawPlaceDetails(g, this.worldX(mx), this.worldZ(my), hoveredDomain);
+        if (this.terrainLegendY() + this.legendSpacing() <= this.zoomY())
+            this.drawTerrainLegend(g, mx, my,
+                    this.terrainLegendY() + (AtlasInk.LAND.length + 1) * TERRAIN_ROW_HEIGHT > terrainBottom);
         g.text(this.font, "N", this.x0 + 7, this.y0 + 4, INK, false);
         int ax = this.x0 + 9, ay = this.y0 + 16;
         g.fill(ax, ay - 3, ax + 1, ay + 5, INK);
         g.fill(ax - 1, ay - 1, ax + 2, ay + 1, INK);
     }
 
-    private void drawTerrainLegend(GuiGraphicsExtractor g, int mx, int my) {
-        boolean compact = !this.showsTerrainLabels();
+    private int drawPlaceDetails(GuiGraphicsExtractor g, int x, int z, int hoveredDomain) {
+        int px = this.pixel(x, this.sheet.centerX()), pz = this.pixel(z, this.sheet.centerZ());
+        int owner = this.pixels[2 * (pz * ContinentCartography.WIDTH + px)];
+        int width = this.pageRight - this.rail, coordsY = this.zoomY() - 11;
+        AtlasName domain = this.domainName(owner);
+        List<FormattedCharSequence> lines = List.of();
+        if (domain == null || this.domainNamesVisible()) {
+            Component name = domain == null
+                    ? tr(owner == ContinentCartography.ISLAND ? "island" : owner == ContinentCartography.SHELF ? "shelf" : "ocean")
+                    : Component.literal(domain.localized(this.language));
+            lines = this.font.split(name, width);
+        }
+        int nameHeight = Math.max(1, lines.size()) * TERRAIN_ROW_HEIGHT;
+        int nameSpace = coordsY - this.terrainLegendY() - 2 * TERRAIN_ROW_HEIGHT - 1;
+        float scale = Math.min(1, nameSpace / (float) nameHeight);
+        int nameY = coordsY - Math.round(nameHeight * scale);
+        if (!lines.isEmpty()) {
+            int color = domain != null && owner - ContinentCartography.FIRST_DOMAIN == hoveredDomain ? RED : INK;
+            var pose = g.pose();
+            pose.pushMatrix();
+            pose.translate(this.rail, nameY).scale(scale);
+            for (int i = 0; i < lines.size(); i++)
+                g.text(this.font, lines.get(i), 0, i * TERRAIN_ROW_HEIGHT, color, false);
+            pose.popMatrix();
+        }
+        byte[] tile = this.surveys.get((pz / 32) * 16 + px / 32);
+        int biome = tile == null ? 0 : tile[(pz % 32) * 32 + px % 32];
+        if (biome > 0 && biome <= this.sheet.biomes().size()) {
+            Identifier id = this.sheet.biomes().get(biome - 1);
+            String name = Component.translatableWithFallback(id.toLanguageKey("biome"), id.toString()).getString();
+            g.text(this.font, this.fitText(name, width), this.rail, nameY - TERRAIN_ROW_HEIGHT, INK, false);
+        }
+        g.text(this.font, this.font.plainSubstrByWidth(x + ", " + z, width), this.rail, coordsY, FADED, false);
+        return nameY - TERRAIN_ROW_HEIGHT - 1;
+    }
+
+    private void drawPlanningStatus(GuiGraphicsExtractor g) {
+        Component status = tr("loading");
+        int textWidth = this.font.width(status);
+        int dotWidth = this.font.width(".");
+        float scale = Math.min(1, (this.pageRight - this.rail) / (float) (textWidth + PLANNING_DOTS * dotWidth));
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(this.rail, this.y0 + 4).scale(scale);
+        g.text(this.font, status, 0, 0, FADED, false);
+        int dots = 1 + this.loadingTicks / PLANNING_DOT_TICKS;
+        for (int i = 0; i < dots; i++) g.text(this.font, ".", textWidth + i * dotWidth, 0, FADED, false);
+        pose.popMatrix();
+    }
+
+    private void drawTerrainLegend(GuiGraphicsExtractor g, int mx, int my, boolean compact) {
         for (int i = 0; i <= AtlasInk.LAND.length; i++) {
             int x = this.rail + (compact ? i * 12 : 0), y = this.terrainLegendY() + (compact ? 0 : i * TERRAIN_ROW_HEIGHT);
             boolean boundary = i == AtlasInk.LAND.length;
             Component text = tr(boundary ? "boundary" : "theme." + i);
-            if (boundary) g.fill(x, y + 3, x + 7, y + 4, 0xff997651);
+            if (boundary) g.fill(x, y + 3, x + 7, y + 4, AtlasBorders.INK);
             else {
                 g.fill(x, y + 1, x + 7, y + 7, 0xff000000 | AtlasInk.LAND[i]);
                 g.outline(x, y + 1, 7, 6, 0xff968064);
@@ -836,10 +865,6 @@ public final class ContinentMapScreen extends Screen {
 
     private int terrainLegendY() {
         return this.y0 + 21 + this.legendToggles.size() * this.legendSpacing();
-    }
-
-    private boolean showsTerrainLabels() {
-        return this.terrainLegendY() + (AtlasInk.LAND.length + 1) * TERRAIN_ROW_HEIGHT <= this.zoomY() - DETAILS_HEIGHT;
     }
 
     private boolean showsPlaceDetails() {
@@ -879,7 +904,7 @@ public final class ContinentMapScreen extends Screen {
 
     private static void mark(GuiGraphicsExtractor g, int x, int y, int kind, boolean estimated) {
         drawMark(g, x, y, kind, estimated, kind == 0 ? RED : kind == AtlasMarker.COUNTY
-                ? estimated ? 0xffae795a : COUNTY_INK : estimated ? 0xff8c6a46 : INK);
+                ? estimated ? 0xffae795a : COUNTY_INK : kind == AtlasMarker.VILLAGE ? VILLAGE_INK : estimated ? 0xff8c6a46 : INK);
     }
 
     private static void drawMark(GuiGraphicsExtractor g, int x, int y, int kind, boolean estimated, int ink) {
@@ -893,6 +918,12 @@ public final class ContinentMapScreen extends Screen {
             g.fill(x - 1, y - 4, x + 2, y - 2, ink);
             g.fill(x + 3, y - 4, x + 5, y - 2, ink);
             g.fill(x, y + 1, x + 1, y + 4, 0xfff5e4bd);
+        } else if (kind == AtlasMarker.VILLAGE) {
+            g.fill(x - 2, y, x + 3, y + 4, ink);
+            g.fill(x - 3, y - 1, x + 4, y, ink);
+            g.fill(x - 2, y - 2, x + 3, y - 1, ink);
+            g.fill(x - 1, y - 3, x + 2, y - 2, ink);
+            g.fill(x, y + 2, x + 1, y + 4, 0xfff5e4bd);
         } else {
             int w = 1 + kind;
             g.fill(x - w, y - 1, x + w + 1, y, ink);
@@ -915,10 +946,11 @@ public final class ContinentMapScreen extends Screen {
             int x = this.screenX(m.x()), z = this.screenZ(m.z());
             if (!this.inside(x, z)) continue;
             if (pin) pins.add(m);
-            else candidates.add(new PlacedMarker(m, x, z, county ? m.estimated() ? 12 : 8 : 6));
+            else candidates.add(new PlacedMarker(m, x, z, county ? 8 : 6));
         }
         candidates.sort(Comparator.comparing((PlacedMarker pos) -> pos.marker().estimated())
-                .thenComparingInt(pos -> -pos.marker().displayKind()).thenComparingLong(pos -> pos.marker().root()));
+                .thenComparingInt(pos -> pos.marker().kind() == AtlasMarker.VILLAGE ? 0 : -pos.marker().displayKind())
+                .thenComparingLong(pos -> pos.marker().root()));
         List<PlacedMarker> placed = new ArrayList<>();
         for (PlacedMarker candidate : candidates) {
             if (placed.stream().anyMatch(other -> {
@@ -936,6 +968,8 @@ public final class ContinentMapScreen extends Screen {
         if (marker.kind() == AtlasMarker.PIN) return this.pinsVisible();
         if (marker.kind() == AtlasMarker.COUNTY)
             return SHOWN_LAYERS.contains(Layer.COUNTIES) && this.shows(marker.estimated() ? Element.PREDICTED_COUNTIES : Element.COUNTIES);
+        if (marker.kind() == AtlasMarker.VILLAGE)
+            return SHOWN_LAYERS.contains(Layer.VILLAGES) && this.shows(Element.VILLAGES);
         return SHOWN_LAYERS.contains(Layer.SECTS) && this.shows(Element.sect(marker.displayKind()));
     }
 
@@ -943,7 +977,7 @@ public final class ContinentMapScreen extends Screen {
         AtlasMarker best = null;
         double nearest = 30;
         for (AtlasMarker m : this.visibleMarks()) {
-            if (m.footprint().isPresent()) continue;
+            if (m.footprint().isPresent() && m.kind() != AtlasMarker.VILLAGE) continue;
             double dx = x - this.screenX(m.x()), dz = y - this.screenZ(m.z()), d = dx * dx + dz * dz;
             if (d <= nearest) {
                 nearest = d;

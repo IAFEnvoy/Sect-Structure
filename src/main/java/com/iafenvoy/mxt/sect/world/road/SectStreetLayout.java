@@ -40,6 +40,16 @@ public final class SectStreetLayout {
     }
 
     public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved, Set<Direction> throughRoads) {
+        return fit(context, layout, district, terrain, reserved, throughRoads, false);
+    }
+
+    public static Optional<StructurePiecesBuilder> fitRetreat(Structure.GenerationContext context, List<StructurePiece> core, SectTerrain.Ground terrain) {
+        return fit(context, core, false, terrain, List.of(), Set.of(), true);
+    }
+
+    private static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district,
+                                                        SectTerrain.Ground terrain, List<BoundingBox> reserved, Set<Direction> throughRoads,
+                                                        boolean retreat) {
         if (layout.isEmpty() || !(layout.getFirst() instanceof PoolElementStructurePiece root)) return Optional.empty();
         Map<PoolElementStructurePiece, List<Port>> ports = new LinkedHashMap<>();
         Map<BlockPos, Port> byPosition = new HashMap<>();
@@ -70,7 +80,7 @@ public final class SectStreetLayout {
                 continue;
             }
             OptionalInt streetShift = district && group.size() == 1 ? campusStreetShift(ports.get(piece), byPosition, omitted, terrain) : OptionalInt.empty();
-            OptionalInt shift = terraceShift(context, group, terrain, streetShift);
+            OptionalInt shift = terraceShift(context, group, terrain, streetShift, retreat);
             if (shift.isEmpty()) {
                 if (district || group.stream().allMatch(SectStreetLayout::isSideLot)) {
                     omitted.addAll(group);
@@ -101,7 +111,7 @@ public final class SectStreetLayout {
             fittedStreets = fitted.get();
         } while (omitted.size() > removed || byPosition.size() < openPorts);
 
-        if (!district && ports.get(root).stream().map(port -> port.neighbor(byPosition)).flatMap(Optional::stream)
+        if (!district && !retreat && ports.get(root).stream().map(port -> port.neighbor(byPosition)).flatMap(Optional::stream)
                 .noneMatch(peer -> peer.owner().getElement() instanceof SectStreetElement
                         && !omitted.contains(peer.owner()))) {
             return Optional.empty();
@@ -136,6 +146,8 @@ public final class SectStreetLayout {
                 result.addPiece(piece);
                 if (district)
                     result.addPiece(new SectTerraceEdge(bounds, bounds.minY() + LargeSectStructure.DECK_HEIGHT));
+                else
+                    result.addPiece(SectTerraceEdge.building(bounds, originalY + shift + LargeSectStructure.DECK_HEIGHT));
             }
             placed.add(template);
             if (template.getElement() instanceof SectStreetElement) continue;
@@ -176,11 +188,13 @@ public final class SectStreetLayout {
     }
 
     public static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group, SectTerrain.Ground terrain) {
-        return terraceShift(context, group, terrain, OptionalInt.empty());
+        return terraceShift(context, group, terrain, OptionalInt.empty(), false);
     }
 
-    private static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group, SectTerrain.Ground terrain, OptionalInt preferredShift) {
-        SectTerraces.Range range = SectTerraces.groupRange(group.stream().filter(piece -> !isPlazaDetail(piece)).toList(), terrain);
+    private static OptionalInt terraceShift(Structure.GenerationContext context, List<PoolElementStructurePiece> group,
+                                            SectTerrain.Ground terrain, OptionalInt preferredShift, boolean retreat) {
+        List<PoolElementStructurePiece> platforms = group.stream().filter(piece -> !isPlazaDetail(piece)).toList();
+        SectTerraces.Range range = retreat ? SectTerraces.retreatRange(platforms, terrain) : SectTerraces.groupRange(platforms, terrain);
         int minimum = group.stream().mapToInt(member -> context.heightAccessor().getMinY() - member.getBoundingBox().minY()).max().orElseThrow();
         int maximum = group.stream().mapToInt(member -> context.heightAccessor().getMaxY() - member.getBoundingBox().maxY()).min().orElseThrow();
         int low = Math.max(range.min(), minimum);

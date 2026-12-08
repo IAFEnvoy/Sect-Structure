@@ -5,6 +5,8 @@ import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.mixin.generation.NoiseBasedChunkGeneratorAccessor;
 import com.iafenvoy.mxt.sect.mixin.generation.NoiseChunkAccessor;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealm;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.world.level.ChunkPos;
@@ -52,6 +54,14 @@ final class SectTerrainColumns implements SectTerrain.Ground {
     public int waterDepth(int x, int z) {
         Heights heights = this.heights(x, z);
         return Math.max(0, heights.surface() - heights.floor());
+    }
+
+    @Override
+    public boolean allowsCountyBridge(int x, int z) {
+        if (!(this.context.chunkGenerator() instanceof CultivationRealm)) return true;
+        CultivationRealmPlan.Column column = CultivationRealmTerrain.plan(this.context.randomState().sampler()).sample(x, z);
+        return !column.inlandLake() && column.zone() != CultivationRealmPlan.Zone.SHALLOW_SEA
+                && column.zone() != CultivationRealmPlan.Zone.ENDLESS_SEA;
     }
 
     private Heights heights(int x, int z) {

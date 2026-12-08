@@ -13,6 +13,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -61,26 +62,30 @@ public final class ContinentCompassItem extends Item {
 
     private void use(ServerPlayer player, ItemStack stack) {
         ServerLevel level = player.level();
+        ContinentId id = this.automatic ? null : stack.get(SectDataComponents.CONTINENT);
+        if (id != null && !id.dimension().equals(level.dimension())) {
+            player.sendOverlayMessage(text("bound_dimension", id.dimension().identifier().toString()));
+            return;
+        }
         if (!AtlasService.supported(level)) {
             player.sendOverlayMessage(text("wrong_dimension"));
             return;
         }
         CultivationRealmPlan plan = AtlasService.plan(level);
-        ContinentId id = stack.get(SectDataComponents.CONTINENT);
         boolean binding = !this.automatic && id == null;
         int x = player.getBlockX(), z = player.getBlockZ();
         Site site = this.automatic ? nearest(player, plan, x, z)
                 : binding ? AtlasService.nearbyContinent(x, z, plan) : boundSite(plan, id);
         if (site == null) {
-            setTarget(stack, null);
+            setTarget(stack, level.dimension(), null);
             player.sendOverlayMessage(text(this.automatic ? "no_neighbor" : binding ? "no_continent" : "missing"));
             return;
         }
-        setTarget(stack, site);
+        setTarget(stack, level.dimension(), site);
         AtlasName name = continentName(level, site, plan);
         if (!this.automatic) nameCompass(stack, name);
         if (binding) {
-            stack.set(SectDataComponents.CONTINENT, ContinentId.of(site));
+            stack.set(SectDataComponents.CONTINENT, ContinentId.of(site, level.dimension()));
             level.playSound(null, player.blockPosition(), SoundEvents.LODESTONE_COMPASS_LOCK, SoundSource.PLAYERS, 1, 1);
             player.sendOverlayMessage(text("bound", name.zh(), name.en()));
         } else {
@@ -92,19 +97,23 @@ public final class ContinentCompassItem extends Item {
     @Override
     public void inventoryTick(@NonNull ItemStack stack, @NonNull ServerLevel level, @NonNull Entity owner, @Nullable EquipmentSlot slot) {
         if (!(owner instanceof ServerPlayer player)) return;
-        if (!AtlasService.supported(level)) {
-            if (this.automatic) setTarget(stack, null);
+        if (this.automatic) {
+            if (!AtlasService.supported(level)) setTarget(stack, level.dimension(), null);
+            else if ((level.getGameTime() + player.getId()) % UPDATE_INTERVAL == 0)
+                setTarget(stack, level.dimension(), nearest(player, AtlasService.plan(level), player.getBlockX(), player.getBlockZ()));
             return;
         }
         if ((level.getGameTime() + player.getId()) % UPDATE_INTERVAL != 0) return;
-        CultivationRealmPlan plan = AtlasService.plan(level);
-        if (this.automatic) setTarget(stack, nearest(player, plan, player.getBlockX(), player.getBlockZ()));
-        else {
-            ContinentId id = stack.get(SectDataComponents.CONTINENT);
-            Site site = boundSite(plan, id);
-            setTarget(stack, site);
-            if (site != null) nameCompass(stack, continentName(level, site, plan));
+        ContinentId id = stack.get(SectDataComponents.CONTINENT);
+        ServerLevel targetLevel = id == null ? level : level.getServer().getLevel(id.dimension());
+        if (!AtlasService.supported(targetLevel)) {
+            setTarget(stack, level.dimension(), null);
+            return;
         }
+        CultivationRealmPlan plan = AtlasService.plan(targetLevel);
+        Site site = boundSite(plan, id);
+        setTarget(stack, targetLevel.dimension(), site);
+        if (site != null) nameCompass(stack, continentName(targetLevel, site, plan));
     }
 
     private static @Nullable Site boundSite(CultivationRealmPlan plan, @Nullable ContinentId id) {
@@ -120,20 +129,20 @@ public final class ContinentCompassItem extends Item {
         return target;
     }
 
-    private static void setTarget(ItemStack stack, @Nullable Site site) {
+    private static void setTarget(ItemStack stack, ResourceKey<Level> dimension, @Nullable Site site) {
         LodestoneTracker current = stack.get(DataComponents.LODESTONE_TRACKER);
         if (site == null) {
             if (current != null) stack.remove(DataComponents.LODESTONE_TRACKER);
             return;
         }
         BlockPos position = new BlockPos((int) site.centerX(), CultivationRealmPlan.SEA, (int) site.centerZ());
-        GlobalPos target = GlobalPos.of(AtlasService.DIMENSION, position);
+        GlobalPos target = GlobalPos.of(dimension, position);
         if (current == null || current.tracked() || current.target().filter(target::equals).isEmpty())
             stack.set(DataComponents.LODESTONE_TRACKER, new LodestoneTracker(Optional.of(target), false));
     }
 
     private static AtlasName continentName(ServerLevel level, Site site, CultivationRealmPlan plan) {
-        return AtlasNamingData.get(level).continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site), plan);
+        return AtlasNamingData.get(level).continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan);
     }
 
     private static void nameCompass(ItemStack stack, AtlasName name) {
@@ -147,7 +156,7 @@ public final class ContinentCompassItem extends Item {
         else if (!stack.has(SectDataComponents.CONTINENT)) lines.accept(text("bind_hint"));
         else if (display.shows(SectDataComponents.CONTINENT.get())) {
             ContinentId id = stack.get(SectDataComponents.CONTINENT);
-            lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z()));
+            lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z(), id.dimension().identifier().toString()));
         }
     }
 

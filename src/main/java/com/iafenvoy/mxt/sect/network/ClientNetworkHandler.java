@@ -42,4 +42,8 @@ final class ClientNetworkHandler {
     static void handleAtlasRoadPreviews(AtlasRoadPreviewsS2CPayload payload, IPayloadContext context) {
         AtlasClient.updateRoadPreviews(payload.id(), payload.routes());
     }
+
+    static void handleAtlasLoading(AtlasLoadingS2CPayload payload, IPayloadContext context) {
+        AtlasClient.setLoading(payload.id(), payload.loading());
+    }
 }

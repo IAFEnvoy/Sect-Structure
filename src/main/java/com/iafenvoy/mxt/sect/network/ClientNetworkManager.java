@@ -20,5 +20,6 @@ public final class ClientNetworkManager {
         event.register(AtlasSurveyS2CPayload.TYPE, ClientNetworkHandler::handleAtlasSurvey);
         event.register(AtlasRoadsS2CPayload.TYPE, ClientNetworkHandler::handleAtlasRoads);
         event.register(AtlasRoadPreviewsS2CPayload.TYPE, ClientNetworkHandler::handleAtlasRoadPreviews);
+        event.register(AtlasLoadingS2CPayload.TYPE, ClientNetworkHandler::handleAtlasLoading);
     }
 }

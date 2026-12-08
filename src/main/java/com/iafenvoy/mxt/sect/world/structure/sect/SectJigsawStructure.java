@@ -6,14 +6,14 @@ import com.iafenvoy.mxt.sect.world.road.SectStreetLayout;
 import com.iafenvoy.mxt.sect.world.structure.SectJigsawStart;
 import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
-import net.minecraft.world.level.levelgen.structure.Structure;
-import net.minecraft.world.level.levelgen.structure.StructureType;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.levelgen.structure.*;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import org.jspecify.annotations.NonNull;
@@ -46,12 +46,13 @@ public final class SectJigsawStructure extends Structure {
         return this.findLayout(context);
     }
 
-    Optional<GenerationStub> findLayout(GenerationContext context) {
+    public Optional<GenerationStub> findLayout(GenerationContext context) {
         GenerationContext jigsawContext = context.biomeSource() instanceof CultivationRealmBiomeSource ? context
                 : new GenerationContext(context.registryAccess(), context.chunkGenerator(), context.biomeSource(),
                 context.randomState(), context.structureTemplateManager(), context.random(), context.seed(),
                 context.chunkPos(), context.heightAccessor(),
-                biome -> context.validBiome().test(biome) && CultivationSiting.permitsPrimaryBiome(context, biome));
+                biome -> context.validBiome().test(biome) && !biome.is(Biomes.FOREST)
+                        && CultivationSiting.permitsPrimaryBiome(context, biome));
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -72,6 +73,24 @@ public final class SectJigsawStructure extends Structure {
         return Optional.empty();
     }
 
+    Optional<PiecesContainer> findRetreatLayout(GenerationContext context) {
+        SectTerrain.Ground terrain = SectTerrain.ground(context);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Optional<GenerationStub> start = this.jigsaw.findValidGenerationPoint(context);
+            if (start.isEmpty()) return Optional.empty();
+            List<StructurePiece> core = SectRetreats.core(context, start.get().getPiecesBuilder().build().pieces());
+            if (core.isEmpty()) continue;
+            Optional<PiecesContainer> fitted = SectStreetLayout.fitRetreat(context, core, terrain).map(StructurePiecesBuilder::build)
+                    .filter(pieces -> {
+                        BoundingBox bounds = builtBounds(pieces);
+                        return SectStructureSpacing.clearCity(context, bounds)
+                                && LargeSectStructure.clearOfDistricts(context, List.of(bounds), 0);
+                    });
+            if (fitted.isPresent()) return fitted;
+        }
+        return Optional.empty();
+    }
+
     private void build(GenerationContext context, SectTerrain.Ground terrain, SectStructureSpacing spacing, GenerationStub first, int attempts, StructurePiecesBuilder builder) {
         Optional<GenerationStub> candidate = Optional.of(first);
         for (int attempt = 0; attempt < attempts && candidate.isPresent(); attempt++) {
@@ -86,9 +105,14 @@ public final class SectJigsawStructure extends Structure {
 
     private static Optional<StructurePiecesBuilder> fit(GenerationContext context, SectTerrain.Ground terrain, SectStructureSpacing spacing, GenerationStub stub) {
         return SectStreetLayout.fit(context, stub.getPiecesBuilder().build().pieces(), false, terrain).filter(pieces -> {
-            BoundingBox bounds = pieces.getBoundingBox();
+            BoundingBox bounds = builtBounds(pieces.build());
             return spacing.clear(List.of(bounds)) && LargeSectStructure.clearOfDistricts(context, bounds);
         });
+    }
+
+    private static BoundingBox builtBounds(PiecesContainer pieces) {
+        return BoundingBox.encapsulatingBoxes(pieces.pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge))
+                .map(StructurePiece::getBoundingBox).toList()).orElseThrow();
     }
 
     @Override

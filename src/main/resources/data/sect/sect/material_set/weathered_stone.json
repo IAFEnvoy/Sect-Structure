@@ -1,0 +1,13 @@
+{
+  "pillar": "minecraft:chiseled_stone_bricks",
+  "block": "minecraft:stone_bricks",
+  "slab": "minecraft:stone_brick_slab",
+  "stairs": "minecraft:stone_brick_stairs",
+  "fence": "minecraft:dark_oak_fence",
+  "weathered_blocks": [
+    "minecraft:cracked_stone_bricks",
+    "minecraft:mossy_stone_bricks",
+    "minecraft:cobblestone",
+    "minecraft:dirt_path"
+  ]
+}

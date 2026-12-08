@@ -2,6 +2,7 @@ package com.iafenvoy.mxt.sect.gametest.structure;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -51,7 +52,8 @@ public final class JigsawGameTests {
             Set<String> families = templates(start.getPieces());
             helper.assertTrue(families.containsAll(required),
                     "Missing " + id + " main axis for seed " + seed + ": " + families);
-            BoundingBox bounds = start.getBoundingBox();
+            BoundingBox bounds = BoundingBox.encapsulatingBoxes(start.getPieces().stream()
+                    .filter(piece -> !(piece instanceof SectTerraceEdge)).map(StructurePiece::getBoundingBox).toList()).orElseThrow();
             largest = Math.max(largest, Math.max(bounds.getXSpan(), bounds.getZSpan()));
             if (id.equals("small")) {
                 helper.assertTrue(largest <= 109 && start.getPieces().stream().filter(piece ->

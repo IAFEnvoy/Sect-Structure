@@ -7,8 +7,10 @@ import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSpreadPlacement;
+import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
-import com.iafenvoy.mxt.sect.world.structure.sect.SectJigsawStructure;
+import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -20,10 +22,14 @@ import net.minecraft.world.level.levelgen.structure.BuiltinStructureSets;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import org.jspecify.annotations.Nullable;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.function.Predicate;
 
 /**
@@ -35,55 +41,137 @@ public final class CountySiting {
     private static final int WALL_RADIUS = 56;
     private static final int RADIUS = WALL_RADIUS + CityStructure.TEMPLATE_APPROACH_LENGTH + CityStructure.OUTER_APPROACH_LENGTH;
     private static final int REFERENCE_RADIUS = 8 * 16;
+    private static final int MAX_CELLS_PER_AXIS = 400;
     private static final List<ChunkPos> OFFSETS = List.of(new ChunkPos(0, 0), new ChunkPos(-2, 0), new ChunkPos(2, 0),
             new ChunkPos(0, -2), new ChunkPos(0, 2), new ChunkPos(-2, -2), new ChunkPos(2, -2),
             new ChunkPos(-2, 2), new ChunkPos(2, 2));
 
-    private record Grid(RandomSpreadStructurePlacement placement, List<Structure> structures, boolean sect) {
+    private record Key(Structure county, ChunkPos root) {
     }
 
-    private record Key(Structure county, ChunkPos root) {
+    private record SurveyKey(Structure county, RandomSpreadStructurePlacement placement,
+                             CultivationRealmPlan.Site site) {
     }
 
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmBiomeSource biomes;
     private final CultivationRealmPlan geography;
     private final Predicate<BoundingBox> clearOfDistricts;
-    private final List<Grid> grids;
+    private final SectForecast sects;
+    private final List<RandomSpreadStructurePlacement> vanilla;
     private final Cache<Key, Optional<BlockPos>> sites = CacheBuilder.newBuilder().maximumSize(4096).build();
+    private final Cache<SurveyKey, CountyBelts> surveys = CacheBuilder.newBuilder().maximumSize(12).build();
 
-    public CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes) {
-        this(registries, state, biomes, CultivationRealmTerrain.plan(state.randomState().sampler()));
+    public CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects) {
+        this(registries, state, biomes, sects, CultivationRealmTerrain.plan(state.randomState().sampler()));
     }
 
     CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes,
-                 CultivationRealmPlan geography) {
+                 SectForecast sects, CultivationRealmPlan geography) {
         this.state = state;
         this.biomes = biomes;
         this.geography = geography;
         this.clearOfDistricts = SectForecast.districtClearance(registries, state, biomes, geography);
-        this.grids = state.possibleStructureSets().stream()
-                .filter(set -> set.value().placement() instanceof RandomSpreadStructurePlacement)
-                .map(CountySiting::grid).filter(grid -> !grid.structures().isEmpty()).toList();
+        this.sects = sects;
+        this.vanilla = state.possibleStructureSets().stream()
+                .filter(set -> set.is(BuiltinStructureSets.VILLAGES) || set.is(BuiltinStructureSets.PILLAGER_OUTPOSTS))
+                .map(Holder::value).map(StructureSet::placement).filter(RandomSpreadStructurePlacement.class::isInstance)
+                .map(RandomSpreadStructurePlacement.class::cast).toList();
     }
 
-    private static Grid grid(Holder<StructureSet> set) {
-        boolean vanilla = set.is(BuiltinStructureSets.VILLAGES) || set.is(BuiltinStructureSets.PILLAGER_OUTPOSTS);
-        return new Grid((RandomSpreadStructurePlacement) set.value().placement(), set.value().structures().stream()
-                .map(entry -> entry.structure().value()).filter(structure -> vanilla || structure instanceof SectJigsawStructure)
-                .toList(), !vanilla);
+    SectClusters clusters(CultivationRealmPlan.Site site) {
+        return this.sects.clusters(this.geography, site);
     }
 
-    public Optional<BlockPos> at(Structure county, ChunkPos root) {
+    private Optional<BlockPos> at(Structure county, ChunkPos root) {
         return this.sites.asMap().computeIfAbsent(new Key(county, root), ignored -> this.select(county, root));
+    }
+
+    public Optional<BlockPos> plannedAt(Holder<Structure> county, ChunkPos root) {
+        for (StructurePlacement placement : this.state.getPlacementsForStructure(county)) {
+            if (!placement.isStructureChunk(this.state, root.x(), root.z())) continue;
+            if (!(placement instanceof RandomSpreadStructurePlacement spread)) return this.at(county.value(), root);
+            CultivationRealmPlan.Site site = this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
+            if (site == null) return Optional.empty();
+            SurveyKey key = new SurveyKey(county.value(), spread, site);
+            CountyBelts planned = this.surveys.getIfPresent(key);
+            // Avoid scanning a whole continent when the first root checked cannot host a county.
+            if (planned == null && this.at(county.value(), root).isPresent()) planned = this.survey(key);
+            BlockPos position = planned == null ? null : planned.counties().get(root.pack());
+            if (position != null) return Optional.of(position);
+        }
+        return Optional.empty();
+    }
+
+    Map<Long, BlockPos> survey(Holder<Structure> county, CultivationRealmPlan.Site site) {
+        Map<Long, BlockPos> result = new HashMap<>();
+        for (StructurePlacement placement : this.state.getPlacementsForStructure(county))
+            if (placement instanceof RandomSpreadStructurePlacement spread)
+                result.putAll(this.survey(new SurveyKey(county.value(), spread, site)).counties());
+        return Map.copyOf(result);
+    }
+
+    List<CountyBelts.Site> ringNeighbors(Holder<Structure> county, CultivationRealmPlan.Site site, ChunkPos root) {
+        return this.state.getPlacementsForStructure(county).stream()
+                .filter(RandomSpreadStructurePlacement.class::isInstance).map(RandomSpreadStructurePlacement.class::cast)
+                .filter(placement -> placement.isStructureChunk(this.state, root.x(), root.z()))
+                .flatMap(placement -> this.survey(new SurveyKey(county.value(), placement, site)).ringNeighbors(root.pack()).stream())
+                .distinct().toList();
+    }
+
+    List<Map.Entry<Long, BlockPos>> nearby(Holder<Structure> county, CultivationRealmPlan.Site site, BlockPos center, int distance) {
+        return this.state.getPlacementsForStructure(county).stream()
+                .filter(RandomSpreadStructurePlacement.class::isInstance).map(RandomSpreadStructurePlacement.class::cast)
+                .flatMap(placement -> this.survey(new SurveyKey(county.value(), placement, site)).nearby(center, distance).stream())
+                .distinct().toList();
+    }
+
+    private CountyBelts survey(SurveyKey plan) {
+        return this.surveys.asMap().computeIfAbsent(plan, key -> {
+            CultivationRealmPlan.Site site = key.site();
+            RandomSpreadStructurePlacement placement = key.placement();
+            SectClusters clusters = this.clusters(site);
+            int target = Integer.MAX_VALUE;
+            if (placement instanceof CultivationSpreadPlacement spread) {
+                target = (int) Math.round(clusters.roots().size() * spread.countyToSectRatio());
+                if (target == 0) return CountyBelts.EMPTY;
+            }
+            int centerX = (int) site.centerX() >> 4, centerZ = (int) site.centerZ() >> 4;
+            int radius = Math.ceilDiv(site.reach(), 16), spacing = placement.spacing();
+            int cellStride = Math.max(1, Math.ceilDiv(2 * radius, spacing * MAX_CELLS_PER_AXIS));
+            int minX = Math.floorDiv(centerX - radius, spacing), minZ = Math.floorDiv(centerZ - radius, spacing);
+            int maxX = Math.floorDiv(centerX + radius, spacing), maxZ = Math.floorDiv(centerZ + radius, spacing);
+            Map<Long, BlockPos> found = new HashMap<>();
+            long seed = this.state.getLevelSeed();
+            for (int z = minZ; z <= maxZ; z += cellStride) {
+                if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+                for (int x = minX; x <= maxX; x += cellStride) {
+                    int gridX = x, gridZ = z;
+                    if (cellStride > 1) {
+                        long order = HashCommon.murmurHash3(seed ^ ChunkPos.pack(x, z));
+                        gridX += Math.floorMod((int) order, Math.min(cellStride, maxX - x + 1));
+                        gridZ += Math.floorMod((int) (order >>> 32), Math.min(cellStride, maxZ - z + 1));
+                    }
+                    ChunkPos root = placement.getPotentialStructureChunk(seed, gridX * spacing, gridZ * spacing);
+                    if (!placement.isStructureChunk(this.state, root.x(), root.z())
+                            || !site.equals(this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ())))
+                        continue;
+                    this.at(key.county(), root).ifPresent(position -> found.put(root.pack(), position));
+                }
+            }
+            return CountyBelts.select(found, clusters, target);
+        });
     }
 
     private Optional<BlockPos> select(Structure county, ChunkPos root) {
         CultivationRealmPlan.Site continent = this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
-        if (continent == null) return Optional.empty();
+        if (continent == null || this.geography.mainlandAt(root.getMiddleBlockX(), root.getMiddleBlockZ()) == null)
+            return Optional.empty();
+        SectClusters clusters = this.clusters(continent);
         for (ChunkPos offset : OFFSETS) {
             int x = root.getMinBlockX() + offset.x() * 16, z = root.getMinBlockZ() + offset.z() * 16;
             if (Math.abs(x) >= Level.MAX_LEVEL_SIZE - RADIUS || Math.abs(z) >= Level.MAX_LEVEL_SIZE - RADIUS) continue;
+            if (clusters.belt(new BlockPos(x, 0, z), CountyBelts.BOUNDARY_CLEARANCE) == null) continue;
             CultivationRealmPlan.Column center = this.geography.sample(x, z);
             if (!continent.equals(center.continent()) || !dry(center)
                     || !county.biomes().contains(this.biomes.biomeForZone(center.zone()))) continue;
@@ -106,9 +194,9 @@ public final class CountySiting {
                 CultivationRealmPlan.Column column = this.geography.sample(x + dx, z + dz);
                 int floor = (int) Math.floor(column.floor());
                 if (!dry(column)) {
-                    if (!column.inlandLake() || floor < CultivationRealmPlan.INLAND_LAKE_LEVEL - 3 || ++shallow > 2)
+                    if (!column.inlandLake() || floor < column.lakeLevel() - 3 || ++shallow > 2)
                         return null;
-                    low = Math.max(low, CultivationRealmPlan.INLAND_LAKE_LEVEL + 1);
+                    low = Math.max(low, column.lakeLevel() + 1);
                 }
                 low = Math.max(low, floor - MAX_CUT);
                 high = Math.min(high, floor + MAX_FILL);
@@ -129,28 +217,22 @@ public final class CountySiting {
     }
 
     static boolean dry(CultivationRealmPlan.Column column) {
-        return column.floor() >= CultivationRealmPlan.SEA
-                && (!column.inlandLake() || column.floor() >= CultivationRealmPlan.INLAND_LAKE_LEVEL);
+        return column.waterLevel() == 0;
     }
 
     private boolean clear(BlockPos center) {
         BoundingBox city = BoundingBox.fromCorners(center, center).inflatedBy(RADIUS, 0, RADIUS);
         BoundingBox reserved = city.inflatedBy(SectStructureSpacing.COUNTY_SECT_BUFFER, 0, SectStructureSpacing.COUNTY_SECT_BUFFER);
         long seed = this.state.getLevelSeed();
-        for (Grid grid : this.grids) {
-            BoundingBox search = (grid.sect() ? reserved : city).inflatedBy(REFERENCE_RADIUS, 0, REFERENCE_RADIUS);
-            RandomSpreadStructurePlacement placement = grid.placement();
+        BoundingBox search = city.inflatedBy(REFERENCE_RADIUS, 0, REFERENCE_RADIUS);
+        for (RandomSpreadStructurePlacement placement : this.vanilla) {
             int cell = placement.spacing() * 16;
             for (int x = Math.floorDiv(search.minX(), cell); x <= Math.floorDiv(search.maxX(), cell); x++) {
                 for (int z = Math.floorDiv(search.minZ(), cell); z <= Math.floorDiv(search.maxZ(), cell); z++) {
                     ChunkPos root = placement.getPotentialStructureChunk(seed, x * placement.spacing(), z * placement.spacing());
                     if (!search.intersects(root.getMinBlockX(), root.getMinBlockZ(), root.getMaxBlockX(), root.getMaxBlockZ())
                             || !placement.isStructureChunk(this.state, root.x(), root.z())) continue;
-                    // A local sect or a complete small-sect fallback is confined to the root's reference area.
-                    if (grid.sect() ? grid.structures().stream().anyMatch(structure ->
-                            ((SectJigsawStructure) structure).siting().allows(seed, root, this.geography))
-                            : CultivationSiting.permitsNaturalStructure(seed, root, this.geography))
-                        return false;
+                    if (CultivationSiting.permitsNaturalStructure(seed, root, this.geography)) return false;
                 }
             }
         }

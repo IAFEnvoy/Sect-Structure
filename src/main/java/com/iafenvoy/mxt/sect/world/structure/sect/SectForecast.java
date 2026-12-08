@@ -1,9 +1,12 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -45,6 +48,7 @@ public final class SectForecast {
     private final CultivationRealmBiomeSource biomes;
     private final List<Grid> grids;
     private final SectDomainSects domainSects;
+    private final Cache<CultivationRealmPlan.Site, SectClusters> clusters = CacheBuilder.newBuilder().maximumSize(16).build();
 
     public static Predicate<BoundingBox> districtClearance(RegistryAccess registries, ChunkGeneratorStructureState state,
                                                            CultivationRealmBiomeSource biomes, CultivationRealmPlan geography) {
@@ -109,27 +113,29 @@ public final class SectForecast {
         return this.grids.stream().anyMatch(grid -> grid.placement.isStructureChunk(this.state, root.x(), root.z()));
     }
 
-    List<Candidate> at(ChunkPos root, CultivationRealmPlan plan) {
-        ArrayList<Candidate> entries = new ArrayList<>(2);
-        for (Grid grid : this.grids) {
-            if (!grid.placement.isStructureChunk(this.state, root.x(), root.z())) continue;
-            Tier tier = grid.entry.tier;
-            Candidate candidate = tier == Tier.LARGE || tier == Tier.ENORMOUS
-                    ? this.domainSects.at(this.state.getLevelSeed(), plan, this.biomes, root)
-                    : this.estimate(plan, root, grid.entry);
-            if (candidate != null && candidate.tier == tier && !entries.contains(candidate)) entries.add(candidate);
-        }
-        return entries;
+    public @Nullable Candidate at(ChunkPos root, CultivationRealmPlan plan) {
+        if (!this.mayStartAt(root)) return null;
+        CultivationRealmPlan.Site site = plan.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
+        return site == null ? null : this.clusters(plan, site).roots().get(root);
     }
 
     public List<Candidate> survey(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
+        return this.clusters(plan, site).roots().values().stream()
+                .sorted(Comparator.comparing(Candidate::tier).thenComparingInt(c -> c.root.x()).thenComparingInt(c -> c.root.z())).toList();
+    }
+
+    public SectClusters clusters(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
+        return this.clusters.asMap().computeIfAbsent(site, _ -> this.planClusters(plan, site));
+    }
+
+    private SectClusters planClusters(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
         int minX = SectionPos.blockToSectionCoord((int) site.centerX() - site.reach());
         int minZ = SectionPos.blockToSectionCoord((int) site.centerZ() - site.reach());
         int maxX = SectionPos.blockToSectionCoord((int) site.centerX() + site.reach());
         int maxZ = SectionPos.blockToSectionCoord((int) site.centerZ() + site.reach());
         int margin = Level.MAX_LEVEL_SIZE - 16;
         long seed = this.state.getLevelSeed();
-        ArrayList<Candidate> result = new ArrayList<>(this.domainSects.select(seed, plan, this.biomes, site).values());
+        ArrayList<SectClusters.Proposal> result = new ArrayList<>();
         EnumMap<Tier, Set<ChunkPos>> seen = new EnumMap<>(Tier.class);
         for (Grid grid : this.grids) {
             if (grid.entry.tier == Tier.LARGE || grid.entry.tier == Tier.ENORMOUS) continue;
@@ -147,24 +153,27 @@ public final class SectForecast {
                     if (Math.abs(bx) >= margin || Math.abs(bz) >= margin
                             || dx * dx + dz * dz > (long) site.reach() * site.reach()) continue;
                     if (!grid.placement.isStructureChunk(this.state, root.x(), root.z())) continue;
-                    Candidate candidate = this.estimate(plan, root, grid.entry);
-                    if (candidate != null && seen.computeIfAbsent(candidate.tier, ignored -> new HashSet<>()).add(root))
-                        result.add(candidate);
+                    SectClusters.Proposal proposal = this.estimate(plan, site, root, grid.entry);
+                    if (proposal != null && seen.computeIfAbsent(grid.entry.tier, ignored -> new HashSet<>()).add(root))
+                        result.add(proposal);
                 }
             }
         }
-        result.sort(Comparator.comparing(Candidate::tier).thenComparingInt(c -> c.root.x()).thenComparingInt(c -> c.root.z()));
-        return List.copyOf(result);
+        return new SectClusters(seed, plan.sectClusterMaxSize(), this.domainSects.select(seed, plan, this.biomes, site).values(), result);
     }
 
-    private @Nullable Candidate estimate(CultivationRealmPlan plan, ChunkPos root, Entry entry) {
+    private SectClusters.@Nullable Proposal estimate(CultivationRealmPlan plan, CultivationRealmPlan.Site site, ChunkPos root, Entry entry) {
         int x = root.getMiddleBlockX(), z = root.getMiddleBlockZ();
+        if (entry.siting.centerChance() == 0) return null;
         CultivationRealmPlan.Column surface = plan.sample(x, z);
-        if (surface.domain() < 0 || surface.floor() < CultivationRealmPlan.SEA
+        if (surface.domain() < 0 || !site.equals(surface.continent()) || surface.waterLevel() > 0 || surface.floor() < CultivationRealmPlan.SEA
                 || !entry.structure.biomes().contains(this.biomes.biomeForZone(surface.zone()))
-                || !entry.siting.allows(this.state.getLevelSeed(), root, plan) || !plausibleTerrain(plan, x, z, surface.floor()))
+                || !CultivationSiting.permitsNaturalStructure(this.state.getLevelSeed(), root, surface.theme()))
             return null;
-        return new Candidate(entry.tier, root, new BlockPos(x, (int) Math.ceil(surface.floor()), z));
+        double chance = entry.siting.chance(root, plan);
+        if (chance <= 0 || !plausibleTerrain(plan, x, z, surface.floor())) return null;
+        Candidate candidate = new Candidate(entry.tier, root, new BlockPos(x, (int) Math.ceil(surface.floor()), z));
+        return new SectClusters.Proposal(candidate, chance, CultivationSiting.roll(this.state.getLevelSeed(), root) < chance);
     }
 
     static boolean plausibleTerrain(CultivationRealmPlan plan, int x, int z, double height) {
@@ -175,7 +184,7 @@ public final class SectForecast {
                 CultivationRealmPlan.Column column = plan.sample(x + dx, z + dz);
                 double floor = column.floor();
                 if (floor < CultivationRealmPlan.SEA - 4
-                        || column.inlandLake() && floor < CultivationRealmPlan.INLAND_LAKE_LEVEL - 1) return false;
+                        || column.waterLevel() > 0 && floor < column.waterLevel() - 1) return false;
                 low = Math.min(low, floor);
                 high = Math.max(high, floor);
             }

@@ -1,0 +1,12 @@
+{
+  "pillar": "minecraft:chiseled_sandstone",
+  "block": "minecraft:cut_sandstone",
+  "slab": "minecraft:cut_sandstone_slab",
+  "stairs": "minecraft:sandstone_stairs",
+  "fence": "minecraft:acacia_fence",
+  "weathered_blocks": [
+    "minecraft:sandstone",
+    "minecraft:smooth_sandstone",
+    "minecraft:dirt_path"
+  ]
+}

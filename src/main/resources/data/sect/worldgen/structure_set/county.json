@@ -7,12 +7,10 @@
   ],
   "placement": {
     "type": "sect:cultivation_spread",
-    "spacing": 40,
+    "spacing": 30,
     "separation": 0,
-    "frequency": 0.65,
+    "frequency": 0.95,
     "poisson_min_distance": 22,
-    "cluster_cells": 3,
-    "cluster_chance": 0.55,
     "county_to_sect_ratio": 2.5,
     "salt": 173946051
   }
