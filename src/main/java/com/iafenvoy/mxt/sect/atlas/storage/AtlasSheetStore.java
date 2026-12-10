@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 
@@ -22,8 +23,9 @@ public final class AtlasSheetStore {
     public record Raster(byte[] packed, List<CultivationRealmPlan.Theme> themes) {
     }
 
-    public static Raster loadOrDraw(Path directory, CultivationRealmPlan plan, CultivationRealmPlan.Site site) throws IOException {
-        Path path = directory.resolve(site.gridX() + "_" + site.gridZ() + "_waters3.gz");
+    public static Raster loadOrDraw(Path dataDirectory, ContinentId id, String geographySuffix, CultivationRealmPlan plan,
+                                    CultivationRealmPlan.Site site) throws IOException {
+        Path path = id.storageId("raster" + geographySuffix + "_v6").withSuffix(".dat").resolveAgainst(dataDirectory);
         if (Files.isRegularFile(path)) {
             try {
                 if (Files.size(path) > 600000) throw new IOException("Oversized atlas");
@@ -39,8 +41,8 @@ public final class AtlasSheetStore {
             gzip.write(pixels);
         }
         byte[] packed = bytes.toByteArray();
-        Files.createDirectories(directory);
-        Path temp = Files.createTempFile(directory, "sheet-", ".tmp");
+        Files.createDirectories(path.getParent());
+        Path temp = Files.createTempFile(path.getParent(), "sheet-", ".tmp");
         try {
             Files.write(temp, packed);
             try {

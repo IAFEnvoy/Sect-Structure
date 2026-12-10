@@ -88,7 +88,7 @@ public final class CityStructure extends Structure {
 
     List<JigsawBlockInfo> forecastGates(GenerationContext context, BlockPos site, List<Vec3> roads) {
         GenerationContext anchor = anchorContext(context, site);
-        return CountyGateOrientation.start(this.jigsaw, anchor, roads).flatMap(stub -> stub.generator().left())
+        return SectJigsawStart.capture(anchor, () -> CountyGateOrientation.start(this.jigsaw, anchor, roads)).flatMap(stub -> stub.generator().left())
                 .filter(SectJigsawStart.class::isInstance).map(SectJigsawStart.class::cast)
                 .map(start -> sockets(anchor, start.center()).stream().filter(socket -> socket.target().equals(APPROACH)).toList())
                 .orElseGet(List::of);
@@ -176,7 +176,7 @@ public final class CityStructure extends Structure {
                 if (!SectStructureSpacing.clearCity(context, footprint) || !LargeSectStructure.clearOfDistricts(context, occupied))
                     return Optional.empty();
                 return Optional.of(assemble(stub.position().above(shift), layout,
-                        footprint.subList(0, 1 + approaches.size()), roads, shift, false));
+                        footprint.subList(0, 1 + approaches.size()), roads, shift, null));
             }
         }
         return Optional.empty();
@@ -190,17 +190,22 @@ public final class CityStructure extends Structure {
         if (overall.minY() + shift < context.heightAccessor().getMinY() ||
                 overall.maxY() + shift > context.heightAccessor().getMaxY()) return Optional.empty();
         SectTerrain.Ground terrain = SectTerrain.ground(context);
-        List<SectStairway.Route> roads = exits.stream().map(exit -> gradeExit(context, terrain, exit, shift).orElseGet(() -> {
+        int maxBridge = ((CultivationRealmChunkGenerator) context.chunkGenerator()).countyBridgeMaxLength();
+        List<SectStairway.Route> roads = exits.stream().map(exit -> {
             Direction direction = facing(exit);
             BlockPos first = exit.info().pos().above(shift).relative(direction);
             BlockPos last = first.relative(direction, OUTER_APPROACH_LENGTH - 1);
+            if (maxBridge >= 8 && SectStairway.countyGateAcrossGorge(first, last, terrain, maxBridge))
+                return SectStairway.countyApproach(first, last.atY(first.getY()), terrain, true);
+            Optional<SectStairway.Route> graded = gradeExit(context, terrain, exit, shift);
+            if (graded.isPresent()) return graded.get();
             int length = OUTER_APPROACH_LENGTH - 1;
             int height = Math.clamp(terrain.at(last.getX(), last.getZ()), first.getY() - length, first.getY() + length);
             return SectStairway.countyApproach(first, last.atY(height), terrain);
-        })).toList();
+        }).toList();
         if (roads.stream().anyMatch(road -> !withinReferences(context.chunkPos(), road.bounds())))
             return Optional.empty();
-        return Optional.of(assemble(site, layout, footprint, roads, shift, true));
+        return Optional.of(assemble(site, layout, footprint, roads, shift, context.chunkPos()));
     }
 
     private static boolean withinReferences(ChunkPos root, BoundingBox bounds) {
@@ -227,20 +232,20 @@ public final class CityStructure extends Structure {
     }
 
     private static GenerationStub assemble(BlockPos position, List<PoolElementStructurePiece> layout, List<BoundingBox> footprint,
-                                           List<SectStairway.Route> roads, int shift, boolean cultivation) {
+                                           List<SectStairway.Route> roads, int shift, @Nullable ChunkPos root) {
         StructurePiecesBuilder result = new StructurePiecesBuilder();
-        if (cultivation)
-            result.addPiece(SectTerraceEdge.county(footprint.getFirst().moved(0, shift, 0), position.getY() - 1));
+        if (root != null)
+            result.addPiece(SectTerraceEdge.county(footprint.getFirst().moved(0, shift, 0), position.getY() - 1, root));
         for (BoundingBox box : footprint) {
             BoundingBox moved = box.moved(0, shift, 0);
-            result.addPiece(cultivation ? SectGroundPiece.county(moved, CountySiting.MAX_CUT)
+            result.addPiece(root != null ? SectGroundPiece.county(moved, CountySiting.MAX_CUT)
                     : new SectGroundPiece(moved, false, Direction.Axis.Z));
         }
         for (PoolElementStructurePiece piece : layout) {
             piece.move(0, shift, 0);
             result.addPiece(piece);
         }
-        roads.forEach(road -> result.addPiece(cultivation ? SectStairway.countyApproachPiece(road, CountySiting.MAX_CUT)
+        roads.forEach(road -> result.addPiece(root != null ? SectStairway.countyApproachPiece(road, CountySiting.MAX_CUT)
                 : new SectStairway(road.surface())));
         return new GenerationStub(position, Either.right(result));
     }

@@ -10,7 +10,19 @@
 
 `structure_generation_snow` 会用相同的屋顶分件比较 `#sect:prevent_snow` 中的宗门与标签外的原版雪屋。判断结构是否启用清雪时查实际注册 ID 的标签归属。 [清雪标签](src/main/resources/data/sect/tags/worldgen/structure/prevent_snow.json)
 
+需要验证维度范围时，可在专用服务器用相同的雪原群系和屋顶分件执行一次 `freeze_top_layer`。四维度对照中，宗门屋顶在主世界和灵域保持无雪，在下界和末地的雪原夹具中积雪，标签外的原版雪屋在四份夹具中都积雪。[维度判定](src/main/java/com/iafenvoy/mxt/sect/world/structure/StructureProtection.java)
+
+## 灵域结构与地物
+
+验证宗门生成的维度隔离可用种子 `41777`。主世界的 `/locate structure #sect:all` 无结果，平原村庄在区块 `(-22,-48)` 保存了 130 个分件。灵域的大型与超大型入口分别在 `(154,131)` 和 `(379,27)` 保存了 186 和 227 个分件，主世界同一大型宗门坐标无宗门起点。`cultivation_realm_structure_dimensions` 也检查普通和超平坦结构索引，以及灵域六个宗门结构集和县城的定位入口。
+
+`city_county_sparse_domains` 用种子 `41777` 检查荒漠、寒冰界域中的传送门取舍，并用原结构状态的环形坐标验证要塞能正常生成。`cultivation_realm_geography` 检查洞天福地和滴水石簇的数据包群系、装饰阶段及放置过滤器。替换灵域群系的包可向 `#sect:cultivation_grotto` 或 `#sect:cultivation_dripstone` 追加群系。[结构回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java) · [地物回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
+
+原版按噪声注册 ID 派生随机流。`sect:lingyu_seed` 和 `sect:lingyu/snow_scour` 是灵域地形种子与积雪地表使用的固定 ID。改动水柱采样后，用 `cultivation_realm_water_biomes` 同时检查高度查询、真实区块填充和海底雕刻。[灵域噪声采样](src/main/java/com/iafenvoy/mxt/sect/world/dimension/CultivationNoiseChunk.java)
+
 ## 舆图预测与县城带
+
+种子 `6937823846792037109` 的村庄起点区块 `(-155, -162)` 可复查穿村接路。先生成两个街口 `(-2518, 86, -2628)` 和 `(-2508, 89, -2551)` 的区块，再核对村内原版街道的踏面与净空。隔离新档实测两端连通，走过 75 格原版泥土小径。村庄地物拼图的包围盒可能只有一格，干草堆实际会伸到相邻车道内，规划时需要给这类分件预留空间。[县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
 
 在种子 `6937823846792037109` 上可同时复查粗线测距与城门朝向。B `(14256, -10304)` 到 A `(13808, -10512)`、C `(14460, -10299)` 的连线距离为 58.6 格，到绕弯的实际 AC 粗线为 107.6 格，须保留 AC。城心 `(5360, 97, -15328)` 的两条路分别从西北、东南接近，原种子抽到东西门。按路旋转后，在新档区块 `(335, -958)` 读取县城起点，底座北面的模板引道从 Z=-15385 延伸至 -15396，南面从 Z=-15271 延伸至 -15260。[固定种子县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
 
@@ -18,7 +30,7 @@
 
 验证道路是否有备选通道，可用种子 `6937823846792037109` 的原点大陆，从粗规划逐条移除物理边并重查可达性。第 27 版在这块大陆有 290 座县城、595 条边和 214 个独立环，移除任一边后全网仍连通。58 个主动分叉点中，55 个保留三条支臂。隔离新档在 `(5658, 84, -13630)` 实测三条施工中心线接在同一格铺面。判断共用段是否真的连通，要核对道路分件的中心线和该格实际方块。[固定种子回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java) · [绘图脚本](tools/cultivation-preview/road_network.py)
 
-排查宗门打开舆图时出现又消失，先从宗门名录找到结构 ID 和起点区块，再分别查询存档结构起点及生成布局。种子 `-6559830420390047735` 的「长岳宗」对应超大型宗门起点 `(42, 62)`。原存档未生成该区块，同种子布局检查没有可用结果。客户端用复制存档验证了先显示预测、失败后扣除、右栏加载状态变化、重开复用和退出重启后读回拒绝结果。该大陆预规划 76 个宗门候选、190 座县城和 258 条主路。数据在首次加载陆地区块后保存，舆图按需绘制。[舆图校验与保存](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+排查宗门打开舆图时出现又消失，先从宗门名录找到结构 ID 和起点区块，再分别查询存档结构起点及生成布局。种子 `-6559830420390047735` 的「长岳宗」对应超大型宗门起点 `(42, 62)`。原存档未生成该区块，同种子布局检查没有可用结果。客户端用复制存档验证了先显示预测、失败后扣除、右栏加载状态变化、重开复用和退出重启后读回拒绝结果。该大陆预规划 76 个宗门候选、190 座县城和 258 条主路。数据在首次加载陆地区块后保存，舆图按需绘制。[舆图校验与保存](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
 核对完整小型宗门回退时，先检查每个候选锚点是否通过小型宗门的群系标签。长岳宗的起点及两区块内原先的 13 个尝试点都在冰封山峰或风袭森林，两种群系都不在小型宗门的 `lowland` 标签里，因此旧版在摆广场前就被拒绝。放开回退的陆地群系后，种子 `-6559830420390047735` 的新档在起点区块 `(42, 62)` 生成了小型广场、山门、主殿和三块建筑护坡。用种子 `-7495830396461031125` 的起点区块 `(-252, -254)` 可继续检查原有完整回退、主起点登记和存读一致性。[回退实现](src/main/java/com/iafenvoy/mxt/sect/world/structure/sect/SectRetreats.java)
 
@@ -32,6 +44,10 @@
 
 复查斜路宽度用 `sect:city_county_diagonal_width`。45° 时轴向横排的有效宽度约为格数除以 √2，七格横排对应约五格的垂直宽度。测试检查正负斜率、五格接点、受限走廊回退，以及斜桥面和栈道护栏。正斜率主路的分件经过 NBT 存读后分区块放置，逐排核对磨制安山岩铺面。[斜路路幅回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java#L1307)
 
+复测曲线铺面突出的方角时，用种子 `5199145417872916283` 检查林间路 `(449, 4380)` 和曲线桥 `(786, 3906)` 附近。旧档个别方块距施工中心线约 4.2 格。同种子新档在两处样本实测最大偏距约 2.9 和 2.8 格，桥梁样本保留 12 个桥墩。斜路路幅回归包含连续曲线控制点、右角转向和桥墩落在实际桥缘的检查。 [铺面栅格化](src/main/java/com/iafenvoy/mxt/sect/world/road/SectStairway.java)
+
+排查斜坡栈道断栏时，先检查斜向外缘是否补齐了转角栅栏，再按原版邻接规则重算横杆。相差一格的两段护栏需要低侧补一格，遇到灯位则同步加高灯柱。`sect:city_county_diagonal_width` 在跨区块放置后逐段重算并检查横杆。种子 `6956860920541050798` 的灵域新档可在 `(-1796, 212, 255)` 与 `(-1796, 212, 256)` 检查跨区块横杆，并在 `(-2036, 128, 630)` 检查加高的灯柱。[县城道路回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
+
 排查主路下到谷底才架桥时，可查种子 `6956860920541050798` 的 `(-21, 3)` 到 `(-42, -72)` 县城主路。旧档的木桥在 `Z=-723` 至 `-718`，桥面为 Y=66。同种子隔离新档先加载河谷区块，桥面升到 Y=85，从 `Z=-746` 连至 `-697`，实测 250 块桥面、7 处原木桥墩和 100 格护栏。桥面行数应从道路分件的实际踏面读出，舆图只记录道路平面走向。深谷回归还检查高桥跨过干燥谷坡、桥墩落到实底和宽水面低桥的回退。[县城道路回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
 
 同一种子的广泉城与凤田城之间，粗寻路能绕过禁行边界，完整五格路面却会压进边界。给重试寻路留足路幅后，还要检查每一横排的削填上下限。用更细的网格和局部削填重试，同种子新档在 `(73, 39)` 和 `(82, 39)` 铺出路面，长阴城到广湾县在 `(-54, -39)` 也铺出路面。已知起点时先读存档的 `road_routes`，同名县城可结合地图范围和两端坐标消歧。[县城寻路](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoads.java)
@@ -43,6 +59,10 @@
 复测避让和逐条铺路可用种子 `6956860920541050798`。桃渡城到长阴城的旧铺面穿过沙漠神殿起点区块 `(-21, -12)`。采样施工切片确认新路最近离神殿占地 6 格，最终中心线没有入河。隔离客户端在 `(-332, 135, -182)` 加载，约 15 秒后在神殿周围找到 409 列实铺路基。当时大陆仍在规划，供舆图使用的施工中心线与落块分件记录一致。验收时分别记录首条路线发布、实地落块和整个大陆规划完成的时间。[道路批次](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadPlans.java)
 
 验证 `material_set` 数据包时，可用种子 `6956860920541050798` 的广湾县道路。将荒漠主路标签替换为外部数据包的 `probe:amber`，同批三条自然道路均选择该条目。保存并重新读取道路批次后，所有区块切片保留相同的风格 ID。县城 GameTest 另用荒漠标签实铺金合欢码头，用冰封标签实铺深板岩砖路基和深色橡木桥面，并检查码头分件 NBT 回读。[材料配置](docs/sect-city-road-design.md#材料风格数据包)
+
+排查县际桥缺少栏杆时，先检查桥面踏格是否在栅格规划时标了临空侧。桥面通常没有贴壁栈道的岩壁信息，缺失岩壁时也要标出两侧桥缘。`sect:city_county_dry_bridge` 将荒漠桥分件存读后按区块落块，核对两侧连续的金合欢栅栏和两端通行口。 [县城道路回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
+
+复查县际桥的照明时，用 `sect:city_county_road_grading` 核对同一排的两侧桥墩、桥面上的同材质延长柱和柱顶灯笼，再检查桥头与桥面净空。种子 `6956860920541050798` 的灵域新档在 `(-707, 77, -56)` 和 `(-707, 77, -52)` 自然生成云杉木桥墩，柱顶各有一盏灯笼，中间保留通行净空。`sect:city_county_road_fallback` 用弯曲引道和窄深河槽检查过河选线，并用障碍封住过河方向，验证两岸引道能各自收口。 [县城道路回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
 
 同一种子的 `(5246, 63, 251)` 可复测自然生成的县城码头。当地水源格为 Y=62，云杉上半砖位于 Y=63，六根原木桩各自托住一盏灯。五艘船分布在三个水面区块。检查泊位要等邻区块也完成生成，首次只查到靠近平台的三艘。退出并重进隔离档后仍是五艘，船头角度与批次保存的 `80°`、`111°`、`169°`、`258°` 和 `315°` 一致。[码头与泊位](src/main/java/com/iafenvoy/mxt/sect/world/road/CountyDock.java)
 
@@ -64,7 +84,7 @@
 
 验证维度 `salt` 时，在普通开发服务端同时对比 `ServerLevel#getSeed`、结构生成状态的种子、大陆中心和实际区块高度。种子 `41777` 的两个维度使用 `salt: 101`，原点大陆与区块高度一致。改用 `salt: -102` 或换成存档种子 `41778` 后，两项地形结果都变化。固定 `neoforge:seed_override` 的维度在两个新档中复现同一地形。 [维度种子接入](src/main/java/com/iafenvoy/mxt/sect/mixin/generation/ServerLevelMixin.java)
 
-检查固定种子的缓存隔离时，在同一专用服务器开两个数据包维度。固定种子 `928374651` 和 `928374652` 的原点大陆中心分别为 `(556, 49)` 和 `(555, -429)`，对应采样高度为 120 和 86。地理、聚落和道路缓存按生效种子区分，地图手工标记沿用原有数据键。生成器设置若直接引用 `minecraft:overworld`，解码会报 `noise_router.continents` 缺少灵域地形函数。 [维度设置校验](src/main/java/com/iafenvoy/mxt/sect/world/dimension/CultivationRealm.java) · [舆图缓存](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+检查固定种子的缓存隔离时，在同一专用服务器开两个数据包维度。固定种子 `928374651` 和 `928374652` 的原点大陆中心分别为 `(556, 49)` 和 `(555, -429)`，对应采样高度为 120 和 86。地理、聚落和道路缓存按生效种子区分，地图手工标记沿用原有数据键。生成器设置若直接引用 `minecraft:overworld`，解码会报 `noise_router.continents` 缺少灵域地形函数。 [维度设置校验](src/main/java/com/iafenvoy/mxt/sect/world/dimension/CultivationRealm.java) · [舆图缓存](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
 验证界域数量边界时，种子 `41777` 的隔离服务端分别使用固定 `1` 域和 `100` 域生成大陆中心区块，并对比舆图数据包编码前后的栅格和名称。百域配置使用大陆倍率 `2.0`、大陆基准间距 `4096` 和最小海域 `16384`，GameTest 验证了舆图中的全部 100 个域及最近大陆间的海域宽度。缩短大陆基准间距会扩大大陆索引的坐标范围，绑定物品的存档上限也要随之调整。 [界域与间距回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
 
@@ -72,7 +92,7 @@
 
 板块测绘图可用同一种子在 `(-23677, 54869)` 的深海复测。从创造栏的「工具与实用物品」取用，右键打开后应以玩家为中心，显示原点大陆及邻陆。测试版图时在每条边中点沿法线向两边各取一个坐标，对照生成器的板块归属，另在世界边缘检查底图裁切。 [测绘回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
 
-板块图分层可用种子 `6937823846792037109` 在原点大陆复测。客户端收到 368,640 格宽的总览，包含 13 个大陆标记和 41 条板块边界。打开板块图并等待 100 客户端刻、绑定空白大陆舆图后，详细底图 `0_0.gz` 和详细缓存均为空。再次右键打开已绑定舆图后，才写出底图并收到界域与聚落信息。 [地图生成入口](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+板块图分层可用种子 `6937823846792037109` 在原点大陆复测。客户端收到 368,640 格宽的总览，包含 13 个大陆标记和 41 条板块边界。打开板块图并等待 100 客户端刻、绑定空白大陆舆图后，详细底图 `0_0.gz` 和详细缓存均为空。再次右键打开已绑定舆图后，才写出底图并收到界域与聚落信息。 [地图生成入口](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
 验证安全传送时，从真实客户端发 `/sect tp`，使用目标维度的实际高度图和方块核对站立位置。种子 `41777` 的隔离档里，`(-110, -309)` 的石台保留 X/Z，脚下改成岩浆块后改落相邻安全方块。数据包维度 `sect:cultivation_probe` 从海上 `(54578, 56461)` 传到最近大陆 `(91036, 172, 94307)`，把世界边界收窄到只含外海时，命令报找不到落脚点，玩家位置保持原样。 [安全传送实现](src/main/java/com/iafenvoy/mxt/sect/command/SectTeleportCommand.java)
 
@@ -84,6 +104,10 @@
 
 禁地改用统一主题后，种子 `41777` 的百域新档实测了五种下界群系及其地表。绯红森林和诡异森林的区块高度图可能停在巨型菌的树冠，核对菌岩时沿同一列向下检查。舆图底图只存禁地主题，已生成区块的群系由勘测单独记录。 [禁地配置](research/cultivation-realm-worldgen.md#三种尺度的边界)
 
+种子 `41777` 的寒冰封闭湖可在 `(216428, -608144)` 复查。水面用冻河，四侧实测的干岸用积雪沙滩，例如 `(216428, -608168)` 和 `(216584, -608144)`。区块生成后用四格群系网格读取，避免原版方块位置的边缘偏移。 [湖岸群系回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
+
+比较 512 和 1024 像素的大陆底图时，分别计入地图独有的大陆计划初始化、采样和压缩。三个默认大陆的 1024 底图冷生成耗时 312～350 毫秒，其中分辨率增加约 74～108 毫秒。压缩后约 17～18 KB。百域样本约 26 KB，底图冷生成约 2.2 秒。群系勘测仍按 512 网格存读，客户端查询时每组 2×2 底图像素对应一个勘测格。 [底图生成](src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/ContinentCartography.java) · [群系勘测](src/main/java/com/iafenvoy/mxt/sect/atlas/storage/AtlasBiomeSurvey.java)
+
 验证内陆湖时，同时检查湖心和有出口的深海湾。旧版双大陆原型种子 `41777` 的 (60672, -5440) 实测为浅海群系和浅水沙底，(12000, -1600) 为无尽海，Y=40 仍有水。离线可从总图边缘填遍可达水面，再对封闭水域逐点检查群系和海床高度。[海陆连通性](src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/InlandLakes.java)
 
 验证湖岸与河槽时，同时读取噪声列和完全生成区块中的方块与流体状态。原版洞穴雕刻可把噪声阶段生成的水换成空气，读取流体状态也能正确识别水中的高海草。种子 `41777` 的隔离新档中，`(-195112, -253160)` 的封闭湖面在 Y=67，`(-3528, -6600)` 的外海在 Y=62。`(-2534, -13146)`、`(-678, -11136)` 和 `(993, -9775)` 的小湖分别在 Y=75、77 和 79，跨区块采样一致，各自四个方向上测得干岸与湖面等高或更高。四条支流的 765 个中心线采样均有水源，干流在四处汇入口的水深为 4、8、4 和 5 格。[灵域回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
@@ -92,9 +116,17 @@
 
 三层海域可用同种子新档的 `(-112, 14776)`、`(-112, 17584)` 和 `(-112, -35520)` 复查。各加载三乘三区块并从水面量至实底，海床分别平均为 Y=40.8、Y=11.5 和 Y=-33。开启结构生成时，远海样区有结构引用，无尽海样区没有起点和引用。专项 GameTest 还找到一个符合原版废弃矿井生成条件的无尽海区块，并验证正式生成入口拒绝该起点。对原点大陆的 512 格舆图做连通检查，无尽海像素都连到外缘。[海域包络](src/main/java/com/iafenvoy/mxt/sect/world/dimension/geography/SeaEnvelope.java)
 
+复查近海群系时，用种子 `41777` 的新档加载 `(10288, 14080)`、`(-1936, -1760)` 和 `(-3728, 12544)` 所在区块。寒冰界域外侧的区块使用 `minecraft:frozen_ocean`，Y=62 有 87 格冰。另两个区块分别使用 `minecraft:warm_ocean` 和 `minecraft:deep_ocean`，Y=62 都没有冰。三个群系在灵域复用充水洞室雕刻器，装饰仍由原版群系提供。 [近海回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
+
 复查平滑海床可用同组坐标，在隔离新档各生成五乘五区块。三个样区相邻实底的高差均不超过一格。对比噪声列与完整区块，三个样区都能找到雕刻为水的实心列下方方块。`sect:cultivation_realm_water_biomes` 对每种海域复用同一洞室起点生成相邻区块，核对跨区块接缝、充水和海床保护带。[海洋雕刻器](src/main/java/com/iafenvoy/mxt/sect/world/dimension/OceanWorldCarver.java)
 
 复查源头地形用 `sect:cultivation_realm_river_sources`。种子 `41777` 的主河源头 `(-4543, 3537)` 在池底接河槽处原有四格台阶，附近干岸最大高差九格。统一池底与河槽、渐变岸坡后，主河源头及支流源头 `(-3541, 2622)` 的相邻河床高差均至多一格，干岸分别至多一格和两格。跨区块生成验证了池口水面连续、河床实心。[源头地形回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java#L820)
+
+D8 水系用种子 `41777` 可同时复查干支流划界、贴岸高度和瀑布。起始大陆有 8 个入海口，`(3245, -3611)` 的主河和 `(3335, -3463)` 的支流都分隔两个界域。沿 `(10258, -1365)` 的泉源到第一次汇流约 3,918 格。先按两岸干地量河面，再用 `fillFromNoise` 检查 `(-6344, 9092)` 的下落水柱、下游水池、两侧岩肩、岩背和实心河床。种子 `17` 的 `(5409, -2643)` 可检查入湖水位。种子 `-6559830420390047735` 的高地宗门回退用起点区块 `(120, -73)` 复验。 [灵域回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
+
+复查河道俯视转向时，用种子 `41777` 查看 `(12111, -1298)` 一带。新河槽经过该点，旧折角 `(12102, -1289)` 为干地。比较同一种子的河道折线时，在每个只有一个上游的内点量前后线段转角，25° 及以上的折角从 378 处降至 15 处。冻河瀑布用种子 `531` 的 `(4622, -2611)` 检查落水柱与两侧岩壁。 [河道回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
+
+复查山河划界时，用种子 `41777` 横切 `(11773, 3508)`、`(-7594, -2320)` 和 `(-7150, 9126)` 处的三条副脉。检查山脊高于两侧干地，两侧分属不同界域。`(-6110, 5291)` 是独立小山，向四个方向走 195 格均会下降 16 格以上。比较改动前后的大陆舆图时，取两个相邻陆地像素间的界线，检查任一像素是否在河道或山脊标记的 1.5 像素以内。种子 `41777` 的比值从 27.1% 提高到 46.4%。 [地形回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
 
 湖边整条露出干沙时，沿水面高度把旧档地块与逐格陆地轮廓对照。种子 `7675972465229956719` 在 Z=122 的水原先只到 X=-2862，往东 56 格仍属于湖盆。按陆地轮廓填水后，湿边延至 X=-2806，紧邻的 X=-2805 为干岸。隔离新档在截图附近检查了 74 对紧邻岸线的干湿列，并对照各列的实际水源和干岸标高。[湖岸回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
 
@@ -127,6 +159,8 @@
 `/locate` 结果要能在对应区块真正生成。先按候选和核心地形筛选，再做必要的布局核对。小型和中型对尚未生成的候选会验证拼图在拟合后确实有构件。大型需要一致的分区规划。优化时分别测三种规模、已生成与未生成候选，并进新档核对定位结果。细粒度铺面、河床和桥墩的工作留给需要这些数据的阶段。 [大型分区实现](src/main/java/com/iafenvoy/mxt/sect/world/structure/sect/LargeSectStructure.java) · [定位实现](src/main/java/com/iafenvoy/mxt/sect/world/structure/sect/SectLocate.java)
 
 复查灵域索引定位可在种子 `41777` 的隔离专用服务器从 `(0, 80, 0)` 执行县城和四种宗门的原版 `/locate structure`。检查定位时目标完整区块仍未加载，再请求其结构起点状态，五个目标均生成有效起点。小型宗门首次查询约 17.9 秒，同进程重复查询低于 1 毫秒，重启后首次约 54 毫秒。混合标签 `#sect:all` 仍会搜索外围分区。 [灵域定位入口](src/main/java/com/iafenvoy/mxt/sect/world/dimension/CultivationRealm.java) · [索引实现](src/main/java/com/iafenvoy/mxt/sect/world/structure/CultivationLocate.java)
+
+种子 `41777` 的灵域可在 `(2352, 0, -1264)` 复查大型宗门外围分区。分区目标、混合标签 `#sect:sect` 和混入原版要塞的查询都返回区块 `(147, -79)`。带引用的查找将该起点的引用数更新为 1，再查会跳过该起点。[生成器定位入口](src/main/java/com/iafenvoy/mxt/sect/world/dimension/CultivationRealmChunkGenerator.java)
 
 验证外围分区的冷缓存检查时，用区块票据请求 `STRUCTURE_STARTS`，同时记录检查线程及服务器 tick。种子 `-749911992652923195` 的隔离新档清空布局缓存后，`(12, 70)` 在世界生成线程被地形粗筛排除，整宗规划次数为零。随后外围 `(40, 16)` 先于超大型主起点 `(24, 25)` 生成，两者只计算一次布局。外围起点完成前服务器继续执行了 150 个 tick。 [外围起点检查](src/main/java/com/iafenvoy/mxt/sect/world/structure/sect/LargeSectStructure.java)
 
@@ -199,7 +233,7 @@
 
 最新试玩档种子 `-7495830396461031125` 的 5,625 个已保存灵域区块内，无县城起点，有一个完整小宗门和一座以中型宗门登记的旧单屋。旧版在原点附近抽测的 16 个县城候选全被拒绝。县城地坪和坡道调整后，同种子在县城区块 `(0, 36)` 生成有效县城与原版村路连接，抽查 16 个道路区块的 354 个踏面全部落块。用村庄街道模板实际占用的列做避让，同时保留村庄建筑包围盒，可解决街道空白区域挡住寻路的问题。默认配置在该种子原点附近 `[-128,160)` 区块方形样本内得到 10 个有效县城候选和 6 处有效宗门起点。原单屋对应的 `(19, 0)` 在同种子回退测试中放置了 17 个小宗门分件。[县城与道路回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java) · [宗门回退回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
 
-舆图外路断成区块长度的小段时，检查预估线是否按潮湿区块裁切，或在缺乏铺面的区块被单独移除。预估以县城起点管理整条折线，县城起点加载后统一替换为道路计划中心线，途中已保存的踏面作为实测叠加。开发客户端已验证收到跨区块的连续预估线，加载途中区块后预估保持完整，并收到县城起点送来的连续道路中心线。[道路计划与预估](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoads.java) · [舆图更新](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+舆图外路断成区块长度的小段时，检查预估线是否按潮湿区块裁切，或在缺乏铺面的区块被单独移除。预估以县城起点管理整条折线，县城起点加载后统一替换为道路计划中心线，途中已保存的踏面作为实测叠加。开发客户端已验证收到跨区块的连续预估线，加载途中区块后预估保持完整，并收到县城起点送来的连续道路中心线。[道路计划与预估](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoads.java) · [舆图更新](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
 验证舆图视角记忆时，给主手和副手各一张组件完全相同的地图，分别拖动、缩放、关闭，再通过物品正常打开。两张图恢复各自的原中心和缩放。首次开图时服务端补写名称可能替换客户端的物品堆实例，需把该次视角记到同步后的物品堆。放大旧档中的清阴县，隐藏主路时县名和图标仍显示，隐藏县城时两段引道仍显示。 [舆图界面](src/main/java/com/iafenvoy/mxt/sect/screen/gui/atlas/ContinentMapScreen.java)
 
@@ -211,15 +245,13 @@
 
 验收舆图图例时，先通过右键入口保存标记并等服务端回包，再点击右侧「地图标记」。隐藏时图标和文字一同变灰，原位置无法悬停或打开编辑，再打开图层可编辑原标记。用滚轮缩到最远再测「邻陆方向」，因为默认适配视图可能处在更近的比例尺。 [舆图界面](src/main/java/com/iafenvoy/mxt/sect/screen/gui/atlas/ContinentMapScreen.java)
 
-舆图没有宗门时，分别检查维度区块存档中的有效 `structures.starts` 和舆图记录。云霄大陆种子 `8761332135755848424` 的探索存档保存了 28,744 个不同阶段的区块，其中的 52 个主起点候选均未通过生成检查。同种子隔离新档在 `(-296, 936)` 实际生成了小型宗门，打开舆图后已收录数从 0 变成 1。 [结构起点导出](tools/cultivation-preview/SectStarts.java) · [舆图收录](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+舆图没有宗门时，分别检查维度区块存档中的有效 `structures.starts` 和舆图记录。云霄大陆种子 `8761332135755848424` 的探索存档保存了 28,744 个不同阶段的区块，其中的 52 个主起点候选均未通过生成检查。同种子隔离新档在 `(-296, 936)` 实际生成了小型宗门，打开舆图后已收录数从 0 变成 1。 [结构起点导出](tools/cultivation-preview/SectStarts.java) · [舆图收录](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
-大陆查找范围会覆盖深海。种子 `41777` 的 `(35000, 0)` 仍在原点大陆的查找范围内，区块群系为无尽海。验证舆图时，在这里使用空白舆图应显示 Action Bar 错误，服务端物品仍为空白。同一张图随后能在 `(0, 0)` 绑定，到大陆 `(-4, 1)` 使用时仍打开原点大陆。 [舆图绑定](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+大陆查找范围会覆盖深海。种子 `41777` 的 `(35000, 0)` 仍在原点大陆的查找范围内，区块群系为无尽海。验证舆图时，在这里使用空白舆图应显示 Action Bar 错误，服务端物品仍为空白。同一张图随后能在 `(0, 0)` 绑定，到大陆 `(-4, 1)` 使用时仍打开原点大陆。 [舆图绑定](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
-验证舆图词库时，可在旧地图测试档启用一个只允许「阁」的覆盖数据包，打开舆图确认旧宗门标记得到双语名称、自定义标记能读回。换回默认词库并重启后，若旧档继续显示「阁」，说明已从维度存档读取词库快照。 [命名存档](src/main/java/com/iafenvoy/mxt/sect/atlas/naming/AtlasNamingData.java)
+隔离服务端验证舆图词库时，先为宗门分配名称，再重载把宗门词池标签指向村庄词池的测试包。旧宗门保留原有词条，新宗门取得村庄后缀。测试包同时覆盖大陆的英文后缀，重载后的查询使用新译文。 [词库配置](research/cultivation-realm-worldgen.md#维度地图)
 
-拆分词库后，用两个启用的数据包验证不同资源 ID 的追加文件都会合并，同 ID 读取高优先级的一份。重新启动已保存命名快照的测试档前再追加一个宗门前缀，资源词库从 67 增至 68 项，存档快照仍为 67 项。 [词库配置](research/cultivation-realm-worldgen.md#维度地图)
-
-验证地名后缀迁移时，复制带有旧 `name_rules.dat` 的存档再打开舆图。种子 `41777` 的测试档将「青云洲」改为「青云大陆」，旧界域「玉竹域」和宗门「白碑阁」仍显示原名。关服后可查看维度内的命名快照，确认旧「禁区」已写回为「禁地」。 [命名规则](src/main/java/com/iafenvoy/mxt/sect/atlas/naming/AtlasNameRules.java)
+隔离服务端在大陆 `(-4, -9)` 写入舆图文件后，在对应维度的 `data/sect/atlas/-4_-9/` 核对了底图、宗门名、标记、勘测和定位缓存。第二次读取底图复用了原文件，重新打开存储也能读回宗门名称分配。 [舆图存储](src/main/java/com/iafenvoy/mxt/sect/atlas/storage/AtlasSheetStore.java)
 
 验证维度生成参数时，专用服务器新档的 `initial-enabled-packs` 可用 `vanilla,mod_data,file/cultivation_settings`，让覆盖包排在 `mod_data` 后加载。种子 `41777` 使用大陆倍率 `0.45`、`6–8` 域和 `1200` 格浅海，在 `(-3528, -6600)` 生成的区块使用了配置的 `minecraft:ocean`，海床为 Y=50。当时的默认配置在同一位置生成无尽海。GameTest 同时验证了配置往返、同种子计划隔离、噪声路由、宗门选址和舆图栅格。 [生成参数](research/cultivation-realm-worldgen.md#数据包生成参数)
 
@@ -227,7 +259,7 @@
 
 种子 `41777` 在无尽海 `(-3528, -6600)` 可用 `/sect search continent 大陆` 找到赤岳大陆，点击坐标填入原版传送命令。在该大陆的 `(0, 0)` 执行 `/sect search sect BREAKING WATERFALL` 可用英文片段找到舆图上的破瀑宗。实机同时核对了空白舆图的第一次使用只绑定并播放一次制图声，第二次使用才打开舆图。
 
-验证排他命名时，可用单词条大陆词库强制触发编号回退，并用不同中文、规范化后相同的英文词条覆盖单语冲突。种子 `41777` 的原点大陆在开发客户端和 API 中收到同一套 1022 组不重名的中英文宗门名，重启后按结构 ID 和起点区块比对全部一致。分配表保存在修行维度的 `data/sect/atlas/sect_names_0_0.dat`。
+验证排他命名时，可用单词条大陆词库强制触发编号回退，并用不同中文、规范化后相同的英文词条覆盖单语冲突。种子 `41777` 的原点大陆在开发客户端和 API 中收到同一套 1022 组不重名的中英文宗门名，重启后按结构 ID 和起点区块比对全部一致。当前默认种子配置下，原点大陆的分配表位于修行维度的 `data/sect/atlas/0_0/sect_names_v1.dat`。
 
 对照修仙维度雕刻时，可用种子 `41777` 的山地 `X=304–463, Z=208–367`。读取两份新档中同一批 `minecraft:full` 区块，按列统计地表材质并抽取同一 Z 坐标的剖面。密度回归在 400 条列中测到 175 条含地下洞穴，4 条在距地表 18 格以内仍有岩石盖在空腔上方。复用滴水石簇时要检查放置高度，原版放置配置在修仙维度会把滴水石铺到山顶，这里使用地表下的高度范围。 [区块地形](research/cultivation-realm-worldgen.md#区块地形)
 
@@ -271,7 +303,7 @@
 
 县城比例按大陆宗门主起点规划数复测。种子 `41777` 的原点大陆为 87 座宗门和 218 座县城，`6937823846792037109` 为 117 座和 293 座。用数据包把后一个种子的 `county_to_sect_ratio` 改为 1.5，同一大陆为 117 座和 176 座。默认新档先加载道路中段 `(-485, -524)`，铺出 32 格路面且两端未加载，再加载 `(-490, -494)` 和 `(-478, -536)`，两座县城的完整布局与舆图城心一致。[县城选址](docs/sect-city-road-design.md)
 
-舆图跨维度回归可用数据包新增 `atlas_test:second`，使用 `sect:cultivation_realm` 生成器，设置 `salt: 101`、`continent_scale: 0.55` 并固定为四个界域。在两维度的 `(0, 0)` 大陆分别提交图钉，再从默认灵域打开自定义维度的舆图，核对同编号舆图各自的底图和图钉。退出后两个维度目录各有底图、群系勘测和图钉文件。罗盘跨维度时仍保存其原目标的 `GlobalPos`。`cultivation_realm_atlas` 验证舆图和罗盘的绑定缺少 `dimension` 时返回解码错误。[物品绑定](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentId.java) · [舆图服务](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+舆图跨维度回归可用数据包新增 `atlas_test:second`，使用 `sect:cultivation_realm` 生成器，设置 `salt: 101`、`continent_scale: 0.55` 并固定为四个界域。在两维度的 `(0, 0)` 大陆分别提交图钉，再从默认灵域打开自定义维度的舆图，核对同编号舆图各自的底图和图钉。退出后两个维度目录各有底图、群系勘测和图钉文件。罗盘跨维度时仍保存其原目标的 `GlobalPos`。`cultivation_realm_atlas` 验证舆图和罗盘的绑定缺少 `dimension` 时返回解码错误。[物品绑定](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentId.java) · [舆图服务](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
 县城的异步铺路可用种子 `6956860920541050798` 的隔离新档复测。先强制加载中段区块 `(73, 39)`，同时保持县城起点 `(129, 33)` 和 `(1, 16)` 未加载。区块先返回并保存待铺路附件，后台计划发布后原地铺出 76 格。该次原点大陆的首轮后台规划约 204 秒，压缩计划约 1.15 MB。重启后中段和路网可直接读取，两端仍未加载。补铺使用已加载区块，先从待铺队列取工作再下方块。延迟写入禁用跨区块形状更新，避免写入时重新进入区块生命周期。无人专用服务器测试时设 `pause-when-empty-seconds=-1`，否则服务器暂停后要等下一次正常 tick 才会补铺。[道路计划](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadPlans.java)
 
@@ -279,7 +311,7 @@
 
 舆图界域描边可用灵域种子 `-6559830420390047735` 的原点大陆复验。放大后分别悬停在底图采样格 `(240, 268)` 两侧的界域，截取交界局部并按描边色 `#A85029` 比较像素。真实客户端两侧截图的 2,299 个高亮像素完全重合。两域交界由底图归属采样生成共用线，悬停时只给该线换色。 [舆图界线](src/main/java/com/iafenvoy/mxt/sect/screen/gui/atlas/AtlasBorders.java)
 
-舆图道路重影可用种子 `6956860920541050798` 的清和城 `(163, -13)` 与凤田城 `(129, 33)` 之间的主路复验。复制旧档后，在大陆计划仍加载时打开舆图。两城间的 80 个已勘测区块在地图上拼成实测走向，旧的近似折线应当已经擦除。真实客户端还通过服务端勘测回调复验了逐段更新。每次更新替换整条路的显示状态，铺完后只保留深色陆路和独立的渡口虚线。 [舆图道路同步](src/main/java/com/iafenvoy/mxt/sect/atlas/AtlasService.java)
+舆图道路重影可用种子 `6956860920541050798` 的清和城 `(163, -13)` 与凤田城 `(129, 33)` 之间的主路复验。复制旧档后，在大陆计划仍加载时打开舆图。两城间的 80 个已勘测区块在地图上拼成实测走向，旧的近似折线应当已经擦除。真实客户端还通过服务端勘测回调复验了逐段更新。每次更新替换整条路的显示状态，铺完后只保留深色陆路和独立的渡口虚线。 [舆图道路同步](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
 
 县城道路没有开始铺设时，先同时查灵域区块的 `sect:pending_county_road` 附件、`sect:county_road` 起点和已发布的 `*.roads.gz`。种子 `6956860920541050798` 的复现档曾有 8,065 个待铺标记、零主路起点与 98 条舆图粗线。分批发布后，在存档副本先加载桃渡城 `(-21, 3)` 至广泉城 `(1, 16)` 的中段，约 2.3 秒即在区块 `(-11, 9)` 铺出 61 格，大陆仍在规划。再加载整条路线的 31 个区块，核对 1,395 格路面均为道路材质，中心线端点连续。重启后实路和该批计划保留。真实客户端同时显示实测中段与从同一曲线续接的待铺段。专服调度探针用两个相距 2,400 格的玩家位置验证轮流选取各自附近的任务，并核对直角控线重整和 Bézier 采样。 [后台调度](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadPlans.java)
 
@@ -297,3 +329,25 @@
 广泉城东南的村庄可用种子 `6956860920541050798` 的存档复测。村庄起点区块 `(24, 40)`，标记坐标 `(377, 633)`，默认名为白洼村。隔离客户端从服务端收到村庄记录后，舆图用直线从 `(331, 565)` 接到 `(413, 628)`。`city_county_dry_bridge` 验证 23 格深的干峡谷架出五格宽桥面，桥墩落地，缩短桥跨配置会阻止该桥生成。 [县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
 
 道路 v31 可用种子 `6956860920541050798` 复查海岸并行路。旧档在 X=-1450、-1360、-1250、-1120 的 Z=-4445…-4400 范围各有两条施工中心线。同种子隔离新档在这四个截面各铺一条五格宽路。桃渡城南门可对照粗线、施工中心线和真实铺面，留意原本各自绕向引道的两条支路。三条平行路线的对照用六个不同端点，核对共享段内只有一条物理边且六个端点均有路。跨海可直接加载码头端点 `(5358,63,103)` 和 `(5228,63,940)`，两岸均有实铺平台和完整渡线，存档中查到三艘云杉木船。种子 `6937823846792037109` 的原点大陆对接城门后共有 290 座县城、558 条物理边，逐边检查割边数为零。 [并行合流](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyParallelRoads.java) · [区块施工](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadSections.java)
+
+种子 `5199145417872916283` 可同时复测出城交叉、长并行路和城门桥。鹿桥城南门的县道从 `(-480, 441)` 共用到 `(-480, 477)`，再往临丘和西南分岔。碧泉州从 `(1152, 672)` 到 `(1536, 1248)` 共用 576 排铺面。临丘县北门的引道末端 `(-416, 151, 648)` 与县道首格 `(-416, 151, 647)` 均在桥面标高，对岸接点为 `(-414, 149, 634)`。同种子隔离新档实测两侧都有木桥铺面。比对整个大陆路网时，修正前后均为一个连通分量，只有同一条既有割边。 [县道施工](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadSections.java)
+
+同一种子的县城起点 `(111, 145)` 可复测城墙外高坡。县城地坪为 Y=161，西墙在 X=1720。取西墙外两列并避开西门引道，旧档最高实底为 Y=190，新档为 Y=160。贴墙十格内横断面相邻列的最大高差由 12 格降为 1 格。核对实底时跳过附在崖壁上方的发光地衣和雪层。回归样本给坡面加入雪块、矿石和浅空洞，并检查护坡跨区块存读与外沿接回原地面。 [县城护坡](src/main/java/com/iafenvoy/mxt/sect/world/terrain/SectTerraceEdge.java)
+
+种子 `5199145417872916283` 可复查县城出门接坡。北门县道路首格 `(-6640,99,-3977)` 后连续上坡，西门首格 `(4327,91,-8624)` 后连续下坡。县城 `(111,145)` 的东门首格 `(1865,142,2288)` 面向横断面高差超过十格的坡面，需要延长直段以留出爬升距离。隔离新档核对了这三处的规划连通、实际引道末格和出门后四排中心铺面，也复验了临丘县北门的木桥。排查断口时先核对城门末端标高、路面全宽的地形和结构保留区，再查直引道与粗线曲线之间是否残留短急弯。 [县道施工](src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountyRoadSections.java)
+
+同种子可复查两类合流短岔路。`(-288,338)` 附近的短环在清除空支路并合并二度接点后可识别为三角环。`(7,117)` 路口往东的支路曾绕到北支路一侧，在 `(70,72)` 附近二次相交。隔离新档的区块记录显示，前者只铺一条贯通路线，后者两条支路各自从路口接出。对比整张大陆路网时，所有县城连通分组及删除割边后的县城分组均一致。 [县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
+
+核对舆图单格界域描边时，用种子 `5199145417872916283` 的原点大陆，在 1024 底图采样格 `(522,657)` 放大晨野域西侧河道。存档栅格该格的归属值为 11，周围八格均为 9。客户端收到舆图后将该格显示为 9，底色、界线和悬停使用同一份显示栅格。实机复测小菱形消失，河沿描边仍连续。测试也核对了斜向相连的域格、离岸岛和河道标记。 [舆图绘制](src/main/java/com/iafenvoy/mxt/sect/screen/gui/atlas/AtlasInk.java)
+
+用种子 `5199145417872916283` 的原点大陆可复查晨野域附近两类舆图碎格。三界交会的 `(510,569)` 原为域值 9，四邻中三个为 11、一个为 3，四个斜邻中另有三个为 11。河岸的 `(516,581)` 原为域值 9，四邻均为 11，仅一个斜邻仍为 9。真实客户端打开舆图后，两格的底图和悬停归属都读作 11，交会处短闭环消失，三条边界仍相接。补测覆盖两边各占两格的交界、连续的斜向域格和离岸岛。山峰符号宽度从 8 缩到 6 个制图单位，山地符号采样间距从 `10×11` 缩到 `8×9`。[舆图绘制](src/main/java/com/iafenvoy/mxt/sect/screen/gui/atlas/AtlasInk.java)
+
+复查大陆底图提前落盘时，可用种子 `5199145417872916283` 的隔离新档，在无玩家且关闭结构生成的专服加载灵域原点大陆中心 `(287,-392)` 附近。首次请求区块后约 1.1 秒写出 `0_0/raster_v6.dat`，解压后有 123,192 格陆地界域像素。同档副本首次用物品打开舆图时，客户端收到并显示底图，缓存文件的内容和修改时间均与开图前一致。 [大陆舆图服务](src/main/java/com/iafenvoy/mxt/sect/atlas/ContinentMapService.java)
+
+同种子可复查山地县道挖槽。旧档在 `(-128,124,130)` 与 `(-413,158,576)` 各有一处切入自然地表九格的铺面。新档同坐标为天然石块。第一处周围 44 格内有 785 列县道铺面，按原始地面复算最深削坡为两格。第二处附近路线改走西侧。粗规划回归用中心线在 Z=48 的窄谷检验细网格搜索，施工回归另检查居中岩脊和城门外的深切限制。 [县道生成设计](docs/sect-city-road-design.md)
+
+用种子 `5199145417872916283` 的灵域新档复查短凹地和高岸河桥。`(-485,156,495)` 实际铺出云杉木桥面，原地面为 Y=150 且无水。`(10109,83,-3851)` 实际铺出深色橡木桥面，原河面为 Y=69，河床为 Y=68。筛选复测路段时先取粗线穿过淡水河道的路段，再按两侧各 60 格内较低一侧的岸高排序，最后核对实际铺面。`city_county_sloped_bridge` 用两岸相差八格的河谷检查正反向施工，`city_county_dry_bridge` 检查能贴地修路的短凹地优先架桥。 [桥头与跨距](src/main/java/com/iafenvoy/mxt/sect/world/road/CountyBridgeSpans.java)
+
+同种子可用 `(-481,155,513)` 核对两格浅沟的木桥，桥面下一格为空气。以 `(-1554,-6048)` 为中心查看 53×53 格，旧档断口一侧有 110 列县道铺面，新档在同样已生成的 16 个区块内保存了连成一片的 265 列铺面。沿岸路可在 `(768,64,10438)` 查看，所属粗线段有 140 列碰水，细规划在岸上铺出步行道路。`city_county_road_fallback` 用相邻两处水湾复查同岸路线，并保留必须连续渡运的对照用例。 [县道回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
+
+干桥要求地形下切至少 5 格，且水平跨度不超过落差的三倍。种子 `5199145417872916283` 的旧档在 `(-481,155,513)` 铺出云杉木桥。同种子新档的路改经西侧 `(-490,157,513)`，实测为有石砖地基的五格路。往北在 `(-483,156,492)` 仍有木桥。`city_county_dry_bridge` 用跨度 24 格、下切 6 格的缓洼检查贴地铺路，并用跨度 10 格、下切 5 格的陡沟检查木桥。[桥梁门槛](docs/sect-city-road-design.md#县城原型)

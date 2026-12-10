@@ -2,8 +2,6 @@ package com.iafenvoy.mxt.sect.world.terrain;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.iafenvoy.mxt.sect.mixin.generation.NoiseBasedChunkGeneratorAccessor;
-import com.iafenvoy.mxt.sect.mixin.generation.NoiseChunkAccessor;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -36,8 +34,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
     SectTerrainColumns(Structure.GenerationContext context) {
         this.context = context;
         ChunkGenerator generator = context.chunkGenerator();
-        this.sampler = generator.getClass() == NoiseBasedChunkGenerator.class || generator instanceof CultivationRealmChunkGenerator
-                ? new CellSampler((NoiseBasedChunkGenerator) generator) : null;
+        this.sampler = generator.getClass() == NoiseBasedChunkGenerator.class || generator instanceof CultivationRealmChunkGenerator ? new CellSampler((NoiseBasedChunkGenerator) generator) : null;
     }
 
     @Override
@@ -67,9 +64,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
         if (this.sampler != null) return this.sampler.heights(x, z);
         return this.columns.computeIfAbsent(ChunkPos.pack(x, z), ignored -> {
             ChunkGenerator generator = this.context.chunkGenerator();
-            return new Heights(generator.getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG,
-                    this.context.heightAccessor(), this.context.randomState()),
-                    generator.getFirstOccupiedHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, this.context.heightAccessor(), this.context.randomState()));
+            return new Heights(generator.getFirstOccupiedHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, this.context.heightAccessor(), this.context.randomState()), generator.getFirstOccupiedHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, this.context.heightAccessor(), this.context.randomState()));
         });
     }
 
@@ -88,6 +83,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
         private final NoiseSettings noiseSettings;
         private final TerrainKey terrain;
         private final Aquifer.FluidPicker fluids;
+        private final NoiseBasedChunkGenerator generator;
         private final int width, height;
         private final int minCellY, cellCountY, emptyY;
         private final int interpolationWidth;
@@ -98,11 +94,12 @@ final class SectTerrainColumns implements SectTerrain.Ground {
         private long lastCell;
 
         private CellSampler(NoiseBasedChunkGenerator generator) {
+            this.generator = generator;
             this.settings = generator.generatorSettings().value();
             Structure.GenerationContext context = SectTerrainColumns.this.context;
             this.noiseSettings = this.settings.noiseSettings().clampToHeightAccessor(context.heightAccessor());
             this.terrain = new TerrainKey(context.randomState(), this.settings, context.heightAccessor().getMinY(), context.heightAccessor().getHeight());
-            this.fluids = ((NoiseBasedChunkGeneratorAccessor) generator).sect$globalFluidPicker().get();
+            this.fluids = generator.globalFluidPicker.get();
             this.width = this.noiseSettings.getCellWidth();
             this.height = this.noiseSettings.getCellHeight();
             this.minCellY = Math.floorDiv(this.noiseSettings.minY(), this.height);
@@ -159,7 +156,6 @@ final class SectTerrainColumns implements SectTerrain.Ground {
                 }
                 Interpolation region = this.lastInterpolation;
                 NoiseChunk noise = region.noise;
-                NoiseChunkAccessor sampler = (NoiseChunkAccessor) noise;
                 region.selectX(Math.floorDiv(firstX - region.x, this.width));
                 int localZ = Math.floorDiv(firstZ - region.z, this.width);
                 int remaining = size;
@@ -176,7 +172,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
                                 if (result[index] != null) continue;
                                 int z = offsetZ + dz;
                                 noise.updateForZ(firstZ + z, (double) z / this.width);
-                                BlockState state = sampler.sect$getInterpolatedState();
+                                BlockState state = noise.getInterpolatedState();
                                 if (state == null) state = this.settings.defaultBlock();
                                 if (surfaces[index] == this.emptyY && SURFACE.test(state)) surfaces[index] = y;
                                 if (FLOOR.test(state)) {
@@ -234,7 +230,11 @@ final class SectTerrainColumns implements SectTerrain.Ground {
             private Interpolation(int x, int z, int cellsAcross) {
                 this.x = x;
                 this.z = z;
-                this.noise = new NoiseChunk(cellsAcross, SectTerrainColumns.this.context.randomState(), x, z, CellSampler.this.noiseSettings, Beardifier.EMPTY, CellSampler.this.settings, CellSampler.this.fluids, Blender.empty());
+                Structure.GenerationContext context = SectTerrainColumns.this.context;
+                this.noise = CellSampler.this.generator instanceof CultivationRealmChunkGenerator realm
+                        ? realm.terrainSampler(cellsAcross, context.randomState(), x, z, CellSampler.this.noiseSettings, Beardifier.EMPTY, Blender.empty())
+                        : new NoiseChunk(cellsAcross, context.randomState(), x, z, CellSampler.this.noiseSettings, Beardifier.EMPTY,
+                        CellSampler.this.settings, CellSampler.this.fluids, Blender.empty());
             }
 
             private void selectX(int nextX) {

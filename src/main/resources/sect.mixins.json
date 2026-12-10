@@ -9,18 +9,11 @@
     "feature.SnowAndFreezeFeatureMixin",
     "feature.SpringFeatureMixin",
     "feature.TreeFeatureMixin",
-    "generation.CarvingMaskAccessor",
-    "generation.NoiseBasedChunkGeneratorAccessor",
-    "generation.NoiseChunkAccessor",
-    "generation.NoiseChunkMixin",
-    "generation.NoisesMixin",
-    "generation.ServerLevelMixin",
-    "generation.WorldGenRegionMixin",
-    "structure.ChunkGeneratorMixin",
-    "structure.JigsawPlacementMixin",
-    "structure.StructureCheckMixin",
-    "structure.StructureStartMixin",
-    "structure.StructureTemplateAccessor"
+    "ChunkGeneratorStructureStateMixin",
+    "ServerLevelMixin",
+    "WorldGenRegionMixin",
+    "JigsawPlacementMixin",
+    "StructureStartMixin"
   ],
   "injectors": {
     "defaultRequire": 1

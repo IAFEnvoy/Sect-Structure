@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.Optional;
 
 public final class SectRetreats {
-    public static final int PLACEMENT_VERSION = 2;
+    public static final int PLACEMENT_VERSION = 5;
     private static final Identifier GATE = Sect.id("gate"), HALL = Sect.id("hall");
     private static final Identifier PLAZA_DETAIL = Sect.id("plaza_detail");
     private static final List<ChunkPos> OFFSETS = List.of(new ChunkPos(0, 0), new ChunkPos(-1, 0), new ChunkPos(1, 0),
@@ -49,9 +49,7 @@ public final class SectRetreats {
     /**
      * Gives rejected forecast starts a chance to place the complete small layout.
      */
-    public static Optional<CultivationSettlements.Choice> plan(ChunkGenerator generator, RegistryAccess registries,
-                                                               ChunkGeneratorStructureState state, ChunkPos root, LevelHeightAccessor height,
-                                                               StructureTemplateManager templates, SectForecast forecast) {
+    public static Optional<CultivationSettlements.Choice> plan(ChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates, SectForecast forecast) {
         RandomState random = state.randomState();
         CultivationRealmPlan geography = CultivationRealmTerrain.plan(random.sampler());
         if (forecast.at(root, geography) == null) return Optional.empty();
@@ -99,12 +97,10 @@ public final class SectRetreats {
     }
 
     static List<StructurePiece> core(Structure.GenerationContext context, List<StructurePiece> layout) {
-        List<PoolElementStructurePiece> templates = layout.stream()
-                .filter(PoolElementStructurePiece.class::isInstance).map(PoolElementStructurePiece.class::cast).toList();
+        List<PoolElementStructurePiece> templates = layout.stream().filter(PoolElementStructurePiece.class::isInstance).map(PoolElementStructurePiece.class::cast).toList();
         if (templates.size() < 3) return List.of();
         PoolElementStructurePiece plaza = templates.getFirst();
-        List<StructureTemplate.JigsawBlockInfo> sockets = plaza.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), plaza.getPosition(),
-                plaza.getRotation(), RandomSource.create(0));
+        List<StructureTemplate.JigsawBlockInfo> sockets = plaza.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), plaza.getPosition(), plaza.getRotation(), RandomSource.create(0));
         boolean gate = false, hall = false;
         List<StructurePiece> core = new ArrayList<>();
         core.add(plaza);
@@ -114,8 +110,7 @@ public final class SectRetreats {
             if (!pool.equals(GATE) && !pool.equals(HALL) && !detail) continue;
             BlockPos entrance = socket.info().pos().relative(JigsawBlock.getFrontFacing(socket.info().state()));
             Optional<PoolElementStructurePiece> peer = templates.subList(1, templates.size()).stream().filter(piece -> piece.getBoundingBox().isInside(entrance)
-                    && piece.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), piece.getPosition(),
-                            piece.getRotation(), RandomSource.create(0)).stream()
+                    && piece.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), piece.getPosition(), piece.getRotation(), RandomSource.create(0)).stream()
                     .anyMatch(jigsaw -> jigsaw.info().pos().equals(entrance) && JigsawBlock.canAttach(socket, jigsaw))).findFirst();
             if (peer.isEmpty()) continue;
             if (!core.contains(peer.get())) core.add(peer.get());

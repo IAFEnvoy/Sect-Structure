@@ -43,7 +43,7 @@
 | `min_ocean_gap` | `3072` | `0–16384` 格。为包含离岸岛屿的大陆包络之间预留海域，同实际海岸之间的距离可能更大。 |
 | `biomes` | `{}` | 从地理分区名到已注册群系 ID 的映射，逐项覆盖。可将多个分区映射到同一个群系。 |
 
-`biomes` 的常规分区键为 `temperate_lowlands`、`bamboo_valley`、`cloud_pine_highlands`、`froststone_peaks`、`green_river`、`tidal_shore`、`shallow_sea`、`far_sea`、`endless_sea`、`frostpine_valley`、`frozen_river`、`inland_lake`、`ochre_dunes`、`sunbaked_mesa`。前两个键分别覆盖普通低地和竹林斑块，可都映射到 `minecraft:plains` 以取消默认竹林群系。`forbidden_land` 可统一覆盖禁地群系，`forbidden_crimson_forest`、`forbidden_warped_forest`、`forbidden_soul_sand_valley`、`forbidden_nether_wastes` 可逐项覆盖且优先于统一值。若替换的群系需要参与宗门生成或采用指定地表材质，同步编辑相关 `has_structure` 群系标签与噪声设置的 `surface_rule`。
+`biomes` 的常规分区键为 `temperate_lowlands`、`bamboo_valley`、`cloud_pine_highlands`、`froststone_peaks`、`green_river`、`tidal_shore`、`shallow_sea`、`deep_shelf`、`frozen_sea`、`far_sea`、`endless_sea`、`frostpine_valley`、`frozen_river`、`inland_lake`、`ochre_dunes`、`sunbaked_mesa`。前两个键分别覆盖普通低地和竹林斑块，可都映射到 `minecraft:plains` 以取消默认竹林群系。`frozen_river` 同时覆盖寒冰界域的河流和湖泊。`forbidden_land` 可统一覆盖禁地群系，`forbidden_crimson_forest`、`forbidden_warped_forest`、`forbidden_soul_sand_valley`、`forbidden_nether_wastes` 可逐项覆盖且优先于统一值。若替换的群系需要参与宗门生成或采用指定地表材质，同步编辑相关 `has_structure` 群系标签与噪声设置的 `surface_rule`。
 
 例如在两个维度的 `generator` 中分别设置 `"salt": 101` 和 `"salt": 102`，同一存档里的两个维度就会按各自的种子生成。维度 JSON 顶层若显式设置 `neoforge:seed_override`，则沿用该固定种子。要让不同存档继续各自生成不同的地图，请省略 `neoforge:seed_override`。
 
@@ -55,7 +55,9 @@
 
 洞穴层复用主世界入口、面条洞、扁平通道、洞室和岩柱。浅水河床及低地保留浅层岩层，高山允许洞口露出。含水层以预估地表与海平面计算水和熔岩的分布，雕刻器再补天然的洞口与峡谷。地表规则按裸露面与表土下层分别落块，使用噪声分布沉积带、裸岩、山地积雪和台地色带。滴水石簇限定在地下。 [噪声设置](../src/main/resources/data/sect/worldgen/noise_settings/cultivation_realm.json) · [密度路由](../src/main/resources/data/sect/worldgen/density_function/cultivation_realm)
 
-创造模式的板块测绘图以玩家为中心，默认显示宽 368,640 格的范围。总览只绘制 Voronoi 边界、大陆与离岸岛轮廓、浅海和大陆名称。界域、河流、山脊、宗门、县城和道路由打开的单块大陆舆图按需绘制。结构标记和群系勘测可随区块加载更新，已观测的分区归入对应宗门。
+创造模式的板块测绘图以玩家为中心，默认显示宽 368,640 格的范围。总览绘制 Voronoi 边界、大陆与离岸岛轮廓、浅海和大陆名称。大陆首个可制图区块加载时，服务端在后台绘制并保存包含界域、河流和山脊的底图。打开大陆舆图时复用已保存的底图，并叠加宗门、县城和道路。结构标记和群系勘测可随区块加载更新，已观测的分区归入对应宗门。
+
+舆图数据保存在对应维度的 `data/sect/atlas/<x>_<z>/`，例如 `0_0/raster_v6.dat` 和 `0_0/marks_v1.dat`。底图文件保存 gzip 压缩的栅格。受种子或生成设置影响的文件可在版本号前带有用于区分设置的后缀。
 
 ## 调研与取舍
 
@@ -76,13 +78,13 @@
 
 任意坐标归最近的大陆中心，距离相同按大陆索引排序。布点完成后，用邻陆中心之间的垂直平分线和世界边界裁出 Voronoi 多边形。以板块面积的平方根衡量其水平尺度，较大板块倾向于容纳更大的大陆和更多界域。每块大陆仍按种子抽取基础域数，最终数量受配置上下限约束。以 14 个域的大陆为基准，大陆水平尺寸按 **√(域数 / 14)** 缩放，再应用大陆倍率、界域倍率和板块面积倍率。
 
-大陆包络用最近板块边界限制，并在边界两侧各留出至少一半 `min_ocean_gap`。海岸、近海和离岸岛屿都在各自板块内，边界位于无尽海。区块生成按局部缓存检查包络，远洋先走海床生成。区块和舆图沿用相同的海岸。大陆以相交的宽陆块生成，通过多层 Simplex 噪声雕刻海岸。封闭湖盆使用 `minecraft:river`，最上层水源方块在 Y=67，外海在 Y=62。粗网格识别封闭水域，逐格陆地轮廓决定岸线。紧挨岸线的湖水至少一格深，湖底向中心逐渐加深。噪声阶段铺设水源并补实湖床和内岸，洞穴雕刻保留这些方块。
+大陆包络用最近板块边界限制，并在边界两侧各留出至少一半 `min_ocean_gap`。海岸、近海和离岸岛屿都在各自板块内，边界位于无尽海。区块生成按局部缓存检查包络，远洋先走海床生成。区块和舆图沿用相同的海岸。大陆以相交的宽陆块生成，通过多层 Simplex 噪声雕刻海岸。封闭湖盆最上层水源方块在 Y=67，外海在 Y=62。粗网格识别封闭水域，逐格陆地轮廓决定岸线。紧挨岸线的湖水至少一格深，湖底向中心逐渐加深。噪声阶段铺设水源并补实湖床和内岸，洞穴雕刻保留这些方块。
 
 大陆舆图和指南针的绑定需要当前布局编号及目标维度，原点大陆也使用这套格式。舆图按现行规划绘制。
 
-海平面整维度统一。近海沿大陆和小岛岸线分布，普通浅滩的过渡宽度最多 40 格，河口另有局部浅滩。陆架以外的海湾和岛间水道归入远海。大陆与岛群共用一条外围轮廓，无尽海位于轮廓之外。远离大陆和岛群的区块直接求海床与水柱，跳过陆地的域界、河网和宗门选址。
+海平面整维度统一。近海沿大陆和小岛岸线分布，普通浅滩最多用 105 格渐变到陆架。河口保留接通河床的深槽，短距离展宽后融入海床。陆架以外的海湾和岛间水道归入远海。大陆与岛群共用一条外围轮廓，无尽海位于轮廓之外。远离大陆和岛群的区块直接求海床与水柱，跳过陆地的域界、河网和宗门选址。
 
-近海陆架通常在 Y=30～50，逐步下沉至 Y=10 左右的远海海床，外围再降到 Y=-32 左右。三种海域统一用椭圆形水下洞室雕刻器，洞室充水，海床下至少留六层方块作为雕刻保护带。近海和远海以宽缓凹地塑形，无尽海海盆采用低幅度的地形起伏，并以较低密度生成短海草和海带。无尽海区块跳过自然结构起点与引用的生成。近海为偏暖的青蓝色，远海用较亮的蓝色，无尽海用较深的蓝色。近海和无尽海分别设置水下雾色。
+近海陆架通常在 Y=30～50，逐步下沉至 Y=10 左右的远海海床，外围再降到 Y=-32 左右。三种海域统一用椭圆形水下洞室雕刻器，洞室充水，海床下至少留六层方块作为雕刻保护带。近海陆架有宽缓沙脊、低洼和短尺度起伏，远海用宽缓凹地塑形，无尽海海盆采用低幅度的地形起伏，并以较低密度生成短海草和海带。无尽海区块跳过自然结构起点与引用的生成。沿海向陆地读取界域主题，寒冰界域外侧的近海用冻洋，其余近海按深度和离岸距离使用暖水海洋或深海，并保留原版群系的冰面、植被及水色。远海用较亮的蓝色，无尽海用较深的蓝色。
 
 ### 小岛
 
@@ -134,8 +136,8 @@
 | 类型 | 首批群系 | 选址依据 |
 | --- | --- | --- |
 | 常规陆地 | `minecraft:bamboo_jungle`、`minecraft:windswept_forest`、`minecraft:frozen_peaks` | 按地形高度分布，小岛内陆使用风袭森林 |
-| 岸边与淡水 | `minecraft:beach`、`minecraft:river` | 河流、湖泊及源头水池默认共用原版河流群系 |
-| 海域 | `sect:shallow_sea`、`sect:far_sea`、`sect:endless_sea` | 分别用于近海陆架、外围轮廓内的远海和轮廓外的无尽海 |
+| 岸边与淡水 | `minecraft:beach`、`minecraft:river`、`minecraft:frozen_river` | 寒冰界域的河流、湖泊和源头水池使用冻河，其余淡水使用河流群系 |
+| 海域 | `minecraft:warm_ocean`、`minecraft:deep_ocean`、`minecraft:frozen_ocean`、`sect:far_sea`、`sect:endless_sea` | 前三个用于近海陆架，远海与无尽海由大陆外围轮廓分隔 |
 | 冰雪 | `minecraft:snowy_taiga`、`minecraft:frozen_peaks` | 低地生长针叶林，高处接冰封山峰 |
 | 沙漠 | `minecraft:desert`、`minecraft:badlands` | 低地有沙丘、枯草和仙人掌，高处覆红沙与陶瓦 |
 | 禁地 | `minecraft:basalt_deltas`、`minecraft:crimson_forest`、`minecraft:warped_forest`、`minecraft:soul_sand_valley`、`minecraft:nether_wastes` | 每个禁地按种子分配一种群系。地表随群系使用玄武岩与黑石、菌岩、灵魂沙与灵魂土或下界岩 |
@@ -185,7 +187,7 @@ flowchart LR
 
 ### 局部地形与水系
 
-界域沿粗略干流和主脊划分。干流和支流从近圆形的泉池起流，按河槽走向逐格计算水位与河床。干流从下游水面向上游逐渐抬高，干流泉池最高在 Y=74，支流泉池最高在 Y=78。支流在汇合处接入干流水位。主河口跟随海岸，近岸浅海适当下切。噪声阶段按水系计划填水、补实贴水岸脚并清除水面上方的插值残留。海滩和浅海的砂石铺层限于水下地表。河床以泥土和黏土为主，夹少量砂砾。支流线段和泉池按每边 128 格的网格索引，区块只查询附近水道。舆图和选址共用水系计划。
+先在大陆主脊周围分散布置有限长的副山脉，平原点缀小山。按越过主脊、副脊的高度提高扩张代价，再结合低地走廊划出初步界域，得到产流用的气候和地形。水系在独立的粗网格上采样自然地形，以海面和已有封闭湖面作为出口，通过 Priority-Flood 填洼、D8 流向和汇流累积确定多个流域及其长支流。汇水量决定河宽。沿用界域种子二次扩张，按主河、支流与网格边的实际交点加入过河代价，代价随河宽增大并按界域网格步长缩放，跨已有域界的两岸就近按河槽分界。按最终地形采样河床与两岸，共同限制河面高度。低处约束沿河传向下游，各支流与接收河道共用汇合点。源头形成小泉池，最高水位为 Y=176；干流与支流先在 XZ 平面圆顺，保留汇合点、河源和河口。陡坎的瀑布向上游回切槽口，保留岩背和两侧的岩肩。常规河床采用浅槽，高处深切段拉宽岸坡过渡，每个入海口都延伸至近岸浅海。噪声阶段按水系计划填水、补实贴水岸脚并清除水面上方的插值残留。海滩和浅海的砂石铺层限于水下地表。河床以泥土和黏土为主，夹少量砂砾。支流线段和泉池按每边 128 格的网格索引，区块只查询附近水道。舆图和选址共用水系计划。
 
 内陆小湖在起伏较缓的地块预选，避开海岸和水道。每座小湖以周边采样中的最低岸高为基准选取统一水位，按湖岸轮廓填水，并在轮廓外接缓坡。同一座湖跨越多个区块时共用湖心、轮廓和水位。
 
@@ -210,28 +212,44 @@ flowchart LR
 
 ### 舆图命名
 
-默认词库在 `data/sect/atlas/names/` 下，分别为 `continent.json`、`sects.json`、`counties.json`、`villages.json`、`domains/temperate.json`、`domains/frozen.json`、`domains/desert.json` 和 `domains/forbidden.json`。要替换一组词库，在高优先级数据包放同路径的完整文件。旧版集中配置可把 `continent`、`sects` 和 `domains` 各子项的内容分别移到以上文件。
+服务端根据世界种子、维度和地点编号选出前缀、词根、后缀的 ID，再按语言文件组合文本。舆图和物品接收同一组译名，按玩家的游戏语言显示。某种语言缺少组成地名的词条时，会使用可用的语言回退，最终回退到英文。[内置英语词条](../src/main/resources/data/sect/atlas_lang/en_us.json) · [内置中文词条](../src/main/resources/data/sect/atlas_lang/zh_cn.json)
 
-要追加，在任意命名空间下用同名目录，例如 `data/example/atlas/names/sects/my_terms.json` 或 `data/example/atlas/names/domains/forbidden/my_terms.json`。每份文件可只写 `prefixes`、`roots`、`suffixes` 中需要追加的字段。
+词库使用 `sect:atlas_name_pool` 数据包注册表。内置标签为 `#sect:continent`、`#sect:sects`、`#sect:counties`、`#sect:villages`，以及 `#sect:domains/temperate`、`#sect:domains/frozen`、`#sect:domains/desert` 和 `#sect:domains/forbidden`。以下示例给宗门追加一个前缀和一个后缀。[内置词库](../src/main/resources/data/sect/sect/atlas_name_pool) · [内置标签](../src/main/resources/data/sect/tags/sect/atlas_name_pool)
 
-县城按维度种子和结构起点区块抽取双语名称，默认「县」和「城」各占一半权重。县城词库的追加目录为 `data/example/atlas/names/counties/`。
+1. 在 `data/example/sect/atlas_name_pool/sect_additions.json` 声明词条 ID 和权重。`prefixes`、`roots`、`suffixes` 只需填写要追加的部分。
 
-已勘测村庄使用独立的 `villages.json` 词库，按维度种子和村庄起点抽取双语名称，默认后缀为「村」和 `Village`。追加目录为 `data/example/atlas/names/villages/`。
+   ```json
+   {
+     "prefixes": ["example:seaward"],
+     "suffixes": [{"term": "example:tower", "weight": 2}]
+   }
+   ```
 
-```json
-{
-  "prefixes": [{"zh_cn": "照海", "en_us": "Seaward"}],
-  "suffixes": [{"name": {"zh_cn": "楼", "en_us": "Tower"}, "weight": 2}]
-}
-```
+2. 在 `data/sect/tags/sect/atlas_name_pool/sects.json` 把该条目追加到标签。需要整组替换时使用标准标签的 `replace` 字段，替换后的标签须包含前缀、词根和后缀。
 
-追加文件按资源 ID 排序合并，同 ID 按数据包优先级取最高的一份。相同中英文配对只收录一次，后缀重复时保留已有权重。每组词库合并后最多 256 个前缀、256 个词根、32 个后缀。超限或格式有误的追加文件会被跳过，并写入日志。内置宗门后缀以 85、6、4、3、2 的权重抽取「宗」「阁」「谷」「门」「宫」。在维度首次使用命名前启用数据包，词库变动后会继续从旧档读取已有快照。
+   ```json
+   {"values": ["example:sect_additions"]}
+   ```
 
-大陆名统一以「大陆」结尾，常规界域以「州」或「域」结尾，禁地以「禁地」结尾。维度首次使用命名时会保存完整词库快照。大陆按网格编号抽词，横、纵坐标差均不超过十八个布点格的大陆检查中英文重名，覆盖同一次搜索可能出现的全部大陆。冲突时按固定顺序保留基础名、另抽词或加编号。界域在每块大陆内按域编号查重。同一大陆的所有宗门按结构 ID 和主起点区块查重并保存已分配的双语名。后续实际落点修正和新宗门收录都会保留已分配的名字。
+3. 将语言文件放在 `data/<命名空间>/atlas_lang/<语言代码>.json`。例如在 `data/example/atlas_lang/en_us.json` 填写英文内容，在同目录的 `zh_cn.json`、`fr_fr.json` 等文件填写其他语言。每种语言可用 `format` 和 `qualified_format` 调整词序、空格和编号的位置。
+
+   ```json
+   {
+     "terms": {"example:seaward": "Seaward", "example:tower": "Tower"},
+     "format": "{prefix} {root} {suffix}",
+     "qualified_format": "{prefix} {root} {suffix} ({qualifier})"
+   }
+   ```
+
+标签按条目顺序合并，重复词条 ID 只收录一次，重复后缀保留首次出现的权重。每组最多 256 个前缀、256 个词根和 32 个后缀。服务端直接使用当前数据包中的词库和翻译。修改语言文件或已有注册表条目的标签后，运行 `/reload` 并重新打开舆图。新增或修改词池注册表条目需要重新进入存档或重启服务端。
+
+宗门保留已分配的前缀、词根和后缀，新分配的宗门使用当前词池。修改已有词条的译文会更新显示文字。大陆、界域、县城和村庄按当前词池计算，增删词条可能改变这些地点的名称。
+
+大陆在附近的布点格中查重，界域在各自大陆内查重。查重比较快照里各语言的文本，发生冲突时按固定顺序另抽词或加编号。宗门按结构 ID 和主起点区块保存选中的三项词条及编号，实际入口移动后仍使用同一组合。
 
 按视窗覆盖的二维大陆格构建低分辨率计划，每个种子最多缓存 12 块大陆，离开后可以按种子重建。一次俯视图查询只读取大陆计划、边界线和地标索引，跳过地表装饰、拼图展开、群系采样和区块请求。打开地图即使看到远处大陆，也不会触发预生成。首次发现时由后台线程生成整块大陆的 512 × 512 底图，同种子重建精确域计划，用 257 × 257 粗距离表加速绘制，在海岸与浅海带精算。底图按维度保存，鼠标指向已加载区块覆盖的像素采样站时显示实测地表群系，已生成的宗门按规模标在起点。纸图由物品组件绑定大陆编号，同编号地图共享可命名标记。三个大陆实装冷绘含压缩的中位数分别为 55.8、107.2、127.0 毫秒。[大陆轮廓与构图性能评估](continent-atlas-performance.md)
 
-地图上的宗门锚点来自与结构生成相同的计划。灵域结构起点只消费该计划的锚点，生成失败时保留失败状态，后端无需另跑一遍定位去补图标。如果允许在预留范围内微调山门，确认时再更新具体入口坐标。普通主世界的宗门选址仍走原有流程。
+地图上的宗门锚点来自与结构生成相同的计划。灵域结构起点只消费该计划的锚点，生成失败时保留失败状态，后端无需另跑一遍定位去补图标。如果允许在预留范围内微调山门，确认时再更新具体入口坐标。宗门的自然布点随灵域生成器启用。
 
 低倍缩放画简化后的矢量海岸和域界，禁区用色带或纹理区分，宗门用独立图标。放大后把已生成的群系摘要铺为图块，可用相邻图块的四分之一拼接处理转角，域界和标记继续画在上层。客户端按视窗裁剪，只重建受更新影响的图块和邻接边缘，并按纹理批绘。原型先用简单色块验证数据，手绘图块作为渲染资产另做。 [Antique Atlas 4 子瓦片拼接](https://github.com/sleepingdragoninn/antique-atlas/blob/63ffca56ef5d2016350b51dd55fd7a74fe2511d9/src/main/java/folk/sisby/antique_atlas/gui/tiles/TileRenderIterator.java#L113-L174)
 

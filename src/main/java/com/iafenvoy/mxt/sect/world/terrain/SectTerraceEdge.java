@@ -20,30 +20,39 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.List;
 
-public final class SectTerraceEdge extends StructurePiece {
+public final class SectTerraceEdge extends StructurePiece implements Comparable<SectTerraceEdge> {
     private static final int WIDTH = 8, MAX_CUT = 5, TOPSOIL_DEPTH = 5;
     private static final int BUILDING_WIDTH = 14, BUILDING_MAX_CUT = 9, BUILDING_MAX_FILL = 8;
     private static final int COUNTY_WIDTH = 24, COUNTY_MAX_CUT = 12, COUNTY_MAX_FILL = 12;
+    private static final int COUNTY_SLOPE_WIDTH = 64;
     private static final int MAX_RELIEF = SectTerrain.RETAINING_DEPTH, MAX_GROUND_COVER = 4;
-    private static final Comparator<SectTerraceEdge> EDGE_ORDER = Comparator
-            .comparingInt((SectTerraceEdge edge) -> edge.boundingBox.maxY()).reversed()
-            .thenComparingInt(edge -> edge.boundingBox.minX())
-            .thenComparingInt(edge -> edge.boundingBox.minZ())
-            .thenComparingInt(edge -> edge.boundingBox.maxX())
-            .thenComparingInt(edge -> edge.boundingBox.maxZ());
     private final int width;
+    private final @Nullable BoundingBox countyFootprint;
 
     public SectTerraceEdge(BoundingBox terrace, int deck) {
         this(terrace, deck, WIDTH);
     }
 
-    public static SectTerraceEdge county(BoundingBox terrace, int deck) {
-        return new SectTerraceEdge(terrace, deck, COUNTY_WIDTH);
+    public static SectTerraceEdge county(BoundingBox terrace, int deck, ChunkPos root) {
+        // Structure references only reach eight chunks from the start.
+        return new SectTerraceEdge(terrace, deck,
+                Math.max(terrace.minX() - COUNTY_SLOPE_WIDTH, root.getMinBlockX() - 128),
+                Math.max(terrace.minZ() - COUNTY_SLOPE_WIDTH, root.getMinBlockZ() - 128),
+                Math.min(terrace.maxX() + COUNTY_SLOPE_WIDTH, root.getMaxBlockX() + 128),
+                Math.min(terrace.maxZ() + COUNTY_SLOPE_WIDTH, root.getMaxBlockZ() + 128));
+    }
+
+    private SectTerraceEdge(BoundingBox terrace, int deck, int minX, int minZ, int maxX, int maxZ) {
+        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0,
+                new BoundingBox(minX, deck - MAX_RELIEF, minZ, maxX, deck + SectTerrain.COUNTY_CUT_HEIGHT, maxZ));
+        this.width = COUNTY_SLOPE_WIDTH;
+        this.countyFootprint = new BoundingBox(terrace.minX(), deck, terrace.minZ(), terrace.maxX(), deck, terrace.maxZ());
     }
 
     public static SectTerraceEdge building(BoundingBox terrace, int deck) {
@@ -51,20 +60,42 @@ public final class SectTerraceEdge extends StructurePiece {
     }
 
     private SectTerraceEdge(BoundingBox terrace, int deck, int width) {
-        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0, new BoundingBox(terrace.minX() - width, deck - MAX_RELIEF,
-                terrace.minZ() - width, terrace.maxX() + width, deck + MAX_RELIEF, terrace.maxZ() + width));
+        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0, new BoundingBox(terrace.minX() - width, deck - MAX_RELIEF, terrace.minZ() - width, terrace.maxX() + width, deck + MAX_RELIEF, terrace.maxZ() + width));
         this.width = width;
+        this.countyFootprint = null;
     }
 
     public SectTerraceEdge(CompoundTag tag) {
         super(SectStructurePieceTypes.TERRACE_EDGE.get(), tag);
-        this.width = tag.getBooleanOr("building", false) ? BUILDING_WIDTH : tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
+        this.countyFootprint = tag.read("county_footprint", BoundingBox.CODEC).orElse(null);
+        this.width = this.countyFootprint != null ? COUNTY_SLOPE_WIDTH
+                : tag.getBooleanOr("building", false) ? BUILDING_WIDTH : tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
+    }
+
+    @Override
+    public int compareTo(SectTerraceEdge other) {
+        BoundingBox box = this.boundingBox, otherBox = other.boundingBox;
+        int order = Integer.compare(otherBox.maxY(), box.maxY());
+        if (order != 0) return order;
+        order = Integer.compare(box.minX(), otherBox.minX());
+        if (order != 0) return order;
+        order = Integer.compare(box.minZ(), otherBox.minZ());
+        if (order != 0) return order;
+        order = Integer.compare(box.maxX(), otherBox.maxX());
+        return order != 0 ? order : Integer.compare(box.maxZ(), otherBox.maxZ());
     }
 
     @Override
     protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
         if (this.width == COUNTY_WIDTH) tag.putBoolean("county", true);
         if (this.width == BUILDING_WIDTH) tag.putBoolean("building", true);
+        if (this.countyFootprint != null) tag.store("county_footprint", BoundingBox.CODEC, this.countyFootprint);
+    }
+
+    @Override
+    public void move(int dx, int dy, int dz) {
+        super.move(dx, dy, dz);
+        if (this.countyFootprint != null) this.countyFootprint.move(dx, dy, dz);
     }
 
     @Override
@@ -87,22 +118,40 @@ public final class SectTerraceEdge extends StructurePiece {
                 else occupied.add(box);
             }
         if (!edges.contains(this)) edges.add(this);
-        edges.sort(EDGE_ORDER);
+        Collections.sort(edges);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int x = minX; x <= maxX; x++)
             for (int z = minZ; z <= maxZ; z++) {
                 int distance = this.distanceSquared(x, z);
-                if (distance >= this.width * this.width || occupied(occupied, x, z) || owner(edges, x, z) != this)
+                double blend = this.blendDistance(x, z, distance);
+                if (blend >= 1 || occupied(occupied, x, z) || owner(edges, x, z) != this)
                     continue;
-                this.gradeColumn(level, pos, x, z, Math.sqrt(distance));
+                this.gradeColumn(level, pos, x, z, blend);
             }
     }
 
     private int distanceSquared(int x, int z) {
         BoundingBox box = this.boundingBox;
+        if (this.countyFootprint != null) {
+            BoundingBox terrace = this.countyFootprint;
+            int dx = Math.max(0, Math.max(terrace.minX() - x, x - terrace.maxX()));
+            int dz = Math.max(0, Math.max(terrace.minZ() - z, z - terrace.maxZ()));
+            return dx * dx + dz * dz;
+        }
         int dx = Math.max(0, Math.max(box.minX() + this.width - x, x - (box.maxX() - this.width)));
         int dz = Math.max(0, Math.max(box.minZ() + this.width - z, z - (box.maxZ() - this.width)));
         return dx * dx + dz * dz;
+    }
+
+    private double blendDistance(int x, int z, int squared) {
+        BoundingBox terrace = this.countyFootprint;
+        if (terrace == null) return Math.sqrt(squared) / this.width;
+        BoundingBox bounds = this.boundingBox;
+        double dx = x < terrace.minX() ? (terrace.minX() - x) / (double) (terrace.minX() - bounds.minX())
+                : x > terrace.maxX() ? (x - terrace.maxX()) / (double) (bounds.maxX() - terrace.maxX()) : 0;
+        double dz = z < terrace.minZ() ? (terrace.minZ() - z) / (double) (terrace.minZ() - bounds.minZ())
+                : z > terrace.maxZ() ? (z - terrace.maxZ()) / (double) (bounds.maxZ() - terrace.maxZ()) : 0;
+        return Math.hypot(dx, dz);
     }
 
     private static SectTerraceEdge owner(List<SectTerraceEdge> edges, int x, int z) {
@@ -111,7 +160,7 @@ public final class SectTerraceEdge extends StructurePiece {
         int distance = Integer.MAX_VALUE;
         for (SectTerraceEdge edge : edges) {
             int next = edge.distanceSquared(x, z);
-            if (next < distance && next < edge.width * edge.width) {
+            if (next < distance && edge.blendDistance(x, z, next) < 1) {
                 nearest = edge;
                 distance = next;
             }
@@ -126,23 +175,30 @@ public final class SectTerraceEdge extends StructurePiece {
         return false;
     }
 
-    private void gradeColumn(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, double distance) {
+    private void gradeColumn(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, double blend) {
+        boolean slope = this.countyFootprint != null;
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-        int surface = top;
+        int surface = slope ? level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1 : top;
         int lowest = Math.max(Math.max(level.getMinY(), this.boundingBox.minY()), top - MAX_GROUND_COVER);
-        // Ignore short vegetation when measuring the slope, and leave trees, water and structures in place.
-        while (surface >= lowest && isGroundCover(level.getBlockState(pos.set(x, surface, z)))) surface--;
-        if (surface < lowest || surface > this.boundingBox.maxY() || !isTerrain(level.getBlockState(pos))) return;
+        if (slope) {
+            for (int y = top; y > surface; y--)
+                if (!isGroundCover(level.getBlockState(pos.set(x, y, z)))) return;
+        } else {
+            while (surface >= lowest && isGroundCover(level.getBlockState(pos.set(x, surface, z)))) surface--;
+        }
+        if (surface < (slope ? this.boundingBox.minY() : lowest) || surface > this.boundingBox.maxY()
+                || !SectTerrain.isNaturalTerrain(level.getBlockState(pos.set(x, surface, z)))) return;
 
-        int deck = this.boundingBox.maxY() - MAX_RELIEF;
+        int deck = slope ? this.countyFootprint.minY() : this.boundingBox.maxY() - MAX_RELIEF;
         int relief = surface - deck;
-        boolean county = this.width == COUNTY_WIDTH;
+        boolean county = slope || this.width == COUNTY_WIDTH;
         boolean building = this.width == BUILDING_WIDTH;
-        double strength = fade(1 - distance / this.width);
+        double strength = fade(1 - blend);
         BlockState cover = level.getBlockState(pos);
         if ((county || building) && relief < 0) {
             int maxFill = county ? COUNTY_MAX_FILL : BUILDING_MAX_FILL;
-            int fill = (int) Math.round(Math.min(-relief, maxFill) * strength);
+            double fillStrength = slope ? fade(1 - blend * COUNTY_SLOPE_WIDTH / COUNTY_WIDTH) : strength;
+            int fill = (int) Math.round(Math.min(-relief, maxFill) * fillStrength);
             if (fill == 0 || surface + fill > level.getMaxY()) return;
             for (int y = surface + 1; y <= surface + fill; y++)
                 if (!isGroundCover(level.getBlockState(pos.set(x, y, z)))) return;
@@ -153,19 +209,31 @@ public final class SectTerraceEdge extends StructurePiece {
             return;
         }
         if (relief <= 0) return;
-        int maxCut = county ? COUNTY_MAX_CUT : building ? BUILDING_MAX_CUT : MAX_CUT;
+        int maxCut = slope ? SectTerrain.COUNTY_CUT_HEIGHT : county ? COUNTY_MAX_CUT : building ? BUILDING_MAX_CUT : MAX_CUT;
         if (!county && !building) strength *= fade((MAX_RELIEF - relief) / (double) maxCut);
         int cut = (int) Math.round(Math.min(relief, maxCut) * strength);
         if (cut == 0) return;
         int target = surface - cut;
         if (target < level.getMinY()) return;
-        for (int y = surface - 1; y >= target; y--)
-            if (!isTerrain(level.getBlockState(pos.set(x, y, z)))) return;
+        for (int y = surface - 1; y >= target; y--) {
+            BlockState block = level.getBlockState(pos.set(x, y, z));
+            if (!SectTerrain.isNaturalTerrain(block) && !(slope && isGroundCover(block))) return;
+        }
 
+        int bed = target;
+        boolean supported = true;
+        if (slope && isGroundCover(level.getBlockState(pos.set(x, bed, z)))) {
+            int limit = Math.max(level.getMinY(), target - 2 * TOPSOIL_DEPTH);
+            while (bed > limit && isGroundCover(level.getBlockState(pos.set(x, bed, z)))) bed--;
+            supported = SectTerrain.isNaturalTerrain(level.getBlockState(pos.set(x, bed, z)));
+        }
         for (int y = top; y > target; y--)
             level.setBlock(pos.set(x, y, z), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        if (!supported) return;
         if (!county && !building) cover = Blocks.GRASS_BLOCK.defaultBlockState();
         BlockState subsoil = subsoil(cover);
+        for (int y = bed + 1; y < target; y++)
+            level.setBlock(pos.set(x, y, z), subsoil, Block.UPDATE_CLIENTS);
         // Rebuild the shallow layer with material suited to the original terrain surface.
         for (int y = target - 1; y >= Math.max(level.getMinY(), target - TOPSOIL_DEPTH); y--) {
             BlockState under = level.getBlockState(pos.set(x, y, z));
@@ -179,7 +247,7 @@ public final class SectTerraceEdge extends StructurePiece {
     private static BlockState subsoil(BlockState cover) {
         if (cover.is(Blocks.RED_SAND)) return Blocks.RED_SANDSTONE.defaultBlockState();
         if (cover.is(BlockTags.SAND)) return Blocks.SANDSTONE.defaultBlockState();
-        if (cover.is(Blocks.GRAVEL)) return Blocks.STONE.defaultBlockState();
+        if (cover.is(Blocks.GRAVEL) || cover.is(Blocks.SNOW_BLOCK)) return Blocks.STONE.defaultBlockState();
         return cover.is(Blocks.GRASS_BLOCK) || cover.is(BlockTags.DIRT) ? Blocks.DIRT.defaultBlockState() : cover;
     }
 
@@ -188,10 +256,8 @@ public final class SectTerraceEdge extends StructurePiece {
     }
 
     private static boolean isGroundCover(BlockState state) {
-        return state.isAir() || state.getFluidState().isEmpty() && state.is(BlockTags.REPLACEABLE_BY_TREES) && !state.is(BlockTags.LEAVES);
+        return state.isAir() || state.getFluidState().isEmpty()
+                && (state.is(Blocks.GLOW_LICHEN) || state.is(BlockTags.REPLACEABLE_BY_TREES) && !state.is(BlockTags.LEAVES));
     }
 
-    private static boolean isTerrain(BlockState state) {
-        return !state.hasBlockEntity() && state.getFluidState().isEmpty() && state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES);
-    }
 }

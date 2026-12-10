@@ -1,0 +1,43 @@
+{
+  "prefixes": [
+    "sect:frost",
+    "sect:snow",
+    "sect:winter",
+    "sect:ice",
+    "sect:cold",
+    "sect:white",
+    "sect:silver",
+    "sect:bitter",
+    "sect:deepwinter",
+    "sect:northern",
+    "sect:frozen",
+    "sect:pale_su"
+  ],
+  "roots": [
+    "sect:pine",
+    "sect:ridge_ling_ridge",
+    "sect:peak",
+    "sect:stone_shi",
+    "sect:river_he",
+    "sect:vale",
+    "sect:plain",
+    "sect:lake",
+    "sect:wilds_yuanye",
+    "sect:reach",
+    "sect:cliff",
+    "sect:spring_quan",
+    "sect:mist_lan",
+    "sect:grove",
+    "sect:bay"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:province",
+      "weight": 1
+    },
+    {
+      "term": "sect:realm",
+      "weight": 1
+    }
+  ]
+}

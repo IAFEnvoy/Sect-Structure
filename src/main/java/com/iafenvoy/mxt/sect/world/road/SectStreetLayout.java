@@ -209,12 +209,9 @@ public final class SectStreetLayout {
         return OptionalInt.empty();
     }
 
-    private static Optional<Map<PoolElementStructurePiece, StructurePiece>> fitStreets(Structure.GenerationContext context,
-                                                                                       List<StructurePiece> layout, SectTerrain.Ground terrain, Map<PoolElementStructurePiece, List<Port>> ports,
-                                                                                       Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, Integer> shifts, Set<PoolElementStructurePiece> omitted,
-                                                                                       List<BoundingBox> reserved, Map<PoolElementStructurePiece, Roadbed> roadbeds, PoolElementStructurePiece root,
-                                                                                       List<PoolElementStructurePiece> required) {
+    private static Optional<Map<PoolElementStructurePiece, StructurePiece>> fitStreets(Structure.GenerationContext context, List<StructurePiece> layout, SectTerrain.Ground terrain, Map<PoolElementStructurePiece, List<Port>> ports, Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, Integer> shifts, Set<PoolElementStructurePiece> omitted, List<BoundingBox> reserved, Map<PoolElementStructurePiece, Roadbed> roadbeds, PoolElementStructurePiece root, List<PoolElementStructurePiece> required) {
         Map<PoolElementStructurePiece, StructurePiece> streets = new LinkedHashMap<>();
+        @SuppressWarnings("SuspiciousMethodCalls")
         List<StructurePiece> occupied = layout.stream().filter(piece -> !omitted.contains(piece)).toList();
         for (Map.Entry<PoolElementStructurePiece, List<Port>> entry : ports.entrySet()) {
             PoolElementStructurePiece piece = entry.getKey();

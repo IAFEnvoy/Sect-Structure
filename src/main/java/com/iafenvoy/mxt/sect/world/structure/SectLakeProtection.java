@@ -26,11 +26,10 @@ public final class SectLakeProtection {
             Map<Structure, LongSet> references = region.getChunk(chunk.x(), chunk.z(), ChunkStatus.STRUCTURE_REFERENCES).getAllReferences();
             for (Map.Entry<Structure, LongSet> entry : references.entrySet()) {
                 Structure structure = entry.getKey();
-                if (!registry.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES)) continue;
+                if (!registry.wrapAsHolder(structure).is(SectStructureTags.SECT)) continue;
                 for (LongIterator iterator = entry.getValue().iterator(); iterator.hasNext(); ) {
                     ChunkPos origin = ChunkPos.unpack(iterator.nextLong());
-                    // A neighboring chunk can reference a sect start outside this generation region.
-                    if (!region.hasChunk(origin.x(), origin.z())) return true;
+                    if (!region.hasChunk(origin.x(), origin.z())) continue;
                     StructureStart start = region.getChunk(origin.x(), origin.z(), ChunkStatus.STRUCTURE_STARTS).getStartForStructure(structure);
                     if (start != null && start.isValid() && start.getBoundingBox().intersects(lake) && start.getPieces().stream().anyMatch(piece -> !(piece instanceof SectTerraceEdge) && piece.getBoundingBox().intersects(lake)))
                         return true;

@@ -38,15 +38,17 @@ final class CultivationRealmRelief {
         double open = CultivationRealmPlan.smooth((at(this.shoulders, x - 340, z + 780, 1180) + .48) / .58);
         double basin = open * (1 - CultivationRealmPlan.smooth((ridge + boundary * .5 - 34) / 46));
         double plain = 20 + 4 * at(this.hills, x, z, 1600) + 1.5 * rolling + .7 * fine + .33 * ridge + .55 * boundary + desertWeight * (.8 + .55 * grain);
-        return Math.max(5, rugged + (plain - rugged) * basin);
-    }
-
-    double riverBankWidth(int x, int z) {
-        return 128 + 28 * at(this.shoulders, x, z, 380);
+        // Scattered low hills have round shoulders and fade into the foot of each range.
+        double hillPatch = CultivationRealmPlan.smooth((broad - .2) / .52) * (1 - mountain);
+        double knoll = hillPatch * 34 * CultivationRealmPlan.smooth((at(this.hills, x + warpX, z + warpZ, 340) - .08) / .7);
+        return Math.max(5, rugged + (plain - rugged) * basin + knoll);
     }
 
     double shelf(int x, int z) {
-        return 42 + this.seafloor(x, z, 210);
+        double banks = at(this.hills, x, z, 370);
+        double swales = at(this.shoulders, x + 135 * banks, z, 140);
+        double ripples = at(this.gullies, x, z + 22 * swales, 58);
+        return 42 + 6 * banks + 3 * swales + 1.35 * ripples;
     }
 
     double abyss(int x, int z) {

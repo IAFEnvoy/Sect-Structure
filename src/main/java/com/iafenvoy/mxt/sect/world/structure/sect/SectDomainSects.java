@@ -25,11 +25,16 @@ final class SectDomainSects {
     private record Key(long seed, CultivationRealmPlan.Site site, CultivationRealmBiomeSource biomes) {
     }
 
-    private record Ranked(Candidate candidate, double score) {
+    private record Ranked(Candidate candidate, double score) implements Comparable<Ranked> {
+        @Override
+        public int compareTo(Ranked other) {
+            int order = Double.compare(this.score, other.score);
+            if (order != 0) return order;
+            ChunkPos root = this.candidate.root(), otherRoot = other.candidate.root();
+            order = Integer.compare(root.x(), otherRoot.x());
+            return order != 0 ? order : Integer.compare(root.z(), otherRoot.z());
+        }
     }
-
-    private static final Comparator<Ranked> ORDER = Comparator.comparingDouble(Ranked::score)
-            .thenComparingInt(entry -> entry.candidate.root().x()).thenComparingInt(entry -> entry.candidate.root().z());
 
     private final List<SectPlacementLinks.Link> grids;
     private final Cache<Key, Map<ChunkPos, Candidate>> selections = CacheBuilder.newBuilder().maximumSize(64).build();
@@ -81,7 +86,7 @@ final class SectDomainSects {
                 // A score below one passed the original roll. Use other suitable large sites to fill the quota.
                 Ranked ranked = new Ranked(new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z)), roll / chance);
                 if (tier == Tier.ENORMOUS)
-                    enormous.merge(column.domain(), ranked, (first, next) -> ORDER.compare(first, next) <= 0 ? first : next);
+                    enormous.merge(column.domain(), ranked, (first, next) -> first.compareTo(next) <= 0 ? first : next);
                 else large.computeIfAbsent(column.domain(), ignored -> new ArrayList<>()).add(ranked);
             }
         }
@@ -92,7 +97,7 @@ final class SectDomainSects {
         large.forEach((domain, options) -> {
             if (enormous.containsKey(domain) || options.size() < 2) return;
             int quota = 2 + Math.floorMod(HashCommon.murmurHash3(continentSeed ^ domain ^ 0x482338602d76903bL), 3);
-            options.sort(ORDER);
+            Collections.sort(options);
             for (int i = 0; i < Math.min(quota, options.size()); i++) {
                 Candidate candidate = options.get(i).candidate;
                 selected.put(candidate.root(), candidate);

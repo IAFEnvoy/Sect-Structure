@@ -39,8 +39,7 @@ public final class BlessedGrottoFeature extends Feature<NoneFeatureConfiguration
             }
         }
         Direction side = facing.getClockWise();
-        BoundingBox box = BoundingBox.fromCorners(entry.relative(side, -3).above(3),
-                entry.relative(facing, 12).relative(side, 3).below(7));
+        BoundingBox box = BoundingBox.fromCorners(entry.relative(side, -3).above(3), entry.relative(facing, 12).relative(side, 3).below(7));
         if (level.isOutsideBuildHeight(box.minY()) || level.isOutsideBuildHeight(box.maxY())) return false;
         if (level instanceof WorldGenRegion region && SectLakeProtection.intersectsLake(region, box)) return false;
         for (int depth = 0; depth <= 12; depth++) {
@@ -84,7 +83,6 @@ public final class BlessedGrottoFeature extends Feature<NoneFeatureConfiguration
     }
 
     private static boolean natural(BlockState state) {
-        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.DIRT) || state.is(Blocks.GRASS_BLOCK)
-                || state.is(Blocks.PODZOL) || state.is(Blocks.GRAVEL);
+        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.DIRT) || state.is(Blocks.GRASS_BLOCK) || state.is(Blocks.PODZOL) || state.is(Blocks.GRAVEL);
     }
 }

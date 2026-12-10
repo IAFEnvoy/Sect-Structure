@@ -56,7 +56,7 @@ public final class SectJigsawStructure extends Structure {
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         for (int attempt = 0; attempt < 3; attempt++) {
-            Optional<GenerationStub> candidate = this.jigsaw.findValidGenerationPoint(jigsawContext);
+            Optional<GenerationStub> candidate = SectJigsawStart.capture(jigsawContext, () -> this.jigsaw.findValidGenerationPoint(jigsawContext));
             if (candidate.isEmpty()) return Optional.empty();
             GenerationStub stub = candidate.get();
             if (!(stub.generator().left().orElse(null) instanceof SectJigsawStart start))

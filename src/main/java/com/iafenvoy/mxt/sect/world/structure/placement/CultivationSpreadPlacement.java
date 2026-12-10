@@ -35,8 +35,7 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
     }
 
     public static final MapCodec<CultivationSpreadPlacement> CODEC = RecordCodecBuilder.<CultivationSpreadPlacement>mapCodec(i ->
-            placementCodec(i).and(Grid.CODEC.forGetter(p -> p.grid))
-                    .apply(i, CultivationSpreadPlacement::new)).validate(placement -> placement.grid.spacing > placement.grid.separation
+            placementCodec(i).and(Grid.CODEC.forGetter(p -> p.grid)).apply(i, CultivationSpreadPlacement::new)).validate(placement -> placement.grid.spacing > placement.grid.separation
             ? DataResult.success(placement) : DataResult.error(() -> "Cultivation spread spacing must be greater than separation"));
 
     private final Grid grid;
@@ -50,8 +49,7 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
 
     private static int scaledSpacing(int spacing, int separation, double ratio) {
         if (ratio == 0) return spacing;
-        return (int) Math.clamp(Math.round(spacing * Math.sqrt(REFERENCE_COUNTY_TO_SECT_RATIO / ratio)),
-                (long) separation + 1, 4096L);
+        return (int) Math.clamp(Math.round(spacing * Math.sqrt(REFERENCE_COUNTY_TO_SECT_RATIO / ratio)), (long) separation + 1, 4096L);
     }
 
     public double countyToSectRatio() {
@@ -69,8 +67,7 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
 
     @Override
     public boolean applyAdditionalChunkRestrictions(int x, int z, long seed) {
-        return this.grid.ratio > 0 && this.proposes(x, z, seed)
-                && this.clearOfHigherPriority(x, z, seed);
+        return this.grid.ratio > 0 && this.proposes(x, z, seed) && this.clearOfHigherPriority(x, z, seed);
     }
 
     private boolean proposes(int x, int z, long seed) {

@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.road;
 
-import com.iafenvoy.mxt.sect.registry.tag.SectMaterialSetTags.Use;
+import com.iafenvoy.mxt.sect.registry.tag.SectMaterialSetTags;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Theme;
 import com.iafenvoy.mxt.sect.world.material.MaterialSet;
@@ -15,7 +15,9 @@ import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock> docks) {
     public static final Codec<CountyRoadMaterials> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -52,7 +54,7 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
         }
     }
 
-    public static Identifier choose(RegistryAccess access, Use use, @Nullable Theme theme, long seed) {
+    public static Identifier choose(RegistryAccess access, SectMaterialSetTags use, @Nullable Theme theme, long seed) {
         Registry<MaterialSet> registry = access.lookupOrThrow(MaterialSet.REGISTRY);
         List<Identifier> candidates = registry.get(use.tag(theme)).stream().flatMap(HolderSet.ListBacked::stream)
                 .flatMap(holder -> holder.unwrapKey().stream()).map(ResourceKey::identifier)
@@ -60,12 +62,53 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
         return candidates.isEmpty() ? use.fallback() : candidates.get(Math.floorMod(HashCommon.murmurHash3(seed ^ use.ordinal()), candidates.size()));
     }
 
-    public static CountyRoadMaterials forChunk(RegistryAccess access, CultivationRealmPlan geography, ChunkPos chunk, long seed) {
-        int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
-        Theme theme = geography.themeAt(x, z);
-        CultivationRealmPlan.DomainCenter domain = geography.domainCenterAt(x, z);
+    public static CountyRoadMaterials forPaving(RegistryAccess access, CultivationRealmPlan geography, ChunkPos chunk,
+                                                List<SectStairway.Tread> treads, long seed) {
+        Selection site = select(geography, chunk.getMiddleBlockPosition(0), treads, seed);
+        return new CountyRoadMaterials(choose(access, SectMaterialSetTags.ROAD, site.theme(), site.seed()),
+                choose(access, SectMaterialSetTags.BRIDGE, site.theme(), site.seed()), List.of());
+    }
+
+    public static Identifier forBridge(RegistryAccess access, CultivationRealmPlan geography, List<SectStairway.Tread> treads, long seed) {
+        Selection site = select(geography, treads.getFirst().position().atY(0), treads, seed);
+        return choose(access, SectMaterialSetTags.BRIDGE, site.theme(), site.seed());
+    }
+
+    private static Selection select(CultivationRealmPlan geography, BlockPos center, List<SectStairway.Tread> treads, long seed) {
+        Set<BlockPos> shoulder = new HashSet<>();
+        for (SectStairway.Tread tread : treads) {
+            if (tread.dock()) continue;
+            BlockPos road = tread.position().atY(0);
+            shoulder.add(road);
+            for (Direction side : Direction.Plane.HORIZONTAL) shoulder.add(road.relative(side));
+        }
+        BlockPos sample = center;
+        Theme theme = shoulder.isEmpty() ? geography.themeAt(center.getX(), center.getZ()) : null;
+        int priority = -1;
+        double distance = Double.POSITIVE_INFINITY;
+        for (BlockPos point : shoulder) {
+            double offset = center.distSqr(point);
+            boolean nearer = offset < distance || offset == distance && point.compareTo(sample) < 0;
+            if (priority == 2 && !nearer) continue;
+            Theme candidate = geography.themeAt(point.getX(), point.getZ());
+            int rank = switch (candidate) {
+                case TEMPERATE -> 2;
+                case FROZEN, DESERT -> 1;
+                case FORBIDDEN -> 0;
+                case null -> 0;
+            };
+            if (rank < priority || rank == priority && !nearer) continue;
+            priority = rank;
+            sample = point;
+            theme = candidate;
+            distance = offset;
+        }
+        CultivationRealmPlan.DomainCenter domain = geography.domainCenterAt(sample.getX(), sample.getZ());
         long key = domain == null ? seed : seed ^ domain.x() ^ Long.rotateLeft(domain.z(), 32);
-        return new CountyRoadMaterials(choose(access, Use.ROAD, theme, key), choose(access, Use.BRIDGE, theme, key), List.of());
+        return new Selection(theme, key);
+    }
+
+    private record Selection(@Nullable Theme theme, long seed) {
     }
 
     static @Nullable MaterialSet resolve(RegistryAccess access, Identifier id) {
@@ -76,7 +119,7 @@ public record CountyRoadMaterials(Identifier road, Identifier timber, List<Dock>
         if (dock) {
             for (Dock pier : this.docks)
                 if (pier.contains(x, z)) return pier.material();
-            return Use.DOCK.fallback();
+            return SectMaterialSetTags.DOCK.fallback();
         }
         return elevated ? this.timber : this.road;
     }

@@ -17,7 +17,14 @@ import java.util.Locale;
  */
 public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos position, AtlasName name, Status status,
                        boolean fallback) {
-    public record Id(Identifier structure, ChunkPos startChunk) {
+    public record Id(Identifier structure, ChunkPos startChunk) implements Comparable<Id> {
+        @Override
+        public int compareTo(Id other) {
+            int order = this.structure.compareTo(other.structure);
+            if (order != 0) return order;
+            order = Integer.compare(this.startChunk.x(), other.startChunk.x());
+            return order != 0 ? order : Integer.compare(this.startChunk.z(), other.startChunk.z());
+        }
     }
 
     public enum Status {PLANNED, GENERATED}

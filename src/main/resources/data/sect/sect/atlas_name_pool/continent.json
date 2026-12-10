@@ -1,0 +1,50 @@
+{
+  "prefixes": [
+    "sect:black_xuan",
+    "sect:jade_qing",
+    "sect:crimson",
+    "sect:azure_cang",
+    "sect:white",
+    "sect:golden",
+    "sect:silver",
+    "sect:violet",
+    "sect:emerald",
+    "sect:hidden",
+    "sect:clouded",
+    "sect:celestial",
+    "sect:twilight",
+    "sect:dawning",
+    "sect:primordial_taishi",
+    "sect:everlasting_chang",
+    "sect:oceanic",
+    "sect:bright",
+    "sect:silent_jing",
+    "sect:far"
+  ],
+  "roots": [
+    "sect:tide",
+    "sect:surge",
+    "sect:peaks",
+    "sect:capes",
+    "sect:ramparts",
+    "sect:skies",
+    "sect:mountains",
+    "sect:wilds_ye",
+    "sect:deep_yuan",
+    "sect:sea",
+    "sect:rivers",
+    "sect:horizon",
+    "sect:mist_lan",
+    "sect:forests",
+    "sect:earth",
+    "sect:plains",
+    "sect:rains",
+    "sect:afterglow"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:continent",
+      "weight": 1
+    }
+  ]
+}

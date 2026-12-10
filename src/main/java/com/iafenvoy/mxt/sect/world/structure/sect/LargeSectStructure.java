@@ -110,16 +110,15 @@ public final class LargeSectStructure extends Structure {
             int stage = site.districts().get(context.chunkPos().pack());
             if (stage == 0) continue;
             BlockPos center = plan.plazas().get(stage);
-            return Optional.of(new GenerationStub(center, builder -> district(context, plan, stage, SectTerrain.ground(context), site.frontage())
-                    .ifPresent(stub -> {
-                        List<StructurePiece> pieces = stub.getPiecesBuilder().build().pieces();
-                        for (StructurePiece piece : pieces)
-                            if (piece instanceof SectGroundPiece ground) {
-                                ground.setDistrictRoot(root.pack());
-                                break;
-                            }
-                        pieces.forEach(builder::addPiece);
-                    })));
+            return Optional.of(new GenerationStub(center, builder -> district(context, plan, stage, SectTerrain.ground(context), site.frontage()).ifPresent(stub -> {
+                List<StructurePiece> pieces = stub.getPiecesBuilder().build().pieces();
+                for (StructurePiece piece : pieces)
+                    if (piece instanceof SectGroundPiece ground) {
+                        ground.setDistrictRoot(root.pack());
+                        break;
+                    }
+                pieces.forEach(builder::addPiece);
+            })));
         }
         return Optional.empty();
     }
@@ -127,12 +126,10 @@ public final class LargeSectStructure extends Structure {
     private static Optional<GenerationStub> primary(GenerationContext context, PlannedSite site) {
         SectTerrain.Plan plan = site.plan();
         BlockPos center = plan.plazas().getFirst();
-        return districtAnchor(context, center, 0).filter(anchor ->
-                anchor.generator().left().orElse(null) instanceof SectJigsawStart start
-                        && start.center().getElement() instanceof SinglePoolElement).map(anchor -> new GenerationStub(center, builder -> {
+        return SectJigsawStart.capture(context, () -> districtAnchor(context, center, 0)).filter(anchor ->
+                anchor.generator().left().orElse(null) instanceof SectJigsawStart start && start.center().getElement() instanceof SinglePoolElement).map(anchor -> new GenerationStub(center, builder -> {
             List<StructurePiece> candidates = anchor.getPiecesBuilder().build().pieces();
-            district(context, plan, 0, SectTerrain.ground(context), candidates, site.frontage().get())
-                    .ifPresent(stub -> stub.getPiecesBuilder().build().pieces().forEach(builder::addPiece));
+            district(context, plan, 0, SectTerrain.ground(context), candidates, site.frontage().get()).ifPresent(stub -> stub.getPiecesBuilder().build().pieces().forEach(builder::addPiece));
         }));
     }
 
@@ -141,8 +138,7 @@ public final class LargeSectStructure extends Structure {
     }
 
     public static Optional<SectTerrain.Plan> survey(GenerationContext context, ChunkPos root, ResourceKey<Structure> primary) {
-        return SectPlacementLinks.get(context).forPrimary(primary)
-                .flatMap(link -> site(context, root, link)).map(PlannedSite::plan);
+        return SectPlacementLinks.get(context).forPrimary(primary).flatMap(link -> site(context, root, link)).map(PlannedSite::plan);
     }
 
     static Optional<SectTerrain.Plan> survey(GenerationContext context, ChunkPos root, SectPlacement placement) {
@@ -179,18 +175,15 @@ public final class LargeSectStructure extends Structure {
             if (!spacing.clear(core)) return Optional.empty();
             List<BoundingBox> preferred = higherPriorityReservations(context, center, link);
             if (overlaps(preferred, core)) return Optional.empty();
-            return SectTerrain.survey(context, root, center, ground, iterations, plan -> spacing.clear(footprint(plan))
-                            && (preferred.isEmpty() || !overlaps(preferred, reservations(plan))))
-                    .map(plan -> new PlannedSite(plan, List.copyOf(reservations(plan)),
-                            Suppliers.memoize(() -> planFrontage(context, plan, SectTerrain.ground(context)))));
+            return SectTerrain.survey(context, root, center, ground, iterations, plan -> spacing.clear(footprint(plan)) && (preferred.isEmpty() || !overlaps(preferred, reservations(plan))))
+                    .map(plan -> new PlannedSite(plan, List.copyOf(reservations(plan)), Suppliers.memoize(() -> planFrontage(context, plan, SectTerrain.ground(context)))));
         })).get();
     }
 
     private static boolean allowsRoot(GenerationContext context, ChunkPos root, Link link) {
         SectInfo.Tier tier = SectDomainSects.tier(link.primaryKey().identifier());
         Climate.Sampler sampler = context.randomState().sampler();
-        if (tier == null || !(context.biomeSource() instanceof CultivationRealmBiomeSource biomes)
-                || !(sampler.continentalness() instanceof CultivationRealmTerrain))
+        if (tier == null || !(context.biomeSource() instanceof CultivationRealmBiomeSource biomes) || !(sampler.continentalness() instanceof CultivationRealmTerrain))
             return link.primary().siting.allows(context, root);
         SectForecast.Candidate candidate = SectPlacementLinks.get(context).domainSects.at(context.seed(), CultivationRealmTerrain.plan(sampler), biomes, root);
         return candidate != null && candidate.tier() == tier;
@@ -207,19 +200,17 @@ public final class LargeSectStructure extends Structure {
     }
 
     private static boolean overlaps(List<BoundingBox> first, List<BoundingBox> second) {
-        return first.stream().anyMatch(box -> second.stream()
-                .anyMatch(other -> other.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ())));
+        return first.stream().anyMatch(box -> second.stream().anyMatch(other -> other.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ())));
     }
 
     static boolean clearOfCores(GenerationContext context, BoundingBox bounds) {
         BoundingBox reserved = bounds.inflatedBy(SECT_BUFFER, 0, SECT_BUFFER);
-        for (Link link : SectPlacementLinks.get(context).all()) {
+        for (Link link : SectPlacementLinks.get(context).all())
             for (ChunkPos root : link.rootsNear(context.seed(), reserved)) {
                 BoundingBox area = districtBounds(root.getMiddleBlockPosition(0));
                 if (reserved.intersects(area.minX(), area.minZ(), area.maxX(), area.maxZ()) && site(context, root, link).isPresent())
                     return false;
             }
-        }
         return true;
     }
 
@@ -238,9 +229,7 @@ public final class LargeSectStructure extends Structure {
         for (Link link : SectPlacementLinks.get(context).all()) {
             for (ChunkPos root : link.rootsNear(context.seed(), search)) {
                 Optional<PlannedSite> site = site(context, root, link);
-                if (site.isPresent() && site.get().reservations().stream()
-                        .anyMatch(box -> reservations.stream().anyMatch(reserved ->
-                                reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))))
+                if (site.isPresent() && site.get().reservations().stream().anyMatch(box -> reservations.stream().anyMatch(reserved -> reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))))
                     return false;
             }
         }
@@ -281,8 +270,7 @@ public final class LargeSectStructure extends Structure {
     }
 
     private static boolean permitsRoot(GenerationContext context, BlockPos position, Structure primary) {
-        Holder<Biome> biome = context.biomeSource().getNoiseBiome(QuartPos.fromBlock(position.getX()), QuartPos.fromBlock(position.getY()),
-                QuartPos.fromBlock(position.getZ()), context.randomState().sampler());
+        Holder<Biome> biome = context.biomeSource().getNoiseBiome(QuartPos.fromBlock(position.getX()), QuartPos.fromBlock(position.getY()), QuartPos.fromBlock(position.getZ()), context.randomState().sampler());
         return primary.biomes().contains(biome) && CultivationSiting.permitsPrimaryBiome(context, biome);
     }
 
@@ -298,10 +286,8 @@ public final class LargeSectStructure extends Structure {
         return district(context, plan, stage, terrain, () -> planFrontage(context, plan, terrain));
     }
 
-    private static Optional<GenerationStub> district(GenerationContext context, SectTerrain.Plan plan, int stage,
-                                                     SectTerrain.Ground terrain, Supplier<FrontagePlan> frontage) {
-        return districtAnchor(context, plan.plazas().get(stage), stage)
-                .flatMap(anchor -> district(context, plan, stage, terrain, anchor.getPiecesBuilder().build().pieces(), frontage.get()));
+    private static Optional<GenerationStub> district(GenerationContext context, SectTerrain.Plan plan, int stage, SectTerrain.Ground terrain, Supplier<FrontagePlan> frontage) {
+        return districtAnchor(context, plan.plazas().get(stage), stage).flatMap(anchor -> district(context, plan, stage, terrain, anchor.getPiecesBuilder().build().pieces(), frontage.get()));
     }
 
     private static FrontagePlan planFrontage(GenerationContext context, SectTerrain.Plan plan, SectTerrain.Ground terrain) {
@@ -326,7 +312,7 @@ public final class LargeSectStructure extends Structure {
         occupied.addAll(plazas);
         List<SectTerrain.Road> roads = new ArrayList<>(plan.roads());
         roads.sort(Comparator.comparing(SectTerrain.Road::closesLoop).reversed());
-        for (SectTerrain.Road road : roads) {
+        for (SectTerrain.Road road : roads)
             for (int stage : new int[]{road.from(), road.to()}) {
                 List<StructureTemplatePool> facilities = facilities(context, stage);
                 List<SectFrontage.Lot> lots = SectFrontage.fit(context, plan, road, stage, terrain, spacing, occupied, facilities);
@@ -334,7 +320,6 @@ public final class LargeSectStructure extends Structure {
                 roadside.computeIfAbsent(stage, ignored -> new ArrayList<>()).addAll(lots);
                 lots.forEach(lot -> SectFrontage.reserve(lot, reserved));
             }
-        }
         return new FrontagePlan(List.copyOf(reserved), hall, turnoffs, roadside);
     }
 
@@ -368,8 +353,7 @@ public final class LargeSectStructure extends Structure {
                         placeRoad(context, pieces, approach.tiles(), approach.direction(), terrain, false, 0, approach.tiles().size());
                         StructurePoolElement entrance = pool(context, "gate").value().getRandomTemplate(context.random());
                         BlockPos gateFront = gateBack.relative(approach.direction(), GATE_LENGTH - 1);
-                        placeTemplate(context, pieces, entrance, gateFront, approach.direction().getOpposite(),
-                                GATE_LENGTH, GATE_HALF_WIDTH, false, false, false);
+                        placeTemplate(context, pieces, entrance, gateFront, approach.direction().getOpposite(), GATE_LENGTH, GATE_HALF_WIDTH, false, false, false);
                         pieces.addPiece(new SectTerraceEdge(SectTerraces.gateBounds(gateBack, approach.direction()), gateBack.getY()));
                     }
                     mainHall.ifPresent(lot -> placeLot(context, pieces, lot, terrain, plan.mountain()));
@@ -402,9 +386,8 @@ public final class LargeSectStructure extends Structure {
     private static Map<Integer, List<SectFrontage.Lot>> fitTurnoffs(GenerationContext context, SectTerrain.Plan plan, SectTerrain.Ground terrain, SectStructureSpacing spacing, List<BoundingBox> reserved) {
         Map<Integer, List<SectFrontage.Lot>> lots = new HashMap<>();
         List<BoundingBox> occupied = new ArrayList<>(reserved);
-        for (BlockPos plaza : plan.plazas()) {
+        for (BlockPos plaza : plan.plazas())
             occupied.add(BoundingBox.fromCorners(plaza, plaza).inflatedBy(SectTerrain.PLAZA_RADIUS, 0, SectTerrain.PLAZA_RADIUS));
-        }
         for (SectTerrain.Road road : plan.roads()) {
             List<SectTerrain.Turnoff> turns = road.turnoffs();
             for (int i = 0; i < turns.size(); i++) {
@@ -560,9 +543,7 @@ public final class LargeSectStructure extends Structure {
         BoundingBox box = element.getBoundingBox(context.structureTemplateManager(), origin, rotation);
         if (bridge && element instanceof SectStreetElement street) {
             SectStreetElement span = street.asBridge(box, origin, waterway);
-            pieces.addPiece(new PoolElementStructurePiece(context.structureTemplateManager(), span, origin,
-                    span.getGroundLevelDelta(), rotation, span.getBoundingBox(context.structureTemplateManager(), origin, rotation),
-                    JigsawStructure.DEFAULT_LIQUID_SETTINGS));
+            pieces.addPiece(new PoolElementStructurePiece(context.structureTemplateManager(), span, origin, span.getGroundLevelDelta(), rotation, span.getBoundingBox(context.structureTemplateManager(), origin, rotation), JigsawStructure.DEFAULT_LIQUID_SETTINGS));
             return;
         }
         pieces.addPiece(road ? SectGroundPiece.road(box, bridge, direction.getAxis()) : new SectGroundPiece(box, bridge, direction.getAxis()));

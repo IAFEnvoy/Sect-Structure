@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.network.payload.AtlasSurveyS2CPayload;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
@@ -25,11 +24,10 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * Each overview pixel has a fixed survey station. Its biome is read from the actual chunk palette
- * on load.
+ * Survey stations use a fixed grid. Each station reads its biome from the actual chunk palette on load.
  */
 public final class AtlasBiomeSurvey extends SavedData {
-    static final int SIDE = 32, TILES = ContinentCartography.WIDTH / SIDE;
+    public static final int WIDTH = 512, SIDE = 32, TILES = WIDTH / SIDE;
 
     private record Tile(int index, byte[] samples) {
     }
@@ -58,7 +56,7 @@ public final class AtlasBiomeSurvey extends SavedData {
     }
 
     public static SavedDataType<AtlasBiomeSurvey> type(ContinentId id, String settingsSuffix) {
-        return new SavedDataType<>(Sect.id("atlas/survey_" + id.x() + "_" + id.z() + settingsSuffix), AtlasBiomeSurvey::new, CODEC);
+        return new SavedDataType<>(id.storageId("survey" + settingsSuffix + "_v2"), AtlasBiomeSurvey::new, CODEC);
     }
 
     public record Reading(int x, int z, byte biome) {
@@ -67,10 +65,10 @@ public final class AtlasBiomeSurvey extends SavedData {
     public static Reading read(LevelChunk chunk, Site site, List<Identifier> biomeIds) {
         int x = station(chunk.getPos().getMiddleBlockX(), site.centerX(), site.reach());
         int z = station(chunk.getPos().getMiddleBlockZ(), site.centerZ(), site.reach());
-        if (x < 0 || x >= ContinentCartography.WIDTH || z < 0 || z >= ContinentCartography.WIDTH)
+        if (x < 0 || x >= WIDTH || z < 0 || z >= WIDTH)
             return null;
-        int bx = (int) site.centerX() + ContinentCartography.offset(x, site.reach());
-        int bz = (int) site.centerZ() + ContinentCartography.offset(z, site.reach());
+        int bx = (int) site.centerX() + ContinentCartography.offset(x, site.reach(), WIDTH);
+        int bz = (int) site.centerZ() + ContinentCartography.offset(z, site.reach(), WIDTH);
         if ((bx >> 4) != chunk.getPos().x() || (bz >> 4) != chunk.getPos().z()) return null;
         int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, bx & 15, bz & 15);
         Optional<ResourceKey<Biome>> key =
@@ -86,7 +84,7 @@ public final class AtlasBiomeSurvey extends SavedData {
 
     private static int station(int coord, long center, int reach) {
         return (int)
-                Math.floor((coord - center + reach) * ContinentCartography.WIDTH / (2.0 * reach));
+                Math.floor((coord - center + reach) * WIDTH / (2.0 * reach));
     }
 
     public AtlasSurveyS2CPayload record(ContinentId id, Reading r) {

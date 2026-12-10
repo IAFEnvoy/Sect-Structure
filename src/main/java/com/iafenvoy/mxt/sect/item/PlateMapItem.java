@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.item;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasService;
+import com.iafenvoy.mxt.sect.atlas.PlateMapService;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -16,7 +16,7 @@ public final class PlateMapItem extends Item {
 
     @Override
     public @NonNull InteractionResult use(@NonNull Level level, @NonNull Player player, @NonNull InteractionHand hand) {
-        if (player instanceof ServerPlayer serverPlayer) AtlasService.openPlateMap(serverPlayer);
+        if (player instanceof ServerPlayer serverPlayer) PlateMapService.open(serverPlayer);
         return InteractionResult.SUCCESS;
     }
 }

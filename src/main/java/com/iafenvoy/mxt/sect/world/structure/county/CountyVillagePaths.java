@@ -7,13 +7,16 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pools.FeaturePoolElement;
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 
@@ -31,59 +34,79 @@ final class CountyVillagePaths {
     private record Exit(BlockPos position, Direction outward) {
     }
 
-    private record Junction(Exit exit, BlockPos road, double distance) {
+    private record Street(BoundingBox bounds, Map<BlockPos, Integer> surface, Set<BlockPos> solid) {
+    }
+
+    private record Junction(Exit exit, BlockPos road, double distance) implements Comparable<Junction> {
+        @Override
+        public int compareTo(Junction other) {
+            int order = Double.compare(this.distance, other.distance);
+            if (order != 0) return order;
+            order = this.road.compareTo(other.road);
+            return order != 0 ? order : this.exit.position().compareTo(other.exit.position());
+        }
     }
 
     record Through(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, List<BlockPos> street) {
     }
 
-    static List<Through> through(Structure.GenerationContext context, List<StructurePiece> village, BlockPos from, BlockPos to,
-                                 SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
-        Map<BlockPos, Set<BlockPos>> network = new HashMap<>();
-        for (StructurePiece piece : village) {
-            if (!(piece instanceof PoolElementStructurePiece street) || !(street.getElement() instanceof SinglePoolElement single)
-                    || !single.getTemplateLocation().getPath().contains("/streets/")) continue;
-            StructureTemplate template = context.structureTemplateManager().getOrCreate(single.getTemplateLocation());
-            StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(street.getRotation());
-            for (Block material : STREET_SURFACES)
-                template.filterBlocks(street.getPosition(), settings, material).forEach(info -> network.putIfAbsent(info.pos().atY(0), new HashSet<>()));
+    static List<Through> through(Structure.GenerationContext context, List<StructurePiece> village, BlockPos from, BlockPos to, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
+        List<Street> streets = streets(context, village, terrain);
+        Map<BlockPos, Integer> network = new HashMap<>();
+        Set<BlockPos> solid = new HashSet<>();
+        for (Street street : streets) {
+            street.surface().forEach((tile, height) -> network.merge(tile, height, Math::max));
+            solid.addAll(street.solid());
         }
-        network.forEach((tile, neighbors) -> {
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos next = tile.relative(direction);
-                if (network.containsKey(next)) neighbors.add(next);
-            }
+        List<BoundingBox> occupied = village.stream().filter(piece -> !isStreet(piece)).map(CountyVillagePaths::streetObstacle).toList();
+        network.entrySet().removeIf(entry -> {
+            BlockPos tile = entry.getKey().atY(entry.getValue());
+            if (solid.contains(tile.above()) || solid.contains(tile.above(2))) return true;
+            BoundingBox headroom = BoundingBox.fromCorners(tile.above(), tile.above(2));
+            return occupied.stream().anyMatch(headroom::intersects);
         });
-        List<Exit> exits = exits(context, village, clear, terrain).stream().filter(exit -> !network.containsKey(exit.position().atY(0))).toList();
+        List<Exit> exits = exits(streets, clear).stream().filter(exit -> !network.containsKey(exit.position().atY(0)))
+                .filter(exit -> Objects.equals(network.get(inside(exit)), exit.position().getY())).toList();
         List<Through> result = new ArrayList<>();
-        for (Exit entry : exits.stream().sorted(Comparator.comparingDouble(e -> e.position().distSqr(from))).limit(5).toList()) {
-            BlockPos first = entry.position().relative(entry.outward().getOpposite()).atY(0);
-            if (!network.containsKey(first)) continue;
+        for (Exit entry : exits.stream().filter(exit -> CountyRoadDetours.onOutwardSide(exit.position(), exit.outward(), from))
+                .sorted(Comparator.comparingDouble(exit -> CountyRoadCurves.distance(exit.position(), from))).limit(5).toList()) {
+            BlockPos first = inside(entry);
             Map<BlockPos, BlockPos> previous = new HashMap<>();
             ArrayDeque<BlockPos> queue = new ArrayDeque<>();
             queue.add(first);
             previous.put(first, first);
             while (!queue.isEmpty()) {
                 BlockPos point = queue.remove();
-                for (BlockPos next : network.get(point).stream().sorted().toList())
-                    if (previous.putIfAbsent(next, point) == null) queue.add(next);
+                int y = network.get(point);
+                for (Direction direction : Direction.Plane.HORIZONTAL) {
+                    BlockPos next = point.relative(direction);
+                    Integer nextY = network.get(next);
+                    if (nextY != null && Math.abs(nextY - y) <= 1 && previous.putIfAbsent(next, point) == null)
+                        queue.add(next);
+                }
             }
             exits.stream().filter(exit -> !exit.equals(entry) && exit.outward() != entry.outward()
-                            && previous.containsKey(exit.position().relative(exit.outward().getOpposite()).atY(0)))
-                    .min(Comparator.comparingDouble(exit -> exit.position().distSqr(to))).ifPresent(exit -> {
+                            && CountyRoadDetours.onOutwardSide(exit.position(), exit.outward(), to)
+                            && previous.containsKey(inside(exit)))
+                    .sorted(Comparator.comparingDouble(exit -> CountyRoadCurves.distance(exit.position(), to))).limit(3).forEach(exit -> {
                         List<BlockPos> path = new ArrayList<>();
-                        BlockPos point = exit.position().relative(exit.outward().getOpposite()).atY(0);
+                        BlockPos point = inside(exit);
                         path.add(exit.position());
                         while (!point.equals(first)) {
-                            path.add(point);
+                            path.add(point.atY(network.get(point)));
                             point = previous.get(point);
                         }
-                        path.add(first);
+                        path.add(first.atY(network.get(first)));
                         path.add(entry.position());
                         result.add(new Through(entry.position(), entry.outward(), exit.position(), exit.outward(), List.copyOf(path.reversed())));
                     });
         }
-        return List.copyOf(result);
+        return result.stream().sorted(Comparator.comparingDouble(passage -> CountyRoadCurves.distance(from, passage.from())
+                + passage.street().size() + CountyRoadCurves.distance(passage.to(), to))).toList();
+    }
+
+    private static BlockPos inside(Exit exit) {
+        return exit.position().relative(exit.outward().getOpposite()).atY(0);
     }
 
     static Map<Long, List<SectStairway.Tread>> connect(Structure.GenerationContext context, List<StructurePiece> village,
@@ -95,7 +118,7 @@ final class CountyVillagePaths {
         village.forEach(piece -> occupied.add(piece.getBoundingBox()));
         Predicate<BlockPos> open = pos -> inCountyBelt.test(pos) && occupied.stream().noneMatch(box ->
                 box.intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ()));
-        List<Exit> exits = exits(context, village, open, terrain);
+        List<Exit> exits = exits(streets(context, village, terrain), open);
         if (exits.isEmpty()) return Map.of();
         Map<BlockPos, SectStairway.Tread> existing = new HashMap<>();
         for (CountyRoadMerge.Path route : roads)
@@ -122,8 +145,7 @@ final class CountyVillagePaths {
             }
         }
         Predicate<BlockPos> passable = pos -> open.test(pos) && terrain.waterDepth(pos.getX(), pos.getZ()) == 0;
-        List<Junction> options = nearest.values().stream().sorted(Comparator.comparingDouble(Junction::distance)
-                .thenComparing(Junction::road).thenComparing(junction -> junction.exit().position())).limit(20).toList();
+        List<Junction> options = nearest.values().stream().sorted().limit(20).toList();
         for (Junction junction : options) {
             Exit exit = junction.exit();
             List<BlockPos> waypoints = CountyRoadCurves.round(List.of(exit.position(), exit.position().relative(exit.outward(), 4), junction.road()));
@@ -146,29 +168,60 @@ final class CountyVillagePaths {
         return Map.of();
     }
 
-    private static List<Exit> exits(Structure.GenerationContext context, List<StructurePiece> village,
-                                    Predicate<BlockPos> open, SectTerrain.Ground terrain) {
-        Set<Exit> exits = new LinkedHashSet<>();
+    private static List<Street> streets(Structure.GenerationContext context, List<StructurePiece> village, SectTerrain.Ground terrain) {
+        List<Street> streets = new ArrayList<>();
         for (StructurePiece piece : village) {
-            if (!(piece instanceof PoolElementStructurePiece street) || !(street.getElement() instanceof SinglePoolElement single)
-                    || !single.getTemplateLocation().getPath().contains("/streets/")) continue;
+            if (!isStreet(piece)) continue;
+            PoolElementStructurePiece street = (PoolElementStructurePiece) piece;
+            SinglePoolElement single = (SinglePoolElement) street.getElement();
             StructureTemplate template = context.structureTemplateManager().getOrCreate(single.getTemplateLocation());
+            if (template.palettes.isEmpty()) continue;
             StructurePlaceSettings settings = new StructurePlaceSettings().setRotation(street.getRotation());
-            Set<BlockPos> surface = new HashSet<>();
-            for (Block material : STREET_SURFACES)
-                template.filterBlocks(street.getPosition(), settings, material).forEach(info -> surface.add(info.pos().atY(0)));
-            BoundingBox bounds = street.getBoundingBox();
-            for (BlockPos tile : surface.stream().sorted().toList()) {
+            boolean followsTerrain = single.getProjection() == StructureTemplatePool.Projection.TERRAIN_MATCHING;
+            Map<BlockPos, Integer> surface = new HashMap<>();
+            Set<BlockPos> solid = new HashSet<>();
+            for (StructureTemplate.StructureBlockInfo info : settings.getRandomPalette(template.palettes, street.getPosition()).blocks()) {
+                if (info.state().isAir() || info.state().is(Blocks.JIGSAW) || info.state().is(Blocks.STRUCTURE_BLOCK))
+                    continue;
+                BlockPos pos = StructureTemplate.calculateRelativePosition(settings, info.pos()).offset(street.getPosition());
+                boolean pavement = STREET_SURFACES.contains(info.state().getBlock());
+                if (!pavement && info.state().getCollisionShape(EmptyBlockGetter.INSTANCE, pos).isEmpty()) continue;
+                int x = pos.getX(), z = pos.getZ();
+                int y = followsTerrain ? terrain.at(x, z) + info.pos().getY() : pos.getY();
+                solid.add(pos.atY(y));
+                if (pavement && terrain.waterDepth(x, z) == 0)
+                    surface.merge(pos.atY(0), y, Math::max);
+            }
+            streets.add(new Street(street.getBoundingBox(), surface, solid));
+        }
+        return streets;
+    }
+
+    private static boolean isStreet(StructurePiece piece) {
+        return piece instanceof PoolElementStructurePiece street && street.getElement() instanceof SinglePoolElement single
+                && single.getTemplateLocation().getPath().contains("/streets/");
+    }
+
+    private static BoundingBox streetObstacle(StructurePiece piece) {
+        BoundingBox bounds = piece.getBoundingBox();
+        // Village decoration features such as hay piles can extend past their one-block jigsaw piece.
+        return piece instanceof PoolElementStructurePiece element && element.getElement() instanceof FeaturePoolElement
+                ? bounds.inflatedBy(3, 2, 3) : bounds;
+    }
+
+    private static List<Exit> exits(List<Street> streets, Predicate<BlockPos> open) {
+        Set<Exit> exits = new LinkedHashSet<>();
+        for (Street street : streets) {
+            Map<BlockPos, Integer> surface = street.surface();
+            for (BlockPos tile : surface.keySet().stream().sorted().toList()) {
                 for (Direction outward : Direction.Plane.HORIZONTAL) {
                     BlockPos outside = tile.relative(outward);
                     Direction across = outward.getClockWise();
-                    if (bounds.intersects(outside.getX(), outside.getZ(), outside.getX(), outside.getZ())
-                            || !surface.contains(tile.relative(across)) || !surface.contains(tile.relative(across.getOpposite()))
+                    if (street.bounds().intersects(outside.getX(), outside.getZ(), outside.getX(), outside.getZ())
+                            || !surface.containsKey(tile.relative(across)) || !surface.containsKey(tile.relative(across.getOpposite()))
                             || !open.test(outside) || !open.test(outside.relative(across)) || !open.test(outside.relative(across.getOpposite())))
                         continue;
-                    int y = terrain.at(tile.getX(), tile.getZ());
-                    if (terrain.waterDepth(tile.getX(), tile.getZ()) == 0)
-                        exits.add(new Exit(outside.atY(y), outward));
+                    exits.add(new Exit(outside.atY(surface.get(tile)), outward));
                 }
             }
         }

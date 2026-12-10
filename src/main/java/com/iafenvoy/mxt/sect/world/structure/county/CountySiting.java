@@ -66,8 +66,7 @@ public final class CountySiting {
         this(registries, state, biomes, sects, CultivationRealmTerrain.plan(state.randomState().sampler()));
     }
 
-    CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes,
-                 SectForecast sects, CultivationRealmPlan geography) {
+    CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects, CultivationRealmPlan geography) {
         this.state = state;
         this.biomes = biomes;
         this.geography = geography;
@@ -222,8 +221,8 @@ public final class CountySiting {
             for (int x = Math.floorDiv(search.minX(), cell); x <= Math.floorDiv(search.maxX(), cell); x++) {
                 for (int z = Math.floorDiv(search.minZ(), cell); z <= Math.floorDiv(search.maxZ(), cell); z++) {
                     ChunkPos root = placement.getPotentialStructureChunk(seed, x * placement.spacing(), z * placement.spacing());
-                    if (!search.intersects(root.getMinBlockX(), root.getMinBlockZ(), root.getMaxBlockX(), root.getMaxBlockZ())
-                            || !placement.isStructureChunk(this.state, root.x(), root.z())) continue;
+                    if (!search.intersects(root.getMinBlockX(), root.getMinBlockZ(), root.getMaxBlockX(), root.getMaxBlockZ()) || !placement.isStructureChunk(this.state, root.x(), root.z()))
+                        continue;
                     if (CultivationSiting.permitsNaturalStructure(seed, root, this.geography)) return false;
                 }
             }

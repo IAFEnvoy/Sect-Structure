@@ -14,8 +14,8 @@ import java.util.function.Predicate;
  * A bounded A* over a shared coarse grid. Obstacles are exact even between grid vertices.
  */
 final class CountyRoadCorridors {
-    static final double WATER = 16, WATER_ENTRY = 4096;
-    private static final int STEP = 96, SAMPLE = 8;
+    private static final double WATER_ENTRY = 4096;
+    private static final int STEP = 96, PASS_STEP = 48, PASS_SEARCH_LIMIT = 1200, SAMPLE = 8;
     // Through traffic must clear a rotated county, its gate aprons and the full five-block road.
     private static final int COUNTY_CLEARANCE = CountyRoads.GATE_APPROACH_LENGTH + 64;
     private final Collection<BlockPos> counties;
@@ -87,41 +87,70 @@ final class CountyRoadCorridors {
         Corridor corridor = new Corridor(walls, nearby, avoid);
         double direct = corridor.cost(a, b);
         if (direct <= distance * 1.005) return new Route(List.of(a, b), direct);
+        Route coarse = search(a, b, bounds, corridor, STEP, direct, Integer.MAX_VALUE);
+        if (!Double.isFinite(coarse.cost()) && Double.isFinite(direct)) coarse = new Route(List.of(a, b), direct);
+        // A narrow valley can lie entirely between the coarse grid lines.
+        if (coarse.cost() > distance * 1.25 && this.climbs(coarse.points().isEmpty() ? List.of(a, b) : coarse.points())) {
+            Route pass = search(a, b, bounds, corridor, PASS_STEP, coarse.cost(), PASS_SEARCH_LIMIT);
+            if (pass.cost() < coarse.cost()) return pass;
+        }
+        return coarse;
+    }
+
+    private boolean climbs(List<BlockPos> line) {
+        double reference = Math.max(this.terrain.apply(line.getFirst()).height(), this.terrain.apply(line.getLast()).height());
+        for (int i = 1; i < line.size(); i++) {
+            BlockPos from = line.get(i - 1), to = line.get(i);
+            int samples = Math.max(1, (int) Math.ceil(CountyRoadCurves.distance(from, to) / PASS_STEP));
+            for (int sample = 0; sample <= samples; sample++) {
+                double fraction = (double) sample / samples;
+                BlockPos point = from.offset((int) Math.round((to.getX() - from.getX()) * fraction), 0,
+                        (int) Math.round((to.getZ() - from.getZ()) * fraction));
+                Surface surface = this.terrain.apply(point);
+                if (!surface.wet() && surface.height() > reference + 12) return true;
+            }
+        }
+        return false;
+    }
+
+    private static Route search(BlockPos a, BlockPos b, BoundingBox bounds, Corridor corridor, int grid, double ceiling, int budget) {
         PriorityQueue<Step> open = new PriorityQueue<>(Comparator.comparingDouble(Step::estimate).thenComparing(Step::pos));
         Map<BlockPos, Double> scores = new HashMap<>();
         Map<BlockPos, BlockPos> previous = new HashMap<>();
         scores.put(a, 0.0);
-        open.add(new Step(a, 0, distance));
-        while (!open.isEmpty()) {
+        open.add(new Step(a, 0, CountyRoadCurves.distance(a, b)));
+        for (int visited = 0; visited < budget && !open.isEmpty(); ) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException();
             Step step = open.remove();
             BlockPos p = step.pos;
-            if (step.estimate >= direct) break;
+            if (step.estimate >= ceiling) break;
             if (step.travelled > scores.get(p)) continue;
+            visited++;
             if (p.equals(b)) {
                 List<BlockPos> path = new ArrayList<>();
                 for (BlockPos at = b; at != null; at = previous.get(at)) path.add(at);
                 return corridor.simplify(path.reversed(), scores);
             }
-            int gx = Math.floorDiv(p.getX() + STEP / 2, STEP) * STEP;
-            int gz = Math.floorDiv(p.getZ() + STEP / 2, STEP) * STEP;
+            int gx = Math.floorDiv(p.getX() + grid / 2, grid) * grid;
+            int gz = Math.floorDiv(p.getZ() + grid / 2, grid) * grid;
             for (int i = 0; i < 10; i++) {
                 BlockPos next;
                 if (i == 9) {
-                    if (Math.max(Math.abs(b.getX() - gx), Math.abs(b.getZ() - gz)) > STEP * 1.5) continue;
+                    if (Math.max(Math.abs(b.getX() - gx), Math.abs(b.getZ() - gz)) > grid * 1.5) continue;
                     next = b;
-                } else next = new BlockPos(gx + (i % 3 - 1) * STEP, 0, gz + (i / 3 - 1) * STEP);
+                } else next = new BlockPos(gx + (i % 3 - 1) * grid, 0, gz + (i / 3 - 1) * grid);
                 if (p.equals(next) || !bounds.isInside(next)) continue;
                 double remaining = CountyRoadCurves.distance(next, b);
-                if (step.travelled + CountyRoadCurves.distance(p, next) + remaining >= direct) continue;
+                if (step.travelled + CountyRoadCurves.distance(p, next) + remaining >= ceiling) continue;
                 double cost = step.travelled + corridor.cost(p, next);
-                if (cost >= scores.getOrDefault(next, Double.POSITIVE_INFINITY) || cost + remaining >= direct) continue;
+                if (cost >= scores.getOrDefault(next, Double.POSITIVE_INFINITY) || cost + remaining >= ceiling)
+                    continue;
                 scores.put(next, cost);
                 previous.put(next, p);
                 open.add(new Step(next, cost, cost + remaining));
             }
         }
-        return Double.isFinite(direct) ? new Route(List.of(a, b), direct) : Route.MISSING;
+        return Route.MISSING;
     }
 
     private final class Corridor {
@@ -171,7 +200,7 @@ final class CountyRoadCorridors {
     }
 
     private static boolean onGrid(BlockPos p) {
-        return p.getX() % STEP == 0 && p.getZ() % STEP == 0;
+        return p.getX() % PASS_STEP == 0 && p.getZ() % PASS_STEP == 0;
     }
 
     double terrainCost(BlockPos a, BlockPos b) {

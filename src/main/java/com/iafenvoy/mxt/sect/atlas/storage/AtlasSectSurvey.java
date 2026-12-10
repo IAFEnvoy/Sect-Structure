@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
@@ -50,7 +49,7 @@ public final class AtlasSectSurvey extends SavedData {
     }
 
     public static SavedDataType<AtlasSectSurvey> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/sects_v2_" + id.x() + "_" + id.z() + suffix), AtlasSectSurvey::new, CODEC);
+        return new SavedDataType<>(id.storageId("sects" + suffix + "_v1"), AtlasSectSurvey::new, CODEC);
     }
 
     public boolean record(long root, List<Start> starts) {

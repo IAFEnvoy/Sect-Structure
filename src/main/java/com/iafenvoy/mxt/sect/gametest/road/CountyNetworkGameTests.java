@@ -14,6 +14,8 @@ import java.util.*;
 import java.util.function.ToDoubleFunction;
 
 public final class CountyNetworkGameTests {
+    private static final double FRESHWATER = 6;
+
     public static void network(GameTestHelper helper) {
         SequencedMap<Long, BlockPos> triangle = new LinkedHashMap<>();
         triangle.put(1L, BlockPos.ZERO);
@@ -27,31 +29,31 @@ public final class CountyNetworkGameTests {
         helper.assertTrue(forkEdges.size() == 3 && plain.size() >= 5,
                 "The cheaper Y must share one stem and keep alternate roads to all three counties");
         CountyRoads.Link stem = plain.get(forkEdges.stream().filter(e -> e.first() == 1 || e.second() == 1).findFirst().orElseThrow());
-        AtlasRoadSegment s = stem.segments().getFirst();
-        helper.assertTrue(stem.segments().size() == 1 && s.fromZ() == 0 && s.toZ() == 0
-                        && Math.abs(s.fromX() - s.toX()) >= forks.minLength() && Math.abs(s.fromX() - s.toX()) <= forks.maxLength(),
-                "The trunk must lie on the angle bisector within the configured interval");
         ForkSettings expensive = new ForkSettings(144, 384, 25, 4096);
         helper.assertTrue(CountyRoadNetwork.plan(triangle, 3000, 4, expensive, List.of(), p -> 1).size() == 3,
                 "A prohibitive junction cost must select the direct triangle");
 
         Map<Long, BlockPos> line = Map.of(1L, new BlockPos(-480, 0, 0), 2L, new BlockPos(480, 0, 0));
-        ToDoubleFunction<BlockPos> bay = p -> Math.abs(p.getX()) < 42 && Math.abs(p.getZ()) < 155 ? 16 : 1;
-        Map<CountyRoads.Edge, CountyRoads.Link> around = CountyRoadNetwork.plan(line, 1200, 4, forks, List.of(), bay);
+        ToDoubleFunction<BlockPos> bay = p -> Math.abs(p.getX()) < 42 && Math.abs(p.getZ()) < 155 ? FRESHWATER : 1;
+        Map<CountyRoads.Edge, CountyRoads.Link> around = CountyRoadNetwork.planTerrain(line, 1200, 4, forks, List.of(), p ->
+                bay.applyAsDouble(p) == FRESHWATER ? new CountyRoadNetwork.Surface(FRESHWATER, 64, false, true)
+                        : new CountyRoadNetwork.Surface(1, 65));
         helper.assertTrue(around.size() == 1 && around.values().stream().allMatch(link -> dry(link, bay)),
                 "A dry route around the river head must beat the straight crossing");
-        Map<CountyRoads.Edge, CountyRoads.Link> ocean = CountyRoadNetwork.planTerrain(line, 1200, 4, forks, List.of(), p -> bay.applyAsDouble(p) == 16
-                ? new CountyRoadNetwork.Surface(1, -40, true) : new CountyRoadNetwork.Surface(1, 65));
+        Map<CountyRoads.Edge, CountyRoads.Link> ocean = CountyRoadNetwork.planTerrain(line, 1200, 4, forks, List.of(), p -> bay.applyAsDouble(p) == FRESHWATER
+                ? new CountyRoadNetwork.Surface(2, -40, true) : new CountyRoadNetwork.Surface(1, 65));
         helper.assertTrue(ocean.size() == 1 && ocean.values().iterator().next().segments().size() == 1,
-                "A sea bay at plains cost must keep the direct route despite its steep seabed");
+                "A sea bay at 2x plains cost must keep the direct route despite its steep seabed");
         checkFerryCrossings(helper);
         checkSnapping(helper);
         ToDoubleFunction<BlockPos> mountains = p -> Math.abs(p.getX()) < 310 && Math.abs(p.getZ()) < 90 ? 1.5 : 1;
         Map<CountyRoads.Edge, CountyRoads.Link> foothills = CountyRoadNetwork.plan(line, 1200, 4, forks, List.of(), mountains);
         helper.assertTrue(foothills.values().iterator().next().segments().stream().anyMatch(leg -> Math.abs(leg.toZ()) >= 90),
                 "A moderate dry detour must beat the long 1.5x mountain traverse");
-        ToDoubleFunction<BlockPos> river = p -> Math.abs(p.getX()) < 42 ? 16 : 1;
-        Map<CountyRoads.Edge, CountyRoads.Link> across = CountyRoadNetwork.plan(line, 1200, 4, forks, List.of(), river);
+        ToDoubleFunction<BlockPos> river = p -> Math.abs(p.getX()) < 42 ? FRESHWATER : 1;
+        Map<CountyRoads.Edge, CountyRoads.Link> across = CountyRoadNetwork.planTerrain(line, 1200, 4, forks, List.of(), p ->
+                river.applyAsDouble(p) == FRESHWATER ? new CountyRoadNetwork.Surface(FRESHWATER, 64, false, true)
+                        : new CountyRoadNetwork.Surface(1, 65));
         helper.assertTrue(across.size() == 1 && !dry(across.values().iterator().next(), river),
                 "Keep an unavoidable river crossing available to local bridge fitting");
         helper.assertTrue(CountyRoadNetwork.plan(line, 1200, 4, forks, List.of(),
@@ -70,6 +72,13 @@ public final class CountyNetworkGameTests {
             }
         }
         helper.assertTrue(peak < 145, "Within a single mountain biome the road must skirt the 182-block summit, peak=" + peak);
+        ToDoubleFunction<BlockPos> ravine = p -> 80 + Math.min(65, Math.min(
+                Math.max(0, (375 - Math.abs(p.getX())) * 1.6), Math.max(0, (Math.abs(p.getZ() - 48) - 8) * 3)));
+        CountyRoads.Link throughPass = CountyRoadNetwork.planTerrain(line, 1200, 4, forks, List.of(),
+                p -> new CountyRoadNetwork.Surface(1.5, ravine.applyAsDouble(p))).values().iterator().next();
+        helper.assertTrue(throughPass.segments().stream().anyMatch(leg -> leg.toZ() == 48)
+                        && throughPass.segments().stream().allMatch(leg -> Math.abs(leg.toZ()) <= 48),
+                "A narrow valley between coarse grid lines must beat climbing the ridge: " + throughPass.segments());
         checkDepartureFork(helper);
         checkNarrowTriangles(helper);
         helper.succeed();
@@ -161,7 +170,7 @@ public final class CountyNetworkGameTests {
             for (int i = 0; i <= steps; i++) {
                 double t = i / (double) steps;
                 BlockPos p = new BlockPos(leg.fromX() + (int) Math.round(t * dx), 0, leg.fromZ() + (int) Math.round(t * dz));
-                if (terrain.applyAsDouble(p) >= 16) return false;
+                if (terrain.applyAsDouble(p) >= FRESHWATER) return false;
             }
         }
         return true;

@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
@@ -46,7 +45,7 @@ public final class AtlasRoadSurvey extends SavedData {
     }
 
     public static SavedDataType<AtlasRoadSurvey> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/road_routes_v4_" + id.x() + "_" + id.z() + suffix), AtlasRoadSurvey::new, CODEC);
+        return new SavedDataType<>(id.storageId("road_routes" + suffix + "_v1"), AtlasRoadSurvey::new, CODEC);
     }
 
     public boolean observedCounty(long county) {

@@ -10,7 +10,14 @@ import static com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
  * Incremental Bowyer-Watson triangulation in the horizontal plane.
  */
 final class CountyTriangulation {
-    private record Vertex(long id, double x, double z) {
+    private record Vertex(long id, double x, double z) implements Comparable<Vertex> {
+        @Override
+        public int compareTo(Vertex other) {
+            int order = Double.compare(this.x, other.x);
+            if (order != 0) return order;
+            order = Double.compare(this.z, other.z);
+            return order != 0 ? order : Long.compare(this.id, other.id);
+        }
     }
 
     private record Side(Vertex a, Vertex b) {
@@ -34,8 +41,7 @@ final class CountyTriangulation {
     }
 
     static Set<Edge> edges(Map<Long, BlockPos> points) {
-        List<Vertex> vertices = points.entrySet().stream().map(e -> new Vertex(e.getKey(), e.getValue().getX(), e.getValue().getZ()))
-                .sorted(Comparator.comparingDouble(Vertex::x).thenComparingDouble(Vertex::z).thenComparingLong(Vertex::id)).toList();
+        List<Vertex> vertices = points.entrySet().stream().map(e -> new Vertex(e.getKey(), e.getValue().getX(), e.getValue().getZ())).sorted().toList();
         Set<Edge> edges = new HashSet<>();
         if (vertices.size() < 2) return edges;
         Vertex first = vertices.getFirst(), last = vertices.getLast();

@@ -419,6 +419,7 @@ public final class ContinentMapScreen extends Screen {
             AtlasMarker m = this.map.hit(x, y);
             this.existing = m != null && m.kind() == AtlasMarker.PIN;
             this.editPosition = this.existing ? new BlockPos(m.x(), 0, m.z()) : new BlockPos(this.map.worldX(x), 0, this.map.worldZ(y));
+            //noinspection DataFlowIssue
             this.label.setValue(this.existing ? m.label() : "");
             this.label.setHint(tr("pin_name"));
             this.editing = true;

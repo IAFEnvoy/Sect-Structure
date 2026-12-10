@@ -1,0 +1,43 @@
+{
+  "prefixes": [
+    "sect:red",
+    "sect:golden",
+    "sect:yellow",
+    "sect:cinnabar_dan",
+    "sect:parched",
+    "sect:scorching",
+    "sect:burning",
+    "sect:amber",
+    "sect:umber",
+    "sect:ochre_zhe",
+    "sect:sunset",
+    "sect:blazing"
+  ],
+  "roots": [
+    "sect:dunes",
+    "sect:rock",
+    "sect:gravel",
+    "sect:plains",
+    "sect:ridge_ji_ridge",
+    "sect:mesa",
+    "sect:wash",
+    "sect:rampart",
+    "sect:ravine",
+    "sect:cliff",
+    "sect:spire",
+    "sect:shadows",
+    "sect:glow",
+    "sect:escarpment",
+    "sect:spring_quan"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:province",
+      "weight": 1
+    },
+    {
+      "term": "sect:realm",
+      "weight": 1
+    }
+  ]
+}

@@ -9,8 +9,6 @@ import com.iafenvoy.mxt.sect.registry.SectItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
@@ -67,11 +65,10 @@ public final class AtlasClient {
     // A map opened for the first time can receive its localized item name from the server.
     static ItemStack namedStack(Inventory inventory, int slot, ItemStack original, AtlasName atlasName) {
         ItemStack current = inventory.getItem(slot);
-        Component name = atlasName.chartItemName();
-        if (current == original || !name.equals(current.get(DataComponents.ITEM_NAME)) || name.equals(original.get(DataComponents.ITEM_NAME)))
+        if (current == original || !atlasName.equals(current.get(SectDataComponents.ATLAS_NAME)) || atlasName.equals(original.get(SectDataComponents.ATLAS_NAME)))
             return original;
         ItemStack renamed = original.copy();
-        renamed.set(DataComponents.ITEM_NAME, name);
+        renamed.set(SectDataComponents.ATLAS_NAME, atlasName);
         return ItemStack.matches(renamed, current) ? current : original;
     }
 }

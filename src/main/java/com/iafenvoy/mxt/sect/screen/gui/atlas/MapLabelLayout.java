@@ -17,7 +17,7 @@ final class MapLabelLayout {
         // A two-pass distance transform finds a label anchor inside each domain, away from its
         // edge.
         int width = ContinentCartography.WIDTH;
-        int[] distance = new int[width * width];
+        short[] distance = new short[width * width];
         int[] area = new int[count];
         int[] sumX = new int[count];
         int[] sumZ = new int[count];
@@ -26,7 +26,8 @@ final class MapLabelLayout {
                 int i = z * width + x, owner = pixels[i * 2];
                 int domain = owner - ContinentCartography.FIRST_DOMAIN;
                 if (domain < 0 || domain >= count) continue;
-                distance[i] = 1 + Math.min(pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0, pixels[(i - width) * 2] == owner ? distance[i - width] : 0);
+                distance[i] = (short) (1 + Math.min(pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0,
+                        pixels[(i - width) * 2] == owner ? distance[i - width] : 0));
                 area[domain]++;
                 sumX[domain] += x;
                 sumZ[domain] += z;
@@ -41,7 +42,7 @@ final class MapLabelLayout {
                 int right = pixels[(i + 1) * 2] == owner ? distance[i + 1] : 0;
                 int down = pixels[(i + width) * 2] == owner ? distance[i + width] : 0;
                 int depth = Math.min(distance[i], 1 + Math.min(right, down));
-                distance[i] = depth;
+                distance[i] = (short) depth;
                 int previous = distance[best[domain]];
                 if (depth < previous) continue;
                 double dx = x - sumX[domain] / (double) area[domain];

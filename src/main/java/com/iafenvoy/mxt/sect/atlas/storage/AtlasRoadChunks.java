@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadChunksS2CPayload;
 import com.mojang.serialization.Codec;
@@ -26,7 +25,7 @@ public final class AtlasRoadChunks extends SavedData {
     }
 
     public static SavedDataType<AtlasRoadChunks> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/road_chunks_" + id.x() + "_" + id.z() + suffix), AtlasRoadChunks::new, CODEC);
+        return new SavedDataType<>(id.storageId("road_chunks" + suffix + "_v1"), AtlasRoadChunks::new, CODEC);
     }
 
     public boolean record(long chunk) {

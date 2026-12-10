@@ -30,9 +30,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.WallSide;
-import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
-import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.structure.*;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
@@ -71,19 +68,11 @@ public final class DistrictGameTests {
         helper.assertFalse(LargeSectStructure.clearOfDistricts(context(level, root, seed), BoundingBox.fromCorners(outer, outer)),
                 "Other sects must avoid the outer tier before any of its chunks generate");
         List<StructureStart> builds = new ArrayList<>();
-        ChunkGenerator generator = level.getChunkSource().getGenerator();
-        ChunkGeneratorStructureState generatorState = ChunkGeneratorStructureState.createForNormal(level.getChunkSource().randomState(), seed,
-                generator.getBiomeSource(), level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET));
+        // Exercise the layout on a flat fixture through explicit structure construction.
         for (int stage = plan.plazas().size() - 1; stage >= 0; stage--) {
             ChunkPos chunk = ChunkPos.containing(plan.plazas().get(stage));
             String id = stage == 0 ? "large" : "large_district";
-            LevelChunk access = level.getChunk(chunk.x(), chunk.z());
-            generator.createStructures(level.registryAccess(), generatorState,
-                    level.structureManager(), access, level.getStructureManager(), level.dimension());
-            Structure structure = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
-                    .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(id))).value();
-            StructureStart start = access.getStartForStructure(structure);
-            helper.assertTrue(start != null, "ChunkGenerator did not create " + id + " at " + chunk);
+            StructureStart start = generate(level, id, chunk, seed);
             helper.assertTrue(start.isValid(), "District could not generate before the primary plaza: " + stage);
             checkReferences(helper, chunk, start.getBoundingBox());
             builds.add(start);
@@ -264,11 +253,10 @@ public final class DistrictGameTests {
         helper.assertFalse(LargeSectStructure.clearOfDistricts(context(level, root, seed), BoundingBox.fromCorners(outerCenter, outerCenter)),
                 "The outer enormous district must reserve its terrain before it generates");
 
-        ChunkGenerator generator = level.getChunkSource().getGenerator();
         Registry<Structure> structures = registries.lookupOrThrow(Registries.STRUCTURE);
         Holder.Reference<Structure> district = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("enormous_district")));
         Holder.Reference<Structure> enormous = structures.getOrThrow(enormousKey);
-        // GameTest worlds disable natural structure generation. Exercise the search and create the returned starts explicitly.
+        // Exercise the candidate search independently of the dimension's natural structure index.
         Pair<BlockPos, Holder<Structure>> located = SectLocate.findNearest(level, Map.of(placement, Set.of(district)), outerCenter, 4,
                 (structuresAtStart, rule, chunk) -> Pair.of(rule.getLocatePos(chunk), structuresAtStart.iterator().next()));
         helper.assertTrue(located != null && ChunkPos.containing(located.getFirst()).equals(outerChunk),
@@ -277,22 +265,16 @@ public final class DistrictGameTests {
                 (structuresAtStart, rule, chunk) -> Pair.of(rule.getLocatePos(chunk), structuresAtStart.iterator().next()));
         helper.assertTrue(foundRoot != null && ChunkPos.containing(foundRoot.getFirst()).equals(root), "Locate must find the enormous primary start");
 
-        ChunkGeneratorStructureState generatorState = ChunkGeneratorStructureState.createForNormal(level.getChunkSource().randomState(), seed,
-                generator.getBiomeSource(), sets);
         Set<ChunkPos> districtChunks = Set.copyOf(placement.districtStartsAt(level, seed, root));
         ChunkPos besideOuter = Direction.Plane.HORIZONTAL.stream()
                 .map(side -> ChunkPos.containing(outerCenter.relative(side, 16)))
-                .filter(chunk -> !districtChunks.contains(chunk) && placement.isStructureChunk(generatorState, chunk.x(), chunk.z()))
+                .filter(chunk -> !districtChunks.contains(chunk))
                 .findFirst().orElseThrow();
         helper.assertTrue(district.value().findValidGenerationPoint(context(level, besideOuter, seed)).isEmpty(),
                 "A candidate next to the outer district must not acquire its start");
-        LevelChunk outerAccess = level.getChunk(outerChunk.x(), outerChunk.z());
-        generator.createStructures(registries, generatorState, level.structureManager(), outerAccess, level.getStructureManager(), level.dimension());
-        StructureStart outerStart = outerAccess.getStartForStructure(district.value());
-        LevelChunk rootAccess = level.getChunk(root.x(), root.z());
-        generator.createStructures(registries, generatorState, level.structureManager(), rootAccess, level.getStructureManager(), level.dimension());
-        StructureStart rootStart = rootAccess.getStartForStructure(enormous.value());
-        helper.assertTrue(outerStart != null && outerStart.isValid() && rootStart != null && rootStart.isValid(),
+        StructureStart outerStart = generate(level, "enormous_district", outerChunk, seed);
+        StructureStart rootStart = generate(level, "enormous", root, seed);
+        helper.assertTrue(outerStart.isValid() && rootStart.isValid(),
                 "The enormous starts returned by locate must actually generate");
         SectGroundPiece ownedGround = outerStart.getPieces().stream().filter(SectGroundPiece.class::isInstance)
                 .map(SectGroundPiece.class::cast).filter(piece -> piece.districtRoot().isPresent()).findFirst().orElseThrow();

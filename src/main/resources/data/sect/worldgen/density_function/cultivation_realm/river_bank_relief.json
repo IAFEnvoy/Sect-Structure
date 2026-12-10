@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:flat_cache",
+  "argument": {
+    "type": "sect:cultivation_realm_terrain",
+    "seed_noise": "sect:lingyu_seed",
+    "river_bank_relief": true
+  }
+}

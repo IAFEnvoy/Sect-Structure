@@ -1,7 +1,6 @@
 {
   "values": [
     "#sect:all",
-    "sect:county",
     "sect:county_road"
   ]
 }

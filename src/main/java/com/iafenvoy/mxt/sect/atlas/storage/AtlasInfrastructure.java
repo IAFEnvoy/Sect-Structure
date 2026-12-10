@@ -67,7 +67,7 @@ public final class AtlasInfrastructure extends SavedData {
     }
 
     public static SavedDataType<AtlasInfrastructure> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/infrastructure_v3_" + id.x() + "_" + id.z() + suffix), AtlasInfrastructure::new, CODEC);
+        return new SavedDataType<>(id.storageId("infrastructure" + suffix + "_v1"), AtlasInfrastructure::new, CODEC);
     }
 
     public Iterable<Reading> readings() {
@@ -115,8 +115,7 @@ public final class AtlasInfrastructure extends SavedData {
             }
         }
         return county.isEmpty() && village.isEmpty() && roads.isEmpty() ? Optional.empty() : Optional.of(new Reading(chunk.getPos().pack(), county,
-                roads.stream().distinct().sorted(Comparator.comparingInt(AtlasRoad::minX).thenComparingInt(AtlasRoad::minZ)
-                        .thenComparingInt(AtlasRoad::maxX).thenComparingInt(AtlasRoad::maxZ)).toList(), footprint, village));
+                roads.stream().distinct().sorted().toList(), footprint, village));
     }
 
     private static void addStairway(List<AtlasRoad> roads, SectStairway stairs) {

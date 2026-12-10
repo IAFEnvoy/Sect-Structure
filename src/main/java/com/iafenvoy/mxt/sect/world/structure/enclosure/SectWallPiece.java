@@ -68,8 +68,7 @@ public final class SectWallPiece extends StructurePiece {
     }
 
     static boolean wallColumn(BlockState base, BlockState body, BlockState cap) {
-        return (base.is(Blocks.STONE_BRICKS) || base.is(Blocks.MOSSY_STONE_BRICKS))
-                && cap.is(Blocks.POLISHED_DEEPSLATE_SLAB)
+        return (base.is(Blocks.STONE_BRICKS) || base.is(Blocks.MOSSY_STONE_BRICKS)) && cap.is(Blocks.POLISHED_DEEPSLATE_SLAB)
                 && (body.is(Blocks.CALCITE) || FLOWER_WINDOW.equals(BuiltInRegistries.BLOCK.getKey(body.getBlock())));
     }
 

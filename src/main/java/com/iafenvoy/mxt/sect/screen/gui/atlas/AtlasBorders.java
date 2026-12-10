@@ -35,6 +35,7 @@ final class AtlasBorders {
                 owners[1] = owner(atlas, x + 1, z);
                 owners[2] = owner(atlas, x + 1, z + 1);
                 owners[3] = owner(atlas, x, z + 1);
+                if (owners[0] == owners[1] && owners[0] == owners[2] && owners[0] == owners[3]) continue;
                 int count = 0;
                 for (int side = 0; side < 4; side++)
                     if (owners[side] != owners[(side + 1) % 4]) cuts[count++] = side;

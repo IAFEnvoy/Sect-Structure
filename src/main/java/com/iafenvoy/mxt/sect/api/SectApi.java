@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.api;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasService;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -23,7 +23,7 @@ public final class SectApi {
      * Resolves mainland, islands and coastal water without loading any chunks. Call on the server thread.
      */
     public static Optional<ContinentId> continentAt(ServerLevel level, int blockX, int blockZ) {
-        return AtlasService.continentAt(level, blockX, blockZ);
+        return ContinentMapService.continentAt(level, blockX, blockZ);
     }
 
     /**
@@ -42,6 +42,6 @@ public final class SectApi {
      * An unknown continent, a continent in another dimension or an unsupported level yields an empty list.
      */
     public static CompletableFuture<List<SectInfo>> sects(ServerLevel level, ContinentId continent) {
-        return AtlasService.sects(level, continent);
+        return ContinentMapService.sects(level, continent);
     }
 }

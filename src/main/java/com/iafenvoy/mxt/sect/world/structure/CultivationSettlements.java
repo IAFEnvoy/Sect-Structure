@@ -27,25 +27,13 @@ import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 import java.util.function.Function;
 
 /**
  * Resolves settlement starts from the seed and templates, without generating chunks.
  */
 public final class CultivationSettlements {
-    public record Choice(Structure structure, BlockPos position, PiecesContainer pieces) {
-    }
-
-    private record Key(StructureSet set, ChunkPos root, int minY, int height, StructureTemplateManager templates) {
-    }
-
-    private record FallbackKey(ChunkPos root, int minY, int height, StructureTemplateManager templates) {
-    }
-
     private final CultivationRealmChunkGenerator generator;
     private final RegistryAccess registries;
     private final ChunkGeneratorStructureState state;
@@ -53,17 +41,14 @@ public final class CultivationSettlements {
     private final SectForecast forecast;
     private final CountySiting countySites;
     private final CultivationLocate locate;
-    private final Cache<Key, Optional<Choice>> choices = CacheBuilder.newBuilder().maximumSize(1024)
-            .expireAfterAccess(Duration.ofMinutes(5)).build();
-    private final Cache<FallbackKey, Optional<Choice>> fallbacks = CacheBuilder.newBuilder().maximumSize(512)
-            .expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<Key, Optional<Choice>> choices = CacheBuilder.newBuilder().maximumSize(1024).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<FallbackKey, Optional<Choice>> fallbacks = CacheBuilder.newBuilder().maximumSize(512).expireAfterAccess(Duration.ofMinutes(5)).build();
 
     public CultivationSettlements(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
         this.generator = generator;
         this.registries = registries;
         this.state = state;
-        this.sets = state.possibleStructureSets().stream().filter(CultivationSettlements::managed)
-                .sorted(Comparator.comparingInt(CultivationSettlements::priority)).toList();
+        this.sets = state.possibleStructureSets().stream().filter(CultivationSettlements::managed).sorted(Comparator.comparingInt(CultivationSettlements::priority)).toList();
         this.counties = this.sets.stream().filter(set -> priority(set) == 2).toList();
         this.forecast = new SectForecast(registries, state, generator.getBiomeSource());
         this.countySites = new CountySiting(registries, state, generator.getBiomeSource(), this.forecast);
@@ -105,8 +90,7 @@ public final class CultivationSettlements {
         }
         if (chunk.getAllStarts().values().stream().noneMatch(start -> start.isValid() && this.isPrimary(start.getStructure()))) {
             this.fallback(chunk.getPos(), chunk, templates).ifPresent(choice -> {
-                List<BoundingBox> occupied = choice.pieces().pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge))
-                        .map(StructurePiece::getBoundingBox).toList();
+                List<BoundingBox> occupied = choice.pieces().pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge)).map(StructurePiece::getBoundingBox).toList();
                 if (chunk.getAllStarts().values().stream().filter(StructureStart::isValid)
                         .flatMap(start -> start.getPieces().stream()).filter(piece -> !(piece instanceof SectTerraceEdge))
                         .map(StructurePiece::getBoundingBox)
@@ -129,7 +113,7 @@ public final class CultivationSettlements {
 
     private Optional<Choice> fallback(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         if (!this.forecast.mayStartAt(root)) return Optional.empty();
-        return this.fallbacks.asMap().computeIfAbsent(new FallbackKey(root, height.getMinY(), height.getHeight(), templates), key -> {
+        return this.fallbacks.asMap().computeIfAbsent(new FallbackKey(root, height.getMinY(), height.getHeight(), templates), _ -> {
             for (Holder<StructureSet> set : this.sets) {
                 if (priority(set) == 2 || set.value().structures().stream().noneMatch(entry -> this.isPrimary(entry.structure().value())))
                     continue;
@@ -151,14 +135,14 @@ public final class CultivationSettlements {
                 continue;
             this.at(set, root, height, templates).filter(choice -> this.isPrimary(choice.structure())).ifPresent(choice -> {
                 for (SectInfo.Tier tier : SectInfo.Tier.values())
-                    if (tier.structure().equals(registry.getKey(choice.structure()))) {
+                    if (Objects.equals(tier.structure(), registry.getKey(choice.structure()))) {
                         BlockPos position = choice.pieces().pieces().getFirst().getLocatorPosition().immutable();
                         found.add(new PlannedSect(tier, position));
                     }
             });
         }
-        if (found.isEmpty()) this.fallback(root, height, templates)
-                .ifPresent(choice -> found.add(new PlannedSect(SectInfo.Tier.SMALL, choice.position())));
+        if (found.isEmpty())
+            this.fallback(root, height, templates).ifPresent(choice -> found.add(new PlannedSect(SectInfo.Tier.SMALL, choice.position())));
         return List.copyOf(found);
     }
 
@@ -167,8 +151,7 @@ public final class CultivationSettlements {
     }
 
     public Optional<Choice> sect(Structure structure, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
-        return this.sets.stream().filter(set -> priority(set) == 1
-                        && set.value().structures().stream().anyMatch(entry -> entry.structure().value() == structure))
+        return this.sets.stream().filter(set -> priority(set) == 1 && set.value().structures().stream().anyMatch(entry -> entry.structure().value() == structure))
                 .flatMap(set -> this.at(set, root, height, templates).stream()).filter(choice -> choice.structure() == structure).findFirst()
                 .or(() -> this.fallback(root, height, templates).filter(choice -> choice.structure() == structure));
     }
@@ -192,25 +175,23 @@ public final class CultivationSettlements {
 
     private Optional<Choice> at(Holder<StructureSet> set, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         if (!set.value().placement().isStructureChunk(this.state, root.x(), root.z())) return Optional.empty();
-        return this.choices.asMap().computeIfAbsent(new Key(set.value(), root, height.getMinY(), height.getHeight(), templates),
-                key -> selectChoice(set.value(), this.state.getLevelSeed(), root, structure -> {
-                    Registry<Structure> registry = this.registries.lookupOrThrow(Registries.STRUCTURE);
-                    Identifier id = registry.getKey(structure);
-                    boolean localSect = structure instanceof SectJigsawStructure &&
-                            (SectInfo.Tier.SMALL.structure().equals(id) || SectInfo.Tier.MEDIUM.structure().equals(id));
-                    if (localSect && !this.plansSect(root, id)) return Optional.empty();
-                    Structure.GenerationContext context = new Structure.GenerationContext(this.registries, this.generator,
-                            this.generator.getBiomeSource(), this.state.randomState(), templates, this.state.getLevelSeed(), root,
-                            height, structure.biomes()::contains);
-                    if (!SectLocate.supports(structure) && !CultivationSiting.permitsNaturalStructure(context))
-                        return Optional.empty();
-                    Optional<Structure.GenerationStub> stub = structure instanceof CityStructure city
-                            ? this.countySites.plannedAt(registry.wrapAsHolder(city), root)
-                            .flatMap(site -> city.fitCounty(context, site, this.state))
-                            : localSect && structure instanceof SectJigsawStructure sect ? sect.findLayout(context)
-                            : structure.findValidGenerationPoint(context);
-                    return choice(structure, stub);
-                }));
+        return this.choices.asMap().computeIfAbsent(new Key(set.value(), root, height.getMinY(), height.getHeight(), templates), _ -> selectChoice(set.value(), this.state.getLevelSeed(), root, structure -> {
+            Registry<Structure> registry = this.registries.lookupOrThrow(Registries.STRUCTURE);
+            Identifier id = registry.getKey(structure);
+            boolean localSect = structure instanceof SectJigsawStructure && (Objects.equals(SectInfo.Tier.SMALL.structure(), id) || Objects.equals(SectInfo.Tier.MEDIUM.structure(), id));
+            if (localSect && !this.plansSect(root, id)) return Optional.empty();
+            Structure.GenerationContext context = new Structure.GenerationContext(this.registries, this.generator,
+                    this.generator.getBiomeSource(), this.state.randomState(), templates, this.state.getLevelSeed(), root,
+                    height, structure.biomes()::contains);
+            if (!SectLocate.supports(structure) && !CultivationSiting.permitsNaturalStructure(context))
+                return Optional.empty();
+            Optional<Structure.GenerationStub> stub = structure instanceof CityStructure city
+                    ? this.countySites.plannedAt(registry.wrapAsHolder(city), root)
+                    .flatMap(site -> city.fitCounty(context, site, this.state))
+                    : localSect && structure instanceof SectJigsawStructure sect ? sect.findLayout(context)
+                    : structure.findValidGenerationPoint(context);
+            return choice(structure, stub);
+        }));
     }
 
     private boolean plansSect(ChunkPos root, Identifier id) {
@@ -240,8 +221,15 @@ public final class CultivationSettlements {
     }
 
     private static Optional<Choice> choice(Structure structure, Optional<Structure.GenerationStub> start) {
-        return start
-                .map(stub -> new Choice(structure, stub.position().immutable(), stub.getPiecesBuilder().build()))
-                .filter(choice -> !choice.pieces().isEmpty());
+        return start.map(stub -> new Choice(structure, stub.position().immutable(), stub.getPiecesBuilder().build())).filter(choice -> !choice.pieces().isEmpty());
+    }
+
+    public record Choice(Structure structure, BlockPos position, PiecesContainer pieces) {
+    }
+
+    private record Key(StructureSet set, ChunkPos root, int minY, int height, StructureTemplateManager templates) {
+    }
+
+    private record FallbackKey(ChunkPos root, int minY, int height, StructureTemplateManager templates) {
     }
 }

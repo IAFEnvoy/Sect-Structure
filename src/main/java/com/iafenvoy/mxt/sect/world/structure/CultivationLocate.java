@@ -4,7 +4,7 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
-import com.iafenvoy.mxt.sect.atlas.AtlasService;
+import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -60,7 +60,15 @@ public final class CultivationLocate {
         }
     }
 
-    private record Candidate(Target target, ChunkPos root, BlockPos position, double distanceSqr) {
+    private record Candidate(Target target, ChunkPos root, BlockPos position,
+                             double distanceSqr) implements Comparable<Candidate> {
+        @Override
+        public int compareTo(Candidate other) {
+            int order = Double.compare(this.distanceSqr, other.distanceSqr);
+            if (order != 0) return order;
+            order = Long.compare(this.root.pack(), other.root.pack());
+            return order != 0 ? order : this.target.id().compareTo(other.target.id());
+        }
     }
 
     private final CultivationSettlements settlements;
@@ -113,7 +121,7 @@ public final class CultivationLocate {
         Candidate best = null;
         for (Site site : sites) {
             if (best != null && siteDistance(origin, site) > best.distanceSqr()) break;
-            Set<ChunkPos> surveyed = AtlasService.surveyedStructureRoots(level, site, sects, counties);
+            Set<ChunkPos> surveyed = ContinentMapService.surveyedStructureRoots(level, site, sects, counties);
             Map<Tier, List<ChunkPos>> planned = natural && sects ? this.sects.asMap().computeIfAbsent(site, this::planSects) : Map.of();
             List<Candidate> candidates = new ArrayList<>();
             for (Target target : targets) {
@@ -131,9 +139,9 @@ public final class CultivationLocate {
                         candidates.add(candidate);
                 }
             }
-            candidates.sort(Comparator.comparingDouble(Candidate::distanceSqr).thenComparingLong(candidate -> candidate.root().pack()).thenComparing(candidate -> candidate.target().id()));
+            Collections.sort(candidates);
             if (candidates.isEmpty()) continue;
-            SettlementLocateResults results = AtlasService.settlementLocateResults(level, site);
+            SettlementLocateResults results = ContinentMapService.settlementLocateResults(level, site);
             for (Candidate candidate : candidates) {
                 if (this.starts(generator, level, results, candidate.root(), natural).contains(candidate.target().id())) {
                     best = candidate;
@@ -205,16 +213,14 @@ public final class CultivationLocate {
     }
 
     private static @Nullable Set<Identifier> savedStarts(ServerLevel level, ChunkPos pos) {
-        CollectFields fields = new CollectFields(new FieldSelector(StringTag.TYPE, "Status"),
-                new FieldSelector("structures", CompoundTag.TYPE, "starts"));
+        CollectFields fields = new CollectFields(new FieldSelector(StringTag.TYPE, "Status"), new FieldSelector("structures", CompoundTag.TYPE, "starts"));
         try {
             level.getChunkSource().chunkScanner().scanChunk(pos, fields).join();
         } catch (CompletionException e) {
             Sect.LOGGER.warn("Unable to read settlement starts at {}", pos, e);
             return Set.of();
         }
-        if (!(fields.getResult() instanceof CompoundTag chunk)
-                || !SerializableChunkData.getChunkStatusFromTag(chunk).isOrAfter(ChunkStatus.STRUCTURE_STARTS))
+        if (!(fields.getResult() instanceof CompoundTag chunk) || !SerializableChunkData.getChunkStatusFromTag(chunk).isOrAfter(ChunkStatus.STRUCTURE_STARTS))
             return null;
         Set<Identifier> starts = new HashSet<>();
         chunk.getCompoundOrEmpty("structures").getCompoundOrEmpty("starts").forEach((key, tag) -> {

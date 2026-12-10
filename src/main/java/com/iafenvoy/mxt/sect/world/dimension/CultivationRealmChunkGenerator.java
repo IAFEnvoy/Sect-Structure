@@ -1,13 +1,14 @@
 package com.iafenvoy.mxt.sect.world.dimension;
 
-import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.mixin.generation.CarvingMaskAccessor;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.CultivationLocate;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadNetwork.ForkSettings;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadPlans;
+import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectLocate;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -19,32 +20,35 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
-import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.StructureManager;
-import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.*;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.CarvingMask;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.levelgen.*;
+import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import org.apache.commons.lang3.mutable.MutableObject;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.List;
+import java.util.*;
+import java.util.function.Predicate;
 
 public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerator {
-    public static final ResourceKey<Level> DEFAULT_DIMENSION = ResourceKey.create(Registries.DIMENSION, Sect.id("cultivation"));
-    public static final int DEFAULT_COUNTY_ROAD_MAX_DISTANCE = 2048;
-    public static final int DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT = 3;
-    public static final int DEFAULT_COUNTY_BRIDGE_MAX_LENGTH = 128;
+    public static final int DEFAULT_COUNTY_ROAD_MAX_DISTANCE = 2048, DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT = 3, DEFAULT_COUNTY_BRIDGE_MAX_LENGTH = 128;
     public static final MapCodec<CultivationRealmChunkGenerator> CODEC = RecordCodecBuilder.<CultivationRealmChunkGenerator>mapCodec(i -> i.group(
             CultivationRealmBiomeSource.CODEC.forGetter(CultivationRealmChunkGenerator::getBiomeSource),
             NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(g -> g.noiseSettings),
@@ -62,6 +66,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     private final int countyRoadMaxDistance, countyRoadCandidateLimit, countyBridgeMaxLength;
     private final ForkSettings countyRoadForks;
     private volatile Settlements settlements;
+    private volatile VanillaStructureState vanillaStructureState;
 
     private CultivationRealmChunkGenerator(CultivationRealmBiomeSource biomes, Holder<NoiseGeneratorSettings> settings, CultivationRealmSettings geography, long salt, int countyRoadMaxDistance, int countyRoadCandidateLimit, int countyBridgeMaxLength, ForkSettings countyRoadForks) {
         super(biomes, configure(settings, geography));
@@ -72,6 +77,10 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
         this.countyRoadCandidateLimit = countyRoadCandidateLimit;
         this.countyBridgeMaxLength = countyBridgeMaxLength;
         this.countyRoadForks = countyRoadForks;
+    }
+
+    public static boolean supports(@Nullable ServerLevel level) {
+        return level != null && level.getChunkSource().getGenerator() instanceof CultivationRealmChunkGenerator;
     }
 
     public long salt() {
@@ -129,6 +138,11 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
         return (CultivationRealmBiomeSource) super.getBiomeSource();
     }
 
+    @Override
+    public @NonNull BiomeGenerationSettings getBiomeGenerationSettings(@NonNull Holder<Biome> biome) {
+        return this.getBiomeSource().generationSettings(biome);
+    }
+
     public SectForecast sectForecast(RegistryAccess registries, ChunkGeneratorStructureState state) {
         return this.settlements(registries, state).forecast();
     }
@@ -147,16 +161,45 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public @Nullable Pair<BlockPos, Holder<Structure>> findNearestMapStructure(@NonNull ServerLevel level, @NonNull HolderSet<Structure> targets, @NonNull BlockPos origin, int radius, boolean createReference) {
-        if (createReference || radius < 0 || SharedConstants.DEBUG_DISABLE_FEATURES || !level.getServer().isSameThread())
+        if (SharedConstants.DEBUG_DISABLE_FEATURES) return null;
+        if (radius < 0)
             return super.findNearestMapStructure(level, targets, origin, radius, createReference);
         ChunkGeneratorStructureState state = level.getChunkSource().getGeneratorState();
+        if (createReference || !level.getServer().isSameThread())
+            return this.findUnindexedStructure(level, state, targets, origin, radius, createReference);
         List<Holder<Structure>> indexed = targets.stream().filter(target -> CultivationLocate.supports(state, target)).toList();
-        if (indexed.isEmpty()) return super.findNearestMapStructure(level, targets, origin, radius, false);
+        if (indexed.isEmpty()) return this.findUnindexedStructure(level, state, targets, origin, radius, false);
         Pair<BlockPos, Holder<Structure>> found = this.settlements(level.registryAccess(), state).locate().find(this, level, indexed, origin, radius);
         if (indexed.size() == targets.size()) return found;
         List<Holder<Structure>> otherTargets = targets.stream().filter(target -> !indexed.contains(target)).toList();
-        Pair<BlockPos, Holder<Structure>> other = super.findNearestMapStructure(level, HolderSet.direct(otherTargets), origin, radius, false);
+        Pair<BlockPos, Holder<Structure>> other = this.findUnindexedStructure(level, state, HolderSet.direct(otherTargets), origin, radius, false);
         return other == null || found != null && CultivationLocate.distanceSqr(origin, found.getFirst()) <= CultivationLocate.distanceSqr(origin, other.getFirst()) ? found : other;
+    }
+
+    private @Nullable Pair<BlockPos, Holder<Structure>> findUnindexedStructure(ServerLevel level, ChunkGeneratorStructureState state, HolderSet<Structure> targets, BlockPos origin, int radius, boolean createReference) {
+        Map<RandomSpreadStructurePlacement, Set<Holder<Structure>>> spread = new LinkedHashMap<>();
+        Map<ConcentricRingsStructurePlacement, Set<Holder<Structure>>> rings = new LinkedHashMap<>();
+        for (Holder<Structure> target : targets) {
+            for (StructurePlacement placement : state.getPlacementsForStructure(target)) {
+                if (placement instanceof RandomSpreadStructurePlacement random)
+                    spread.computeIfAbsent(random, ignored -> new LinkedHashSet<>()).add(target);
+                else if (placement instanceof ConcentricRingsStructurePlacement concentric)
+                    rings.computeIfAbsent(concentric, ignored -> new LinkedHashSet<>()).add(target);
+            }
+        }
+        if (spread.keySet().stream().noneMatch(SectPlacement.class::isInstance))
+            return super.findNearestMapStructure(level, targets, origin, radius, createReference);
+
+        StructureManager manager = level.structureManager();
+        Pair<BlockPos, Holder<Structure>> nearest = null;
+        for (Map.Entry<ConcentricRingsStructurePlacement, Set<Holder<Structure>>> entry : rings.entrySet()) {
+            Pair<BlockPos, Holder<Structure>> candidate = this.getNearestGeneratedStructure(entry.getValue(), level, manager, origin, createReference, entry.getKey());
+            if (candidate != null && (nearest == null || origin.distSqr(candidate.getFirst()) < origin.distSqr(nearest.getFirst())))
+                nearest = candidate;
+        }
+        Pair<BlockPos, Holder<Structure>> random = SectLocate.findNearest(level, spread, origin, radius,
+                (structures, placement, chunk) -> getStructureGeneratingAt(structures, level, manager, createReference, placement, chunk));
+        return nearest == null || random != null && origin.distSqr(random.getFirst()) < origin.distSqr(nearest.getFirst()) ? random : nearest;
     }
 
     @Override
@@ -168,9 +211,47 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     }
 
     private void createStarts(RegistryAccess registries, ChunkGeneratorStructureState state, StructureManager structures, ChunkAccess chunk, StructureTemplateManager templates, ResourceKey<Level> dimension) {
-        super.createStructures(registries, state, structures, chunk, templates, dimension);
+        if (!SharedConstants.DEBUG_DISABLE_STRUCTURES
+                && CultivationSiting.permitsNaturalStructure(state.getLevelSeed(), chunk.getPos(), CultivationRealmTerrain.plan(state.randomState().sampler())))
+            super.createStructures(registries, this.vanillaStructureState(state), structures, chunk, templates, dimension);
         if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures())
             this.settlements(registries, state).generate(chunk, templates);
+    }
+
+    private ChunkGeneratorStructureState vanillaStructureState(ChunkGeneratorStructureState state) {
+        VanillaStructureState cached = this.vanillaStructureState;
+        if (cached != null && cached.original() == state) return cached.filtered();
+        synchronized (this) {
+            cached = this.vanillaStructureState;
+            if (cached != null && cached.original() == state) return cached.filtered();
+            List<Holder<StructureSet>> sets = state.possibleStructureSets().stream()
+                    .filter(set -> !CultivationSettlements.managed(set)).toList();
+            long seed = state.getLevelSeed();
+            // Enumerate only unmanaged sets for vanilla starts and reuse the full state's placement queries.
+            ChunkGeneratorStructureState filtered = new ChunkGeneratorStructureState(state.randomState(), this.getBiomeSource(), seed, seed, sets) {
+                @Override
+                public void ensureStructuresGenerated() {
+                    state.ensureStructuresGenerated();
+                }
+
+                @Override
+                public @Nullable List<ChunkPos> getRingPositionsFor(@NonNull ConcentricRingsStructurePlacement placement) {
+                    return state.getRingPositionsFor(placement);
+                }
+
+                @Override
+                public @NonNull List<StructurePlacement> getPlacementsForStructure(@NonNull Holder<Structure> structure) {
+                    return state.getPlacementsForStructure(structure);
+                }
+
+                @Override
+                public boolean hasStructureChunkInRange(@NonNull Holder<StructureSet> set, int x, int z, int range) {
+                    return state.hasStructureChunkInRange(set, x, z, range);
+                }
+            };
+            this.vanillaStructureState = new VanillaStructureState(state, filtered);
+            return filtered;
+        }
     }
 
     public void previewSettlementStarts(ServerLevel level, ChunkGeneratorStructureState state, ProtoChunk chunk) {
@@ -189,6 +270,55 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     }
 
     @Override
+    protected @NonNull NoiseChunk createNoiseChunk(@NonNull ChunkAccess chunk, @NonNull StructureManager structures, @NonNull Blender blender, @NonNull RandomState random) {
+        NoiseSettings noise = this.generatorSettings().value().noiseSettings().clampToHeightAccessor(chunk);
+        ChunkPos pos = chunk.getPos();
+        return this.terrainSampler(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise, Beardifier.forStructuresInChunk(structures, pos), blender);
+    }
+
+    public NoiseChunk terrainSampler(int cells, RandomState random, int x, int z, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, Blender blender) {
+        return new CultivationNoiseChunk(cells, random, x, z, noise, beardifier, this.generatorSettings().value(), this.globalFluidPicker.get(), blender);
+    }
+
+    @Override
+    protected @NonNull OptionalInt iterateNoiseColumn(@NonNull LevelHeightAccessor height, @NonNull RandomState random, int x, int z, @Nullable MutableObject<NoiseColumn> column, @Nullable Predicate<BlockState> tester) {
+        NoiseGeneratorSettings settings = this.generatorSettings().value();
+        NoiseSettings noise = settings.noiseSettings().clampToHeightAccessor(height);
+        int cellHeight = noise.getCellHeight();
+        int cellCount = noise.height() / cellHeight;
+        if (cellCount <= 0) return OptionalInt.empty();
+
+        BlockState[] states = column == null ? null : new BlockState[noise.height()];
+        if (column != null) column.setValue(new NoiseColumn(noise.minY(), states));
+        int width = noise.getCellWidth();
+        int offsetX = Math.floorMod(x, width), offsetZ = Math.floorMod(z, width);
+        NoiseChunk sampler = this.terrainSampler(1, random, x - offsetX, z - offsetZ, noise, Beardifier.EMPTY, Blender.empty());
+        double xFraction = (double) offsetX / width, zFraction = (double) offsetZ / width;
+        int minY = Math.floorDiv(noise.minY(), cellHeight) * cellHeight;
+        sampler.initializeForFirstCellX();
+        sampler.advanceCellX(0);
+        try {
+            for (int cell = cellCount - 1; cell >= 0; cell--) {
+                sampler.selectCellYZ(cell, 0);
+                for (int dy = cellHeight - 1; dy >= 0; dy--) {
+                    int index = cell * cellHeight + dy;
+                    int y = minY + index;
+                    sampler.updateForY(y, (double) dy / cellHeight);
+                    sampler.updateForX(x, xFraction);
+                    sampler.updateForZ(z, zFraction);
+                    BlockState state = sampler.getInterpolatedState();
+                    if (state == null) state = settings.defaultBlock();
+                    if (states != null) states[index] = state;
+                    if (tester != null && tester.test(state)) return OptionalInt.of(y + 1);
+                }
+            }
+            return OptionalInt.empty();
+        } finally {
+            sampler.stopInterpolation();
+        }
+    }
+
+    @Override
     public void applyCarvers(@NonNull WorldGenRegion region, long seed, @NonNull RandomState random, @NonNull BiomeManager biomes, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
         if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION || SharedConstants.DEBUG_DISABLE_CARVERS || !(random.sampler().continentalness() instanceof CultivationRealmTerrain)) {
             super.applyCarvers(region, seed, random, biomes, structures, chunk);
@@ -199,10 +329,10 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
         CultivationRealmPlan.WaterColumn[] columns = new CultivationRealmPlan.WaterColumn[256];
         boolean[] sampled = new boolean[256];
         CarvingMask mask = ((ProtoChunk) chunk).getOrCreateCarvingMask();
-        CarvingMask.Mask previous = ((CarvingMaskAccessor) mask).sect$additionalMask();
+        CarvingMask.Mask previous = mask.additionalMask;
         mask.setAdditionalMask((x, y, z) -> {
             if (previous.test(x, y, z)) return true;
-            if (y < CultivationRealmPlan.LOWEST_PLANNED_WATER - CultivationRealmPlan.OCEAN_BED_COVER || y >= CultivationRealmPlan.MAX_LAKE_LEVEL)
+            if (y < CultivationRealmPlan.LOWEST_PLANNED_WATER - CultivationRealmPlan.OCEAN_BED_COVER || y >= CultivationRealmPlan.MAX_PLANNED_WATER_LEVEL)
                 return false;
             int index = (z & 15) * 16 + (x & 15);
             if (!sampled[index]) {
@@ -210,7 +340,8 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
                 sampled[index] = true;
             }
             CultivationRealmPlan.WaterColumn water = columns[index];
-            return water != null && y < water.level() && y >= water.bottom() - (water.ocean() ? CultivationRealmPlan.OCEAN_BED_COVER : 1);
+            if (water == null || y >= water.level()) return false;
+            return y >= (water.wallFrom() > 0 ? water.wallFrom() : water.bottom() - (water.ocean() ? CultivationRealmPlan.OCEAN_BED_COVER : 1));
         });
         try {
             super.applyCarvers(region, seed, random, biomes, structures, chunk);
@@ -238,5 +369,8 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     private record Settlements(RegistryAccess registries, ChunkGeneratorStructureState state,
                                CultivationSettlements plan) {
+    }
+
+    private record VanillaStructureState(ChunkGeneratorStructureState original, ChunkGeneratorStructureState filtered) {
     }
 }

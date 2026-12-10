@@ -75,6 +75,22 @@ public final class SectPaving {
         });
     }
 
+    public static boolean hasProtectedPaving(WorldGenRegion level) {
+        Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
+        ChunkPos center = level.getCenter();
+        // Feature placement can write in the center chunk and its immediate neighbors.
+        for (int x = center.x() - 1; x <= center.x() + 1; x++) {
+            for (int z = center.z() - 1; z <= center.z() + 1; z++) {
+                ChunkAccess chunk = availableChunk(level, new ChunkPos(x, z), ChunkStatus.STRUCTURE_REFERENCES);
+                if (chunk == null) continue;
+                if (chunk.getAllStarts().keySet().stream().anyMatch(CountyRoadStructure.class::isInstance)
+                        || chunk.getAllReferences().keySet().stream().anyMatch(structure -> protectsPaving(structures, structure)))
+                    return true;
+            }
+        }
+        return false;
+    }
+
     static boolean vegetationAt(int y, int growth, int deck, int top, boolean footing) {
         return y + growth >= deck - (footing ? 2 : 0) && y <= top + (footing ? 1 : 0);
     }
@@ -86,8 +102,7 @@ public final class SectPaving {
         Registry<Structure> structures = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
         for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
             Structure structure = entry.getKey();
-            if (!(structure instanceof CountyRoadStructure || structure instanceof CityStructure) && !structures.wrapAsHolder(structure).is(SectStructureTags.ALL_STRUCTURES))
-                continue;
+            if (!protectsPaving(structures, structure)) continue;
             for (LongIterator references = entry.getValue().iterator(); references.hasNext(); ) {
                 ChunkPos origin = ChunkPos.unpack(references.nextLong());
                 ChunkAccess startChunk = origin.equals(chunk.getPos()) ? chunk : availableChunk(level, origin, ChunkStatus.STRUCTURE_STARTS);
@@ -96,6 +111,11 @@ public final class SectPaving {
             }
         }
         return false;
+    }
+
+    private static boolean protectsPaving(Registry<Structure> structures, Structure structure) {
+        return structure instanceof CountyRoadStructure || structure instanceof CityStructure
+                || structures.wrapAsHolder(structure).is(SectStructureTags.SECT);
     }
 
     private static boolean matchesPaving(@Nullable StructureStart start, BlockPos pos, Predicate<StructurePiece> matches) {

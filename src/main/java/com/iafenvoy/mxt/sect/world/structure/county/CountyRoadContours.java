@@ -223,7 +223,7 @@ final class CountyRoadContours {
     static double heightCost(double height, double reference) {
         double excess = Math.max(0, height - reference - ALTITUDE_MARGIN);
         double ridge = Math.max(0, excess - 12);
-        return .30 * excess + .012 * ridge * ridge;
+        return .45 * excess + .018 * ridge * ridge;
     }
 
     private static Direction heading(BlockPos from, BlockPos to) {

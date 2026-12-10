@@ -47,8 +47,7 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
     public boolean allows(long seed, ChunkPos root, CultivationRealmPlan plan) {
         // All districts and reservation checks roll for the same root, independent of chunk load order.
         double roll = roll(seed, root);
-        return (roll < this.edgeChance || roll < this.centerChance && roll < this.chance(root, plan))
-                && permitsNaturalStructure(seed, root, plan);
+        return (roll < this.edgeChance || roll < this.centerChance && roll < this.chance(root, plan)) && permitsNaturalStructure(seed, root, plan);
     }
 
     public static boolean permitsNaturalStructure(Structure.GenerationContext context) {
@@ -57,8 +56,7 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
 
     public static boolean permitsNaturalStructure(Structure.GenerationContext context, ChunkPos root) {
         Climate.Sampler sampler = context.randomState().sampler();
-        return !(sampler.continentalness() instanceof CultivationRealmTerrain)
-                || permitsNaturalStructure(context.seed(), root, CultivationRealmTerrain.plan(sampler));
+        return !(sampler.continentalness() instanceof CultivationRealmTerrain) || permitsNaturalStructure(context.seed(), root, CultivationRealmTerrain.plan(sampler));
     }
 
     public static boolean permitsNaturalStructure(long seed, ChunkPos root, CultivationRealmPlan plan) {

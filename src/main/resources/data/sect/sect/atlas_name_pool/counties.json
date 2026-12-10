@@ -1,0 +1,72 @@
+{
+  "prefixes": [
+    "sect:peaceful",
+    "sect:everlasting_yong",
+    "sect:quiet",
+    "sect:clear_qing_water",
+    "sect:overlooking",
+    "sect:farseeing",
+    "sect:new",
+    "sect:long",
+    "sect:level",
+    "sect:sheltered_huai",
+    "sect:broad",
+    "sect:joyful",
+    "sect:jade_qing",
+    "sect:white",
+    "sect:crimson",
+    "sect:golden",
+    "sect:stone_shi",
+    "sect:willow",
+    "sect:pine",
+    "sect:paulownia",
+    "sect:peach",
+    "sect:cloud",
+    "sect:crane",
+    "sect:deer",
+    "sect:phoenix",
+    "sect:brocade",
+    "sect:morning",
+    "sect:serene"
+  ],
+  "roots": [
+    "sect:river_chuan",
+    "sect:ferry",
+    "sect:brook",
+    "sect:crossing",
+    "sect:waterfront",
+    "sect:marsh",
+    "sect:stillwater",
+    "sect:shoal",
+    "sect:bend",
+    "sect:pool",
+    "sect:lake",
+    "sect:spring_quan",
+    "sect:canal",
+    "sect:bridge",
+    "sect:plain",
+    "sect:hill_qiu",
+    "sect:rise_ling_hill",
+    "sect:ridge_ling_ridge",
+    "sect:pass",
+    "sect:valley",
+    "sect:harvest",
+    "sect:fields",
+    "sect:garden",
+    "sect:sunside",
+    "sect:shadyside",
+    "sect:haven",
+    "sect:harmony",
+    "sect:prosperity"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:county",
+      "weight": 1
+    },
+    {
+      "term": "sect:city",
+      "weight": 1
+    }
+  ]
+}

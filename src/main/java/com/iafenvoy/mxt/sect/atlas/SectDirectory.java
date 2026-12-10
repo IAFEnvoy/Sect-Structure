@@ -10,6 +10,7 @@ import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
+import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasSectNames;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasSectSurvey;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -50,7 +51,6 @@ final class SectDirectory {
     private final Map<ContinentId, CompletableFuture<List<SectForecast.Candidate>>> pending = new HashMap<>();
     private final ServerLevel level;
     private final CultivationRealmPlan plan;
-    private final AtlasNameRules names;
     private final SectForecast forecast;
     private final Executor worker;
     private final String surveySuffix;
@@ -58,11 +58,9 @@ final class SectDirectory {
     private final Identifier dimension;
     private final long seed;
 
-    SectDirectory(ServerLevel level, CultivationRealmPlan plan, SectForecast forecast, AtlasNameRules names, Executor worker,
-                  String surveySuffix, String seedSuffix) {
+    SectDirectory(ServerLevel level, CultivationRealmPlan plan, SectForecast forecast, Executor worker, String surveySuffix, String seedSuffix) {
         this.level = level;
         this.plan = plan;
-        this.names = names;
         this.worker = worker;
         this.dimension = level.dimension().identifier();
         this.seed = level.getSeed();
@@ -84,14 +82,13 @@ final class SectDirectory {
         CompletableFuture<List<SectForecast.Candidate>> result = new CompletableFuture<>();
         this.pending.put(id, result);
         MinecraftServer server = this.level.getServer();
-        CompletableFuture.supplyAsync(() -> this.forecast.survey(this.plan.independentSurvey(), site), this.worker)
-                .whenComplete((entries, failure) -> server.execute(() -> {
-                    if (this.pending.remove(id) != result) return;
-                    if (failure == null) {
-                        this.cache.put(id, entries);
-                        result.complete(entries);
-                    } else result.completeExceptionally(failure);
-                }));
+        CompletableFuture.supplyAsync(() -> this.forecast.survey(this.plan.independentSurvey(), site), this.worker).whenComplete((entries, failure) -> server.execute(() -> {
+            if (this.pending.remove(id) != result) return;
+            if (failure == null) {
+                this.cache.put(id, entries);
+                result.complete(entries);
+            } else result.completeExceptionally(failure);
+        }));
         return result;
     }
 
@@ -119,13 +116,11 @@ final class SectDirectory {
             }
         });
         if (result.isEmpty()) return List.of();
+        AtlasNameRules names = AtlasNaming.get(this.level).rules();
         AtlasSectNames assignments = this.level.getDataStorage().computeIfAbsent(AtlasSectNames.type(continent, this.seedSuffix));
-        assignments.reserve(this.names, this.seed, this.dimension, predicted.stream()
-                .map(candidate -> new Id(candidate.tier().structure(), candidate.root())).toList());
-        assignments.reserve(this.names, this.seed, this.dimension, result.keySet());
-        return result.values().stream().sorted(Comparator.comparing(Site::tier)
-                        .thenComparingInt(e -> e.root.x()).thenComparingInt(e -> e.root.z()))
-                .map(site -> entry(continent, site, assignments)).toList();
+        assignments.reserve(names, this.seed, this.dimension, predicted.stream().map(candidate -> new Id(candidate.tier().structure(), candidate.root())).toList());
+        assignments.reserve(names, this.seed, this.dimension, result.keySet());
+        return result.values().stream().sorted().map(site -> this.entry(continent, site, assignments, names)).toList();
     }
 
     List<AtlasMarker> markers(ContinentId continent, List<SectForecast.Candidate> predicted) {
@@ -151,14 +146,13 @@ final class SectDirectory {
 
     List<AtlasMarker> verify(ContinentId continent, ChunkPos root, List<CultivationSettlements.PlannedSect> planned) {
         if (this.observed(continent, root)) return List.of();
+        AtlasNameRules names = AtlasNaming.get(this.level).rules();
         AtlasSectNames assignments = this.level.getDataStorage().computeIfAbsent(AtlasSectNames.type(continent, this.seedSuffix));
-        assignments.reserve(this.names, this.seed, this.dimension, planned.stream()
-                .map(sect -> new Id(sect.tier().structure(), root)).toList());
+        assignments.reserve(names, this.seed, this.dimension, planned.stream().map(sect -> new Id(sect.tier().structure(), root)).toList());
         ArrayList<AtlasMarker> changes = new ArrayList<>(TIERS.length);
         for (Tier tier : TIERS) {
             Optional<CultivationSettlements.PlannedSect> site = planned.stream().filter(sect -> sect.tier() == tier).findFirst();
-            changes.add(site.map(sect -> AtlasMarker.sect(entry(continent,
-                            new Site(tier, root, sect.position(), Status.PLANNED), assignments), Optional.empty()))
+            changes.add(site.map(sect -> AtlasMarker.sect(this.entry(continent, new Site(tier, root, sect.position(), Status.PLANNED), assignments, names), Optional.empty()))
                     .orElseGet(() -> AtlasMarker.removeSect(root, tier)));
         }
         return changes;
@@ -179,20 +173,19 @@ final class SectDirectory {
             Identifier key = registry.getKey(structure);
             StructurePiece piece = start.getPieces().getFirst();
             BlockPos center = piece.getLocatorPosition().immutable();
-            if (structure instanceof LargeSectStructure && (LARGE_DISTRICT.equals(key) || ENORMOUS_DISTRICT.equals(key))) {
+            if (structure instanceof LargeSectStructure && (Objects.equals(LARGE_DISTRICT, key) || Objects.equals(ENORMOUS_DISTRICT, key))) {
                 Tier tier = LARGE_DISTRICT.equals(key) ? Tier.LARGE : Tier.ENORMOUS;
                 Optional<AtlasFootprint> area = footprint(start.getPieces());
                 if (area.isPresent()) {
                     Optional<Long> savedOwner = start.getPieces().stream().filter(SectGroundPiece.class::isInstance)
                             .map(SectGroundPiece.class::cast).map(SectGroundPiece::districtRoot)
                             .filter(OptionalLong::isPresent).map(OptionalLong::getAsLong).findFirst();
-                    starts.add(new AtlasSectSurvey.Start(tier, center, true, area,
-                            savedOwner));
+                    starts.add(new AtlasSectSurvey.Start(tier, center, true, area, savedOwner));
                 }
                 return;
             }
             for (Tier tier : TIERS)
-                if (tier.structure().equals(key)) {
+                if (Objects.equals(tier.structure(), key)) {
                     starts.add(new AtlasSectSurvey.Start(tier, center, false, footprint(start.getPieces()), Optional.empty()));
                     break;
                 }
@@ -210,12 +203,13 @@ final class SectDirectory {
                 .forEach(changes::add);
         AtlasSectNames assignments = this.level.getDataStorage().get(AtlasSectNames.type(continent, this.seedSuffix));
         if (assignments == null) return changes; // A first snapshot reserves the complete roster together.
+        AtlasNameRules names = AtlasNaming.get(this.level).rules();
         List<AtlasSectSurvey.Start> primary = starts.stream().filter(start -> !start.district()).toList();
-        assignments.reserve(this.names, this.seed, this.dimension, primary.stream().map(start -> new Id(start.tier().structure(), root)).toList());
+        assignments.reserve(names, this.seed, this.dimension, primary.stream().map(start -> new Id(start.tier().structure(), root)).toList());
         for (Tier tier : TIERS) {
             Optional<AtlasSectSurvey.Start> start = primary.stream().filter(s -> s.tier() == tier).findFirst();
-            changes.add(start.map(value -> AtlasMarker.sect(entry(continent, new Site(tier, root, value.position(),
-                    Status.GENERATED), assignments), value.footprint())).orElseGet(() -> AtlasMarker.removeSect(root, tier)));
+            changes.add(start.map(value -> AtlasMarker.sect(this.entry(continent, new Site(tier, root, value.position(),
+                    Status.GENERATED), assignments, names), value.footprint())).orElseGet(() -> AtlasMarker.removeSect(root, tier)));
         }
         return changes;
     }
@@ -226,12 +220,20 @@ final class SectDirectory {
                 .map(StructurePiece::getBoundingBox).toList()).map(AtlasFootprint::of);
     }
 
-    private static SectInfo entry(ContinentId continent, Site site, AtlasSectNames assignments) {
+    private SectInfo entry(ContinentId continent, Site site, AtlasSectNames assignments, AtlasNameRules names) {
         Id id = site.id();
-        return new SectInfo(id, continent, site.tier, site.position, assignments.get(id), site.status, false);
+        return new SectInfo(id, continent, site.tier, site.position, names.present(assignments.get(id)), site.status, false);
     }
 
-    private record Site(Tier tier, ChunkPos root, BlockPos position, Status status) {
+    private record Site(Tier tier, ChunkPos root, BlockPos position, Status status) implements Comparable<Site> {
+        @Override
+        public int compareTo(Site other) {
+            int order = this.tier.compareTo(other.tier);
+            if (order != 0) return order;
+            order = Integer.compare(this.root.x(), other.root.x());
+            return order != 0 ? order : Integer.compare(this.root.z(), other.root.z());
+        }
+
         Id id() {
             return new Id(this.tier.structure(), this.root);
         }

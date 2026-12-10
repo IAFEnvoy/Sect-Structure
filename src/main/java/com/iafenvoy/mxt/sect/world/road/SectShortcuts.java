@@ -3,7 +3,6 @@ package com.iafenvoy.mxt.sect.world.road;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.mixin.structure.StructureTemplateAccessor;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectFrontage;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
@@ -190,7 +189,7 @@ public final class SectShortcuts {
     }
 
     private static Map<BlockPos, StructureTemplate.StructureBlockInfo> profile(StructureTemplate template) {
-        List<StructureTemplate.Palette> palettes = ((StructureTemplateAccessor) template).sect$palettes();
+        List<StructureTemplate.Palette> palettes = template.palettes;
         if (palettes.size() != 1) return Map.of();
         Map<BlockPos, StructureTemplate.StructureBlockInfo> blocks = new HashMap<>();
         for (StructureTemplate.StructureBlockInfo block : palettes.getFirst().blocks())
@@ -213,7 +212,7 @@ public final class SectShortcuts {
             if (deck == null) return null;
             boolean curb = false;
             for (BlockPos cell : List.of(deck, deck.relative(across(facing)))) {
-                if (!cell.equals(this.deck(cell)) || !cell.relative(facing.getOpposite()).equals(this.deck(cell.relative(facing.getOpposite()))))
+                if (!Objects.equals(cell, this.deck(cell)) || !Objects.equals(cell.relative(facing.getOpposite()), this.deck(cell.relative(facing.getOpposite()))))
                     return null;
                 int front = this.clearance(cell, this.road);
                 if (front < 0 || this.clearance(cell.relative(facing.getOpposite()), false) != 0) return null;

@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 
-final class CountyCliffWalks {
+public final class CountyCliffWalks {
     private static final int BOARDWALK_CUT = 4, BRACE_SPACING = 7;
 
     private CountyCliffWalks() {
@@ -26,7 +26,7 @@ final class CountyCliffWalks {
         }
     }
 
-    record Tile(Direction wall, int braceDepth) {
+    public record Tile(Direction wall, int braceDepth) {
         boolean openEdge(int sides) {
             return (sides & SectRailings.connection(this.wall.getOpposite())) != 0;
         }

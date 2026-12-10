@@ -1,0 +1,56 @@
+{
+  "prefixes": [
+    "sect:jade_qing",
+    "sect:verdant_cui",
+    "sect:azure_cang",
+    "sect:white",
+    "sect:emerald",
+    "sect:dawn",
+    "sect:evening",
+    "sect:clouded",
+    "sect:clear_qing_sky",
+    "sect:hidden",
+    "sect:long",
+    "sect:bright",
+    "sect:ivory",
+    "sect:clearwater",
+    "sect:sheltered_qi",
+    "sect:southern",
+    "sect:spring_chun",
+    "sect:gentle",
+    "sect:flowing",
+    "sect:misty"
+  ],
+  "roots": [
+    "sect:pine",
+    "sect:bamboo",
+    "sect:mist_lan",
+    "sect:river_chuan",
+    "sect:ridge_ling_ridge",
+    "sect:vale",
+    "sect:wilds_ye",
+    "sect:lake",
+    "sect:brook",
+    "sect:spring_quan",
+    "sect:grove",
+    "sect:marsh",
+    "sect:hills",
+    "sect:bridge",
+    "sect:ford",
+    "sect:cliff",
+    "sect:sandbar",
+    "sect:plains",
+    "sect:elm",
+    "sect:mulberry"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:province",
+      "weight": 1
+    },
+    {
+      "term": "sect:realm",
+      "weight": 1
+    }
+  ]
+}

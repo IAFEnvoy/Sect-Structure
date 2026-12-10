@@ -1,0 +1,32 @@
+{
+  "prefixes": [
+    "sect:silent_ji",
+    "sect:pale_cang",
+    "sect:black_hei",
+    "sect:gloomy",
+    "sect:lost",
+    "sect:deep_shen",
+    "sect:hidden",
+    "sect:obsidian",
+    "sect:desolate",
+    "sect:twilight"
+  ],
+  "roots": [
+    "sect:mist_wu",
+    "sect:grove",
+    "sect:abyss",
+    "sect:ruins",
+    "sect:vale",
+    "sect:wastes",
+    "sect:pit",
+    "sect:ridge_ling_ridge",
+    "sect:rift",
+    "sect:stone_yan"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:forbidden_land",
+      "weight": 1
+    }
+  ]
+}

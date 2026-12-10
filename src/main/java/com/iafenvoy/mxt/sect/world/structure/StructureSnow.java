@@ -81,8 +81,7 @@ public final class StructureSnow {
                 int columnEnd = (column + 1) * height;
                 int above = Math.min(this.blocks.nextClearBit(index), columnEnd);
                 if (above < columnEnd) {
-                    pos.set(chunk.getMinBlockX() + (column & 15), region.getMinY() + above % height,
-                            chunk.getMinBlockZ() + (column >> 4));
+                    pos.set(chunk.getMinBlockX() + (column & 15), region.getMinY() + above % height, chunk.getMinBlockZ() + (column >> 4));
                     // Authored snow is itself recorded, so it is skipped with the structure blocks.
                     if (region.getBlockState(pos).is(Blocks.SNOW) && region.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS)) {
                         pos.move(Direction.DOWN);

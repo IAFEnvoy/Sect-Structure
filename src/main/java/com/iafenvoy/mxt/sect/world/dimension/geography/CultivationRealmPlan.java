@@ -11,6 +11,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import org.jspecify.annotations.NonNull;
@@ -36,6 +37,8 @@ public final class CultivationRealmPlan {
     public static final int LOWEST_PLANNED_WATER = MIN_OCEAN_FLOOR + 1;
     public static final int OCEAN_BED_COVER = 6;
     public static final int MAX_LAKE_LEVEL = 110;
+    public static final int MAX_RIVER_LEVEL = 176;
+    public static final int MAX_PLANNED_WATER_LEVEL = Math.max(MAX_LAKE_LEVEL, MAX_RIVER_LEVEL);
     public static final int WATER_AIR_CLEARANCE = 10;
     private static final int LAKE_BANK_WIDTH = 48, LAKE_BANK_EDGE = 8;
     private static final WaterColumn COASTAL_LAKE_BANK = new WaterColumn(INLAND_LAKE_LEVEL, INLAND_LAKE_LEVEL);
@@ -102,7 +105,7 @@ public final class CultivationRealmPlan {
         double coast = land.coast(dx, dz);
         if (coast < 0) return null;
         DomainGrid grid = land.domains.get();
-        return grid.center(land.domainAt(dx, dz, coast, Math.abs(land.river(dx, dz))).id());
+        return grid.center(land.domainAt(dx, dz, coast).id());
     }
 
     public @Nullable Theme themeAt(int x, int z) {
@@ -110,7 +113,7 @@ public final class CultivationRealmPlan {
         if (land == null) return null;
         int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
         double coast = land.coast(dx, dz);
-        return coast < 0 ? null : land.domainAt(dx, dz, coast, Math.abs(land.river(dx, dz))).theme();
+        return coast < 0 ? null : land.domainAt(dx, dz, coast).theme();
     }
 
     /**
@@ -186,12 +189,13 @@ public final class CultivationRealmPlan {
         // Atlas surveys store indices into this palette. Append new zones to keep existing indices stable.
         BAMBOO_VALLEY(Biomes.BAMBOO_JUNGLE), CLOUD_PINE_HIGHLANDS(Biomes.WINDSWEPT_FOREST),
         FROSTSTONE_PEAKS(Biomes.FROZEN_PEAKS), GREEN_RIVER(Biomes.RIVER), TIDAL_SHORE(Biomes.BEACH),
-        FORBIDDEN_LAND(Biomes.BASALT_DELTAS), SHALLOW_SEA(seaBiome("shallow_sea")), ENDLESS_SEA(seaBiome("endless_sea")),
-        FROSTPINE_VALLEY(Biomes.SNOWY_TAIGA), FROZEN_RIVER(Biomes.RIVER),
+        FORBIDDEN_LAND(Biomes.BASALT_DELTAS), SHALLOW_SEA(Biomes.WARM_OCEAN), ENDLESS_SEA(seaBiome("endless_sea")),
+        FROSTPINE_VALLEY(Biomes.SNOWY_TAIGA), FROZEN_RIVER(Biomes.FROZEN_RIVER),
         OCHRE_DUNES(Biomes.DESERT), SUNBAKED_MESA(Biomes.BADLANDS),
         FORBIDDEN_CRIMSON_FOREST(Biomes.CRIMSON_FOREST), FORBIDDEN_WARPED_FOREST(Biomes.WARPED_FOREST),
         FORBIDDEN_SOUL_SAND_VALLEY(Biomes.SOUL_SAND_VALLEY), FORBIDDEN_NETHER_WASTES(Biomes.NETHER_WASTES),
-        TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST), INLAND_LAKE(Biomes.RIVER), FAR_SEA(seaBiome("far_sea"));
+        TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST), INLAND_LAKE(Biomes.RIVER), FAR_SEA(seaBiome("far_sea")),
+        DEEP_SHELF(Biomes.DEEP_OCEAN), FROZEN_SEA(Biomes.FROZEN_OCEAN), FROZEN_SHORE(Biomes.SNOWY_BEACH);
         public static final Codec<Zone> CODEC = StringRepresentable.fromValues(Zone::values);
         static final List<Zone> FORBIDDEN_ZONES = List.of(FORBIDDEN_LAND, FORBIDDEN_CRIMSON_FOREST, FORBIDDEN_WARPED_FOREST, FORBIDDEN_SOUL_SAND_VALLEY, FORBIDDEN_NETHER_WASTES);
         private final String serializedName = this.name().toLowerCase(Locale.ROOT);
@@ -214,7 +218,11 @@ public final class CultivationRealmPlan {
         }
 
         public boolean isOcean() {
-            return this == SHALLOW_SEA || this == FAR_SEA || this == ENDLESS_SEA;
+            return this.isCoastalSea() || this == FAR_SEA || this == ENDLESS_SEA;
+        }
+
+        public boolean isCoastalSea() {
+            return this == SHALLOW_SEA || this == DEEP_SHELF || this == FROZEN_SEA;
         }
 
         @Override
@@ -258,11 +266,16 @@ public final class CultivationRealmPlan {
     }
 
     /**
-     * A dry shoreline column has bottom equal to level and supports adjacent water at level - 1.
+     * A dry shoreline column has bottom equal to level. Waterfall walls protect the rock
+     * between wallFrom and the water bed or the dry crest.
      */
-    public record WaterColumn(int bottom, int level, boolean ocean) {
+    public record WaterColumn(int bottom, int level, boolean ocean, int fallingFrom, int wallFrom) {
         public WaterColumn(int bottom, int level) {
-            this(bottom, level, false);
+            this(bottom, level, false, 0, 0);
+        }
+
+        public WaterColumn(int bottom, int level, boolean ocean) {
+            this(bottom, level, ocean, 0, 0);
         }
 
         public boolean wet() {
@@ -314,20 +327,32 @@ public final class CultivationRealmPlan {
         return land;
     }
 
+    /**
+     * Fraction of ordinary 3D surface noise retained on river banks.
+     */
+    public double riverBankRelief(int x, int z) {
+        Continent land = this.continentAt(x, z);
+        if (land == null) return 1;
+        int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
+        double coast = land.coast(dx, dz);
+        if (coast < 0) return 1;
+        CultivationWaters.Profile profile = land.waters.get().riverProfile(dx, dz);
+        return profile == null ? 1 : profile.blend() * profile.blend();
+    }
+
     public Column sample(int x, int z) {
         Continent land = this.continentAt(x, z);
         if (land == null) return ocean(this.oceanRelief.abyss(x, z));
         int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
         double coast = land.coast(dx, dz);
         if (coast < 0) return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz));
-        double lakeBank = coast < LAKE_BANK_WIDTH && land.mainland.nearLake(dx, dz)
-                ? 1 - smooth((coast - LAKE_BANK_EDGE) / (LAKE_BANK_WIDTH - LAKE_BANK_EDGE)) : 0;
-        return land.column(dx, dz, coast, lakeBank);
+        return land.column(dx, dz, coast);
     }
 
     private Column seaColumn(Continent land, int dx, int dz, double coast, boolean lake) {
         double width = land.shallowSeaWidth(dx, dz);
-        boolean shallow = coast >= -width;
+        boolean mainlandShelf = coast >= -width;
+        boolean coastal = mainlandShelf;
         int x = (int) (land.site.centerX + dx), z = (int) (land.site.centerZ + dz);
         double depth = lake ? 10 + 1.5 * Math.sin(dx / 190.0) * Math.cos(dz / 240.0) : 0;
         double radius = Math.hypot(dx, dz);
@@ -335,8 +360,8 @@ public final class CultivationRealmPlan {
         double openFloor = lake ? 0 : this.openSeaFloor(x, z, radius, land.site.reach, beyond);
         double mainlandFloor = lake ? lakeBed(coast, depth) : this.shelf(x, z, coast, width, openFloor);
         // The same shelf profile feeds the terrain field and the source-water columns.
-        if (shallow && !lake && Math.abs(land.river(dx, dz)) < 192)
-            mainlandFloor = land.waters.get().estuaryFloor(dx, dz, coast, width, mainlandFloor);
+        if (mainlandShelf && !lake)
+            mainlandFloor = land.waters.get().estuaryFloor(dx, dz, smooth((coast + width) / Math.min(width, 80)), mainlandFloor);
         double islandReach = land.islandShelfWidth + shelfSlope(land.islandShelfWidth);
         for (Island island : land.islands.get()) {
             double ix = dx - island.x, iz = dz - island.z;
@@ -346,21 +371,37 @@ public final class CultivationRealmPlan {
             if (distance <= -islandReach) continue;
             if (distance >= 0) {
                 double floor = (lake ? INLAND_LAKE_LEVEL - 1 : SEA - .5) + land.localRelief.island(dx, dz, distance);
-                return new Column(floor, distance < 12 ? Zone.TIDAL_SHORE : Zone.CLOUD_PINE_HIGHLANDS,
-                        land.site, -1, null, true);
+                boolean frozenLake = lake && land.domainAt(dx, dz, coast).theme() == Theme.FROZEN;
+                Zone zone = distance < 12 ? (frozenLake ? Zone.FROZEN_SHORE : Zone.TIDAL_SHORE)
+                        : (frozenLake ? Zone.FROSTPINE_VALLEY : Zone.CLOUD_PINE_HIGHLANDS);
+                return new Column(floor, zone, land.site, -1, null, true);
             }
             double islandFloor = lake ? lakeBed(distance, depth) : this.shelf(x, z, distance, land.islandShelfWidth, openFloor);
             if (lake) islandFloor += (mainlandFloor - islandFloor) * smooth(-distance / islandReach);
             mainlandFloor = Math.max(mainlandFloor, islandFloor);
-            shallow |= distance >= -land.islandShelfWidth;
+            coastal |= distance >= -land.islandShelfWidth;
         }
-        if (lake) return new Column(mainlandFloor, Zone.INLAND_LAKE, land.site, -1, null, false, INLAND_LAKE_LEVEL, 0);
-        if (shallow) return new Column(mainlandFloor, Zone.SHALLOW_SEA, land.site, -1, null, false);
+        if (lake) {
+            Theme theme = land.domainAt(dx, dz, coast).theme();
+            Zone zone = freshwaterZone(theme, true);
+            return new Column(mainlandFloor, zone, land.site, -1, null, false, INLAND_LAKE_LEVEL, 0);
+        }
+        if (coastal) {
+            Zone zone = Zone.SHALLOW_SEA;
+            if (mainlandShelf && land.coastalTheme(dx, dz) == Theme.FROZEN) zone = Zone.FROZEN_SEA;
+            else if (mainlandShelf && -coast > width * .28 && mainlandFloor < 45) zone = Zone.DEEP_SHELF;
+            return new Column(mainlandFloor, zone, land.site, -1, null, false);
+        }
         return beyond < 0 ? new Column(mainlandFloor, Zone.FAR_SEA, land.site, -1, null, false) : ocean(mainlandFloor);
     }
 
     private static double lakeBed(double coast, double depth) {
         return INLAND_LAKE_LEVEL - 1.5 - depth * smooth(-coast / 104);
+    }
+
+    private static Zone freshwaterZone(Theme theme, boolean lake) {
+        if (theme == Theme.FROZEN) return Zone.FROZEN_RIVER;
+        return lake ? Zone.INLAND_LAKE : Zone.GREEN_RIVER;
     }
 
     /**
@@ -437,7 +478,7 @@ public final class CultivationRealmPlan {
     }
 
     public byte[] drawAtlas(Site site) {
-        return ContinentCartography.draw(this.continentForAtlas(site));
+        return ContinentCartography.draw(this.continentForAtlas(site), ContinentCartography.WIDTH);
     }
 
     public List<Theme> atlasThemes(Site site) {
@@ -475,7 +516,7 @@ public final class CultivationRealmPlan {
         double shelf = this.oceanRelief.shelf(x, z);
         if (distance <= width) {
             double shore = SEA - 2.5;
-            return shore + (shelf - shore) * smooth(distance / Math.min(width, 40));
+            return shore + (shelf - shore) * smooth(distance / Math.min(width, 105));
         }
         return shelf + (openFloor - shelf) * smooth((distance - width) / slope);
     }
@@ -573,8 +614,11 @@ public final class CultivationRealmPlan {
     }
 
     static final class Continent extends ContinentOutline {
+        private static final int COASTAL_CLIMATE_STEP = 16;
         private final double angleX, angleZ;
+        private final Cache<Long, Theme> coastalThemes = CacheBuilder.newBuilder().maximumSize(16_384).build();
         final CultivationRealmRelief localRelief;
+        final ContinentMountains mountains;
         final Supplier<DomainGrid> domains;
         final Supplier<CultivationWaters> waters;
 
@@ -584,12 +628,17 @@ public final class CultivationRealmPlan {
             this.angleZ = Math.sin(this.angle);
             long domainSeed = random.nextLong();
             this.localRelief = new CultivationRealmRelief(random.nextLong());
-            this.domains = Suppliers.memoize(() -> new DomainGrid(this, new Random(domainSeed)));
             long waterSeed = random.nextLong();
-            this.waters = Suppliers.memoize(() -> new CultivationWaters(this, waterSeed));
+            this.mountains = new ContinentMountains(this, new Random(random.nextLong()));
+            // Derive channel geometry from the preliminary relief, grow the final domains across
+            // those channels, then fit all water levels against their final terrain.
+            Supplier<DomainGrid> initial = Suppliers.memoize(() -> new DomainGrid(this, new Random(domainSeed)));
+            Supplier<RiverDrainage.Network> drainage = Suppliers.memoize(() -> new RiverDrainage(this, initial.get()).plan());
+            this.domains = Suppliers.memoize(() -> new DomainGrid(this, initial.get(), drainage.get()));
+            this.waters = Suppliers.memoize(() -> new CultivationWaters(this, waterSeed, drainage.get()));
         }
 
-        double river(double x, double z) {
+        double lowlandCorridor(double x, double z) {
             double u = this.riverStation(x, z), v = this.riverLateral(x, z);
             double channel = Math.max(this.riverHead(), u);
             double lateral = v - this.macroChannel(channel);
@@ -598,14 +647,6 @@ public final class CultivationRealmPlan {
 
         private double macroChannel(double u) {
             return this.size * (1450 + 930 * Math.sin(u / (2450 * this.size) + this.phase) + 320 * Math.sin(u / (780 * this.size)));
-        }
-
-        double channel(double u) {
-            return this.macroChannel(u) + 31 * Math.sin(u / 185 + this.phase) + 9 * Math.sin(u / 67 - this.phase);
-        }
-
-        CultivationWaters.Point riverPoint(double u, double v) {
-            return new CultivationWaters.Point(u * this.angleX - v * this.angleZ, u * this.angleZ + v * this.angleX);
         }
 
         double riverHead() {
@@ -621,44 +662,75 @@ public final class CultivationRealmPlan {
         }
 
         double ridge(double x, double z) {
-            double u = x * this.angleX + z * this.angleZ, v = z * this.angleX - x * this.angleZ;
-            double distance = Math.abs(u / this.size - 1550 * Math.sin(v / (2700 * this.size) + this.phase) - 400 * Math.sin(v / (810 * this.size)));
-            double crest = 76 + 64 * smooth(Math.abs(Math.sin(v / 520 + this.phase)));
-            return crest * smooth(1 - distance / 1160);
+            return this.mountains.height(x, z);
         }
 
-        DomainGrid.Sample domainAt(int dx, int dz, double coast, double river) {
+        Theme coastalTheme(int x, int z) {
+            int col = Math.floorDiv(x, COASTAL_CLIMATE_STEP), row = Math.floorDiv(z, COASTAL_CLIMATE_STEP);
+            long key = ChunkPos.pack(col, row);
+            return this.coastalThemes.asMap().computeIfAbsent(key, _ -> this.shoreTheme(
+                    col * COASTAL_CLIMATE_STEP + COASTAL_CLIMATE_STEP / 2,
+                    row * COASTAL_CLIMATE_STEP + COASTAL_CLIMATE_STEP / 2));
+        }
+
+        private Theme shoreTheme(double x, double z) {
+            double coast = this.coast(x, z);
+            // Walk up the signed coastline field to read the landward climate, including in bays
+            // where the shore can face away from the center of the continent.
+            for (int i = 0; i < 7 && coast < 2; i++) {
+                double span = Math.clamp(-coast * .18, 8, 96);
+                double gx = (this.coast(x + span, z) - this.coast(x - span, z)) / (2 * span);
+                double gz = (this.coast(x, z + span) - this.coast(x, z - span)) / (2 * span);
+                double steepness = Math.hypot(gx, gz);
+                if (steepness < .03) break;
+                double advance = Math.clamp((4 - coast) / steepness, 4, 768) / steepness;
+                x += gx * advance;
+                z += gz * advance;
+                coast = this.coast(x, z);
+            }
+            return this.domainAt(Mth.floor(x), Mth.floor(z), coast).theme();
+        }
+
+        DomainGrid.Sample domainAt(int dx, int dz, double coast) {
+            return this.domainAt(this.domains.get(), dx, dz, coast);
+        }
+
+        DomainGrid.Sample domainAt(DomainGrid grid, int dx, int dz, double coast) {
+            double river = Math.min(Math.abs(this.lowlandCorridor(dx, dz)), grid.distanceToChannel(dx, dz));
             // Small bends soften the coarse borders while keeping river crossings on their banks.
             double warp = 90 * smooth(river / 240) * smooth(coast / 480);
             int gx = dx + (int) (warp * Math.sin(dz / 437.0 + this.phase));
             int gz = dz + (int) (warp * Math.sin(dx / 383.0 - this.phase));
-            return this.domains.get().sample(gx, gz);
+            return grid.sample(gx, gz, dx, dz);
         }
 
         double naturalFloor(int dx, int dz) {
             double coast = this.coast(dx, dz);
-            return this.naturalFloor(dx, dz, coast, this.domainAt(dx, dz, coast, Math.abs(this.river(dx, dz))));
+            return this.naturalFloor(dx, dz, coast, this.domainAt(dx, dz, coast));
         }
 
-        private double naturalFloor(int dx, int dz, double coast, DomainGrid.Sample domain) {
+        double naturalFloor(int dx, int dz, double coast, DomainGrid.Sample domain) {
             double upland = this.localRelief.land(dx, dz, this.ridge(dx, dz), domain.relief(), domain.desertWeight());
-            return (SEA - 0.5) + smooth(coast / 115) * upland;
+            double floor = (SEA - .5) + smooth(coast / 115) * upland;
+            if (coast < LAKE_BANK_WIDTH && this.mainland.nearLake(dx, dz)) {
+                double bank = 1 - smooth((coast - LAKE_BANK_EDGE) / (LAKE_BANK_WIDTH - LAKE_BANK_EDGE));
+                floor += Math.max(0, INLAND_LAKE_LEVEL - 1 - floor) * bank;
+            }
+            return floor;
         }
 
-        Column column(int dx, int dz, double coast, double lakeBank) {
-            DomainGrid.Sample domain = this.domainAt(dx, dz, coast, Math.abs(this.river(dx, dz)));
+        Column column(int dx, int dz, double coast) {
+            DomainGrid.Sample domain = this.domainAt(dx, dz, coast);
             double relief = this.naturalFloor(dx, dz, coast, domain);
-            relief += Math.max(0, INLAND_LAKE_LEVEL - 1 - relief) * lakeBank;
             CultivationWaters.Profile water = this.waters.get().at(dx, dz, coast);
             double floor = water == null ? relief : water.floor(relief);
             boolean wet = water != null && water.wet();
             int lakeLevel = wet && water.pool() ? water.level() : 0;
             int riverLevel = wet && !water.pool() ? water.level() : 0;
             Zone zone;
-            if (wet && water.pool()) zone = Zone.INLAND_LAKE;
-            else if (wet)
-                zone = domain.theme() == Theme.FROZEN ? Zone.FROZEN_RIVER : Zone.GREEN_RIVER;
-            else if (coast < 10) zone = Zone.TIDAL_SHORE;
+            if (wet) zone = freshwaterZone(domain.theme(), water.pool());
+            else if (coast < 10) zone = domain.theme() == Theme.FROZEN && this.mainland.nearLake(dx, dz)
+                    ? Zone.FROZEN_SHORE : Zone.TIDAL_SHORE;
             else if (domain.theme() == Theme.FORBIDDEN) zone = this.domains.get().forbiddenZone(domain.id());
             else {
                 double climateHeight = floor + this.localRelief.climateEdge(dx, dz);

@@ -35,7 +35,7 @@ import java.util.*;
 import java.util.function.Predicate;
 
 public final class CountyRoads {
-    public static final int PLAN_VERSION = 31;
+    public static final int PLAN_VERSION = 12;
     private static final ResourceKey<Structure> COUNTY = ResourceKey.create(Registries.STRUCTURE, Sect.id("county"));
     static final ResourceKey<Structure> ROAD = ResourceKey.create(Registries.STRUCTURE, Sect.id("county_road"));
     private static final int COUNTY_SEARCH_MARGIN = 96;
@@ -60,6 +60,9 @@ public final class CountyRoads {
         }
     }
 
+    private record Gates(@Nullable End from, @Nullable End to) {
+    }
+
     static Direction heading(BlockPos from, BlockPos to) {
         int x = to.getX() - from.getX(), z = to.getZ() - from.getZ();
         return Math.abs(x) >= Math.abs(z) ? (x >= 0 ? Direction.EAST : Direction.WEST)
@@ -70,9 +73,15 @@ public final class CountyRoads {
         private static final Settlement EMPTY = new Settlement(List.of(), List.of());
     }
 
-    public record Edge(long first, long second) {
+    public record Edge(long first, long second) implements Comparable<Edge> {
         public static Edge between(long source, long destination) {
             return source <= destination ? new Edge(source, destination) : new Edge(destination, source);
+        }
+
+        @Override
+        public int compareTo(Edge other) {
+            int order = Long.compare(this.first, other.first);
+            return order != 0 ? order : Long.compare(this.second, other.second);
         }
     }
 
@@ -108,23 +117,20 @@ public final class CountyRoads {
         }
     }
 
-    static @Nullable End localGate(Structure.GenerationContext context, ChunkGeneratorStructureState state,
-                                   long root, BlockPos approach) {
+    static @Nullable End localGate(Structure.GenerationContext context, ChunkGeneratorStructureState state, long root, BlockPos approach) {
         List<End> exits = settlement(contextAt(context, ChunkPos.unpack(root)), state).exits();
         return exits.isEmpty() ? null : nearestGate(exits, approach);
     }
 
-    static List<BoundingBox> localReservations(Structure.GenerationContext context, ChunkGeneratorStructureState state,
-                                               CultivationRealmPlan.Site site, BoundingBox area, Holder<Structure> county,
-                                               @Nullable ChunkPos village) {
+    static List<BoundingBox> localReservations(Structure.GenerationContext context, ChunkGeneratorStructureState state, CultivationRealmPlan.Site site, BoundingBox area, Holder<Structure> county, @Nullable ChunkPos village) {
         List<BoundingBox> obstacles = new ArrayList<>(SectStructureSpacing.roadObstacles(context, state, area, village));
         obstacles.addAll(LargeSectStructure.roadReservations(context, area));
         CountySiting sites = ((CultivationRealmChunkGenerator) context.chunkGenerator()).settlements(context.registryAccess(), state).countySites();
         int reach = Math.max(area.getXSpan(), area.getZSpan()) / 2 + COUNTY_SEARCH_MARGIN + 32;
         for (Map.Entry<Long, BlockPos> entry : sites.nearby(county, site, area.getCenter(), reach)) {
             BlockPos center = entry.getValue();
-            if (!area.intersects(center.getX() - COUNTY_SEARCH_MARGIN, center.getZ() - COUNTY_SEARCH_MARGIN,
-                    center.getX() + COUNTY_SEARCH_MARGIN, center.getZ() + COUNTY_SEARCH_MARGIN)) continue;
+            if (!area.intersects(center.getX() - COUNTY_SEARCH_MARGIN, center.getZ() - COUNTY_SEARCH_MARGIN, center.getX() + COUNTY_SEARCH_MARGIN, center.getZ() + COUNTY_SEARCH_MARGIN))
+                continue;
             obstacles.addAll(settlement(contextAt(context, ChunkPos.unpack(entry.getKey())), state).occupied());
         }
         return obstacles;
@@ -135,18 +141,22 @@ public final class CountyRoads {
     }
 
     static List<ChunkPos> villageRoots(RegistryAccess registries, ChunkGeneratorStructureState state, ChunkPos chunk) {
+        int reach = CountyVillagePaths.MAX_LENGTH + CountyVillagePaths.VILLAGE_REACH;
+        return villageRoots(registries, state, BoundingBox.fromCorners(chunk.getWorldPosition(), chunk.getWorldPosition())
+                .inflatedBy(reach, 0, reach));
+    }
+
+    static List<ChunkPos> villageRoots(RegistryAccess registries, ChunkGeneratorStructureState state, BoundingBox area) {
         Optional<Holder.Reference<StructureSet>> villages = registries.lookupOrThrow(Registries.STRUCTURE_SET).get(BuiltinStructureSets.VILLAGES);
-        if (villages.isEmpty() || !state.possibleStructureSets().contains(villages.get())
-                || !(villages.get().value().placement() instanceof RandomSpreadStructurePlacement grid))
+        if (villages.isEmpty() || !state.possibleStructureSets().contains(villages.get()) || !(villages.get().value().placement() instanceof RandomSpreadStructurePlacement grid))
             return List.of();
-        return roots(grid, state, chunk, CountyVillagePaths.MAX_LENGTH + CountyVillagePaths.VILLAGE_REACH).stream()
-                .sorted(Comparator.comparingLong(ChunkPos::pack)).toList();
+        return roots(grid, state, area).stream().sorted(Comparator.comparingLong(ChunkPos::pack)).toList();
     }
 
     static boolean intersects(BlockPos from, BlockPos to, int minX, int minZ, int maxX, int maxZ) {
         int x = from.getX(), z = from.getZ(), dx = to.getX() - x, dz = to.getZ() - z;
-        if (Math.max(x, to.getX()) < minX || Math.min(x, to.getX()) > maxX
-                || Math.max(z, to.getZ()) < minZ || Math.min(z, to.getZ()) > maxZ) return false;
+        if (Math.max(x, to.getX()) < minX || Math.min(x, to.getX()) > maxX || Math.max(z, to.getZ()) < minZ || Math.min(z, to.getZ()) > maxZ)
+            return false;
         if (dx == 0 || dz == 0) return true;
         double xEntry = ((dx > 0 ? minX : maxX) - x) / (double) dx;
         double xExit = ((dx > 0 ? maxX : minX) - x) / (double) dx;
@@ -172,20 +182,15 @@ public final class CountyRoads {
         }
     }
 
-    public static Preview preview(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
-                                  LevelHeightAccessor height, StructureTemplateManager templates,
-                                  CultivationRealmPlan geography, CultivationRealmPlan.Site site) {
+    public static Preview preview(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography, CultivationRealmPlan.Site site) {
         Holder<Structure> county = county(registries);
         if (county == null) return Preview.EMPTY;
-        CountySiting sites = new CountySiting(registries, state, generator.getBiomeSource(),
-                new SectForecast(registries, state, generator.getBiomeSource()), geography);
+        CountySiting sites = new CountySiting(registries, state, generator.getBiomeSource(), new SectForecast(registries, state, generator.getBiomeSource()), geography);
         Preview rough = roadForecast(generator, registries, sites, county, geography, site);
         return atGates(generator, registries, state, height, templates, geography, site, rough);
     }
 
-    static Preview atGates(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
-                           LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography,
-                           CultivationRealmPlan.Site site, Preview rough) {
+    static Preview atGates(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography, CultivationRealmPlan.Site site, Preview rough) {
         Holder<Structure> county = county(registries);
         if (county == null || !(county.value() instanceof CityStructure city) || rough.roads.isEmpty()) return rough;
         Map<Long, List<End>> gates = new TreeMap<>();
@@ -194,8 +199,7 @@ public final class CountyRoads {
         Map<Long, Long> owners = new HashMap<>();
         Map<BlockPos, BlockPos> gateCenters = new HashMap<>();
         for (long town : new TreeSet<>(rough.counties.keySet())) {
-            List<End> exits = forecastGates(city, generator, registries, state, height, templates,
-                    ChunkPos.unpack(town), rough.counties.get(town), rough.approaches(town));
+            List<End> exits = forecastGates(city, generator, registries, state, height, templates, ChunkPos.unpack(town), rough.counties.get(town), rough.approaches(town));
             gates.put(town, exits);
             for (End end : exits) {
                 // Each entrance is a separate fixed vertex during snapping, including unused gates.
@@ -205,6 +209,15 @@ public final class CountyRoads {
                 owners.put(id, town);
                 gateCenters.put(end.position(), rough.counties.get(town));
             }
+        }
+        Map<Link, Gates> chosen = new HashMap<>();
+        Map<Long, Integer> approaches = new HashMap<>();
+        Map<End, Integer> use = new HashMap<>();
+        for (Link link : rough.roads.values()) {
+            List<BlockPos> path = link.points();
+            End from = forecastGate(gates, link.county, path, approaches, use);
+            End to = forecastGate(gates, link.destination, path.reversed(), approaches, use);
+            chosen.put(link, new Gates(from, to));
         }
         List<List<BlockPos>> paths = new ArrayList<>();
         for (Link link : rough.roads.values()) {
@@ -216,23 +229,29 @@ public final class CountyRoads {
                     ids.putIfAbsent(outward.getFirst(), id);
                     continue;
                 }
-                List<End> exits = gates.get(id);
-                if (exits.isEmpty()) {
+                Gates pair = chosen.get(link);
+                End gate = id == link.county ? pair.from() : pair.to();
+                if (gate == null) {
                     valid = false;
                     break;
                 }
-                End gate = nearestGate(exits, approachPoint(outward, outward.getFirst()));
+                int count = use.get(gate);
+                BlockPos departure = count >= 3 && count < approaches.get(id)
+                        ? gate.position().relative(gate.outward(), 36) : gate.landing();
+                // Only extend the common apron when this leg has room to leave it in the forward direction.
+                if (!gate.faces(outward.getLast()) || !CountyRoadDetours.onOutwardSide(departure, gate.outward(), outward.getLast()))
+                    departure = gate.landing();
                 do outward.removeFirst();
-                while (outward.size() > 1 && !gate.faces(outward.getFirst()));
-                if (!gate.faces(outward.getFirst())) outward.addFirst(gateShoulder(gate, outward.getFirst()));
-                outward.addFirst(gate.landing());
+                while (outward.size() > 1 && !CountyRoadDetours.onOutwardSide(departure, gate.outward(), outward.getFirst()));
+                if (!CountyRoadDetours.onOutwardSide(departure, gate.outward(), outward.getFirst()))
+                    outward.addFirst(gateShoulder(gate, outward.getFirst()));
+                if (!departure.equals(outward.getFirst())) outward.addFirst(departure);
                 outward.addFirst(gate.position());
             }
             if (valid) paths.add(path);
         }
         CountySiting sites = generator.settlements(registries, state).countySites();
-        CountyRoadCorridors corridors = new CountyRoadCorridors(rough.counties.values(), sites.clusters(site).clusters(),
-                p -> surface(geography, site, p), gateCenters);
+        CountyRoadCorridors corridors = new CountyRoadCorridors(rough.counties.values(), sites.clusters(site).clusters(), p -> surface(geography, site, p), gateCenters);
         Map<Edge, Link> physical = corridors.join(paths, ids, Map.of());
         Map<Edge, Link> links = new LinkedHashMap<>();
         for (Link link : physical.values()) {
@@ -250,19 +269,30 @@ public final class CountyRoads {
             links.merge(Edge.between(a, b), actual, (old, next) -> length(old) <= length(next) ? old : next);
         }
         CountyRoadTriangles.trimTips(links);
+        // A short loop can appear to have more than three sides until its unused junctions become bends.
+        CountyRoadCrossings.joinBends(links);
+        CountyRoadTriangles.trimJunctionTriangles(links);
+        CountyRoadTriangles.trimTips(links);
         CountyRoadCrossings.joinBends(links);
         return new Preview(rough.counties, Collections.unmodifiableMap(links));
+    }
+
+    private static @Nullable End forecastGate(Map<Long, List<End>> gates, long town, List<BlockPos> outward,
+                                              Map<Long, Integer> approaches, Map<End, Integer> use) {
+        List<End> exits = gates.get(town);
+        if (exits == null || exits.isEmpty()) return null;
+        End gate = nearestGate(exits, approachPoint(outward, outward.getFirst()));
+        approaches.merge(town, 1, Integer::sum);
+        use.merge(gate, 1, Integer::sum);
+        return gate;
     }
 
     private static double length(Link link) {
         return link.segments.stream().mapToDouble(s -> Math.hypot(s.toX() - s.fromX(), s.toZ() - s.fromZ())).sum();
     }
 
-    private static List<End> forecastGates(CityStructure county, CultivationRealmChunkGenerator generator, RegistryAccess registries,
-                                           ChunkGeneratorStructureState state, LevelHeightAccessor height,
-                                           StructureTemplateManager templates, ChunkPos root, BlockPos center, List<Vec3> roads) {
-        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(),
-                state.randomState(), templates, state.getLevelSeed(), root, height, county.biomes()::contains);
+    private static List<End> forecastGates(CityStructure county, CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, ChunkPos root, BlockPos center, List<Vec3> roads) {
+        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), state.randomState(), templates, state.getLevelSeed(), root, height, county.biomes()::contains);
         return county.forecastGates(context, center, roads).stream().map(socket -> {
             Direction direction = CityStructure.facing(socket);
             return new End(socket.info().pos().atY(0).relative(direction, GATE_APPROACH_LENGTH), direction);
@@ -280,12 +310,10 @@ public final class CountyRoads {
 
     public static boolean isCountyCandidate(RegistryAccess registries, ChunkGeneratorStructureState state, ChunkPos root) {
         Optional<Holder.Reference<Structure>> county = registries.lookupOrThrow(Registries.STRUCTURE).get(COUNTY);
-        return county.isPresent() && state.getPlacementsForStructure(county.get()).stream()
-                .anyMatch(grid -> grid.isStructureChunk(state, root.x(), root.z()));
+        return county.isPresent() && state.getPlacementsForStructure(county.get()).stream().anyMatch(grid -> grid.isStructureChunk(state, root.x(), root.z()));
     }
 
-    static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
-                                CultivationRealmPlan.Site site) {
+    static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmPlan.Site site) {
         Holder<Structure> county = county(registries);
         if (county == null) return Preview.EMPTY;
         CountySiting sites = generator.settlements(registries, state).countySites();
@@ -293,23 +321,24 @@ public final class CountyRoads {
         return roadForecast(generator, registries, sites, county, survey, site);
     }
 
-    private static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, CountySiting sites,
-                                        Holder<Structure> county, CultivationRealmPlan survey, CultivationRealmPlan.Site site) {
+    private static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, CountySiting sites, Holder<Structure> county, CultivationRealmPlan survey, CultivationRealmPlan.Site site) {
         Map<Long, BlockPos> centers = sites.survey(county, site);
         if (generator.countyRoadMaxDistance() == 0 || registries.lookupOrThrow(Registries.STRUCTURE).get(ROAD).isEmpty())
             return new Preview(centers, Map.of());
-        Map<Edge, Link> roads = CountyRoadNetwork.planTerrain(centers, generator.countyRoadMaxDistance(), generator.countyRoadCandidateLimit(),
-                generator.countyRoadForks(), sites.clusters(site).clusters(), p -> surface(survey, site, p));
+        Map<Edge, Link> roads = CountyRoadNetwork.planTerrain(centers, generator.countyRoadMaxDistance(), generator.countyRoadCandidateLimit(), generator.countyRoadForks(), sites.clusters(site).clusters(), p -> surface(survey, site, p));
         return new Preview(centers, roads);
     }
 
     private static CountyRoadNetwork.Surface surface(CultivationRealmPlan survey, CultivationRealmPlan.Site site, BlockPos p) {
         CultivationRealmPlan.Column column = survey.sample(p.getX(), p.getZ());
-        if (column.ocean()) return new CountyRoadNetwork.Surface(1, column.waterLevel(), true);
+        if (column.ocean()) return new CountyRoadNetwork.Surface(2, column.waterLevel(), true);
+        if (column.waterLevel() != 0 && site.equals(column.continent()))
+            return new CountyRoadNetwork.Surface(column.inlandLake() ? 16 : 6, column.waterLevel(), false, true);
         double cost;
         if (column.island() || !site.equals(column.continent())) cost = Double.POSITIVE_INFINITY;
-        else if (column.waterLevel() != 0) cost = CountyRoadCorridors.WATER;
+        else if (column.theme() == CultivationRealmPlan.Theme.FORBIDDEN) cost = 10;
         else cost = switch (column.zone()) {
+                case BAMBOO_VALLEY -> 3;
                 case CLOUD_PINE_HIGHLANDS, FROSTSTONE_PEAKS, SUNBAKED_MESA -> 1.5;
                 default -> 1;
             };
@@ -317,13 +346,11 @@ public final class CountyRoads {
     }
 
     static Structure.GenerationContext contextAt(Structure.GenerationContext source, ChunkPos root) {
-        return new Structure.GenerationContext(source.registryAccess(), source.chunkGenerator(), source.biomeSource(),
-                source.randomState(), source.structureTemplateManager(), source.seed(), root, source.heightAccessor(), source.validBiome());
+        return new Structure.GenerationContext(source.registryAccess(), source.chunkGenerator(), source.biomeSource(), source.randomState(), source.structureTemplateManager(), source.seed(), root, source.heightAccessor(), source.validBiome());
     }
 
     private static End nearestGate(List<End> gates, BlockPos approach) {
-        return gates.stream().min(Comparator.comparingDouble((End end) -> end.position().atY(0).distSqr(approach.atY(0)))
-                .thenComparing(end -> end.position().atY(0))).orElseThrow();
+        return gates.stream().min(Comparator.comparingDouble((End end) -> end.position().atY(0).distSqr(approach.atY(0))).thenComparing(end -> end.position().atY(0))).orElseThrow();
     }
 
     private static BlockPos approachPoint(List<BlockPos> path, BlockPos center) {
@@ -345,8 +372,7 @@ public final class CountyRoads {
 
     private static BlockPos gateShoulder(End end, BlockPos waypoint) {
         Direction side = end.outward().getClockWise();
-        int sideways = (waypoint.getX() - end.position().getX()) * side.getStepX()
-                + (waypoint.getZ() - end.position().getZ()) * side.getStepZ();
+        int sideways = (waypoint.getX() - end.position().getX()) * side.getStepX() + (waypoint.getZ() - end.position().getZ()) * side.getStepZ();
         return end.landing().relative(side, sideways < 0 ? -72 : 72);
     }
 
@@ -371,8 +397,7 @@ public final class CountyRoads {
             CultivationSettlements plan = ((CultivationRealmChunkGenerator) context.chunkGenerator()).settlements(context.registryAccess(), state);
             return plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager()).map(choice -> {
                 List<StructurePiece> pieces = choice.pieces().pieces();
-                return new Settlement(pieces.stream().filter(piece -> !(piece instanceof SectTerraceEdge))
-                        .map(StructurePiece::getBoundingBox).toList(), countyExits(context, pieces));
+                return new Settlement(pieces.stream().filter(piece -> !(piece instanceof SectTerraceEdge)).map(StructurePiece::getBoundingBox).toList(), countyExits(context, pieces));
             }).orElse(Settlement.EMPTY);
         });
     }
@@ -395,18 +420,17 @@ public final class CountyRoads {
         return ends;
     }
 
-    private static List<ChunkPos> roots(RandomSpreadStructurePlacement placement, ChunkGeneratorStructureState state,
-                                        ChunkPos center, int blockDistance) {
-        int radius = Math.ceilDiv(blockDistance, 16);
+    private static List<ChunkPos> roots(RandomSpreadStructurePlacement placement, ChunkGeneratorStructureState state, BoundingBox area) {
+        int minX = area.minX() >> 4, maxX = area.maxX() >> 4;
+        int minZ = area.minZ() >> 4, maxZ = area.maxZ() >> 4;
         int step = placement.spacing();
         List<ChunkPos> roots = new ArrayList<>();
-        for (int z = Math.floorDiv(center.z() - radius, step); z <= Math.floorDiv(center.z() + radius, step); z++) {
-            for (int x = Math.floorDiv(center.x() - radius, step); x <= Math.floorDiv(center.x() + radius, step); x++) {
+        for (int z = Math.floorDiv(minZ, step); z <= Math.floorDiv(maxZ, step); z++)
+            for (int x = Math.floorDiv(minX, step); x <= Math.floorDiv(maxX, step); x++) {
                 ChunkPos root = placement.getPotentialStructureChunk(state.getLevelSeed(), x * step, z * step);
-                if (Math.abs(root.x() - center.x()) <= radius && Math.abs(root.z() - center.z()) <= radius
+                if (root.x() >= minX && root.x() <= maxX && root.z() >= minZ && root.z() <= maxZ
                         && placement.isStructureChunk(state, root.x(), root.z())) roots.add(root);
             }
-        }
         return roots;
     }
 }

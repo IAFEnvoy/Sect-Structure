@@ -2,37 +2,52 @@ package com.iafenvoy.mxt.sect.atlas;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
-//FIXME::More lang and TERM fix
-public record AtlasName(String zh, String en) {
-    private static final int LIMIT = 96;
-    public static final Codec<AtlasName> CODEC = RecordCodecBuilder.create(i -> i.group(
-            Codec.string(1, LIMIT).fieldOf("zh_cn").forGetter(AtlasName::zh),
-            Codec.string(1, LIMIT).fieldOf("en_us").forGetter(AtlasName::en)
-    ).apply(i, AtlasName::new));
-    public static final StreamCodec<ByteBuf, AtlasName> STREAM = StreamCodec.composite(
-            ByteBufCodecs.stringUtf8(LIMIT), AtlasName::zh,
-            ByteBufCodecs.stringUtf8(LIMIT), AtlasName::en,
-            AtlasName::new);
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
-    // Three terms and a possible domain qualifier must fit inside the wire limit.
-    private static final Codec<String> TERM = Codec.string(1, 24)
-            .validate(value -> value.isBlank() || !value.equals(value.strip()) || value.chars().anyMatch(ch -> Character.isISOControl(ch) || ch == '§') ? DataResult.error(() -> "Name terms must be non-blank plain text without outer spaces") : DataResult.success(value));
-    public static final Codec<AtlasName> TERM_CODEC = RecordCodecBuilder.create(i -> i.group(
-            TERM.fieldOf("zh_cn").forGetter(AtlasName::zh),
-            TERM.fieldOf("en_us").forGetter(AtlasName::en)
-    ).apply(i, AtlasName::new));
+public record AtlasName(Map<String, String> translations) {
+    public static final String DEFAULT_LANGUAGE = "en_us";
+    public static final int MAX_LANGUAGES = 128;
+    public static final int MAX_LENGTH = 160;
+    private static final Pattern LOCALE = Pattern.compile("[a-z0-9]+(?:_[a-z0-9]+)*");
+    public static final Codec<String> LANGUAGE = Codec.string(2, 16).validate(code -> LOCALE.matcher(code).matches() ? DataResult.success(code) : DataResult.error(() -> "Invalid atlas language " + code));
+    public static final Codec<AtlasName> CODEC = Codec.unboundedMap(LANGUAGE, Codec.string(1, MAX_LENGTH))
+            .validate(names -> names.containsKey(DEFAULT_LANGUAGE) && names.size() <= MAX_LANGUAGES ? DataResult.success(names) : DataResult.error(() -> "Atlas name needs en_us and at most " + MAX_LANGUAGES + " languages"))
+            .xmap(AtlasName::new, AtlasName::translations);
+    private static final StreamCodec<ByteBuf, Map<String, String>> TRANSLATIONS_STREAM = ByteBufCodecs.map(HashMap::new, ByteBufCodecs.stringUtf8(16), ByteBufCodecs.stringUtf8(MAX_LENGTH), MAX_LANGUAGES);
+    public static final StreamCodec<ByteBuf, AtlasName> STREAM = TRANSLATIONS_STREAM.map(AtlasName::new, AtlasName::translations);
+    private static Supplier<String> displayLanguage = () -> DEFAULT_LANGUAGE;
 
-    public String localized(String language) {
-        return language.startsWith("zh_") ? this.zh : this.en;
+    public AtlasName {
+        translations = Map.copyOf(translations);
     }
 
-    public Component chartItemName() {
-        return Component.translatableWithFallback("atlas.sect.named_chart_item", "Chart of %2$s", this.zh, this.en);
+    public static void setDisplayLanguage(Supplier<String> language) {
+        displayLanguage = language;
+    }
+
+    public String localized(String language) {
+        String code = language.toLowerCase(Locale.ROOT).replace('-', '_');
+        String name = this.translations.get(code);
+        if (name != null) return name;
+        int separator = code.indexOf('_');
+        if (separator >= 0) {
+            name = this.translations.get(code.substring(0, separator));
+            if (name != null) return name;
+            if (code.startsWith("zh_") && this.translations.containsKey("zh_cn")) return this.translations.get("zh_cn");
+        }
+        return this.translations.get(DEFAULT_LANGUAGE);
+    }
+
+    public Component displayName() {
+        return Component.literal(this.localized(displayLanguage.get()));
     }
 }

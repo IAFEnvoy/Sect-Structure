@@ -6,6 +6,7 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerrain.Ground;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -14,6 +15,7 @@ import java.util.function.Predicate;
 
 final class CountyRoadDetours {
     private static final int STEP = 12, SEARCH_LIMIT = 4200, SAMPLE_SPACING = 8, SURVEY_REACH = 64;
+    private static final int SHORE_STEP = 4, SHORE_REACH = 36, SHORE_SEARCH_LIMIT = 1800;
     static final int BRIDGE_START_COST = 512, BRIDGE_ROW_COST = 24;
 
     private CountyRoadDetours() {
@@ -60,24 +62,107 @@ final class CountyRoadDetours {
         return score;
     }
 
-    static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward,
-                               CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed) {
+    static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed) {
         return find(from, fromOutward, to, toOutward, geography, survey, allowed, STEP);
     }
 
-    static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward,
-                               CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed, int grid) {
+    static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed, int grid) {
         return find(from, fromOutward, to, toOutward, geography, survey, allowed, grid, false);
     }
 
-    static List<BlockPos> findDry(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward,
-                                  CultivationRealmPlan geography, Predicate<BlockPos> allowed) {
+    static List<BlockPos> findDry(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, Predicate<BlockPos> allowed) {
         return find(from, fromOutward, to, toOutward, geography, null, allowed, STEP, true);
     }
 
-    private static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward,
-                                       CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed,
-                                       int grid, boolean dry) {
+    static List<BlockPos> alongShore(BlockPos from, BlockPos to, List<BlockPos> crossing, Ground ground, Predicate<BlockPos> allowed) {
+        if (from.atY(0).equals(to.atY(0))) return List.of();
+        BoundingBox bounds = BoundingBox.encapsulatingPositions(crossing).orElseThrow()
+                .inflatedBy(SHORE_REACH, 0, SHORE_REACH);
+        Map<BlockPos, Boolean> dry = new HashMap<>();
+        Predicate<BlockPos> walkable = p -> dry.computeIfAbsent(p, point -> bounds.isInside(point.atY(0))
+                && wideDry(point, ground, allowed));
+        BlockPos start = from.atY(0), finish = to.atY(0);
+        if (!walkable.test(start) || !walkable.test(finish)) return List.of();
+        double limit = CountyRoadCurves.distance(start, finish) * 1.35 + 28;
+        Map<BlockPos, Double> best = new HashMap<>();
+        PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingDouble(Node::rank).thenComparing(Node::pos));
+        best.put(start, 0.0);
+        open.add(new Node(start, 0, CountyRoadCurves.distance(start, finish), null));
+        for (int visits = 0; visits < SHORE_SEARCH_LIMIT && !open.isEmpty(); visits++) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+            Node node = open.remove();
+            BlockPos pos = node.pos();
+            if (node.cost() != best.get(pos)) continue;
+            double remaining = CountyRoadCurves.distance(pos, finish);
+            if (remaining <= SHORE_STEP * 1.6 && Double.isFinite(shoreEdge(pos, finish, ground, walkable))) {
+                List<BlockPos> line = simplifyShore(new Node(finish, node.cost(), node.rank(), node), from, to, ground, walkable);
+                if (CountyRoadCurves.length(line) <= limit) return line;
+            }
+            for (int dz = -SHORE_STEP; dz <= SHORE_STEP; dz += SHORE_STEP) {
+                for (int dx = -SHORE_STEP; dx <= SHORE_STEP; dx += SHORE_STEP) {
+                    if (dx == 0 && dz == 0) continue;
+                    BlockPos next = pos.offset(dx, 0, dz);
+                    double distance = CountyRoadCurves.distance(start, next) + CountyRoadCurves.distance(next, finish);
+                    if (distance > limit) continue;
+                    double edge = shoreEdge(pos, next, ground, walkable);
+                    double turn = node.previous() != null && bends(node.previous().pos(), pos, next) ? 2 : 0;
+                    double cost = node.cost() + edge + turn;
+                    if (cost >= best.getOrDefault(next, Double.POSITIVE_INFINITY)) continue;
+                    best.put(next, cost);
+                    open.add(new Node(next, cost, cost + CountyRoadCurves.distance(next, finish), node));
+                }
+            }
+        }
+        return List.of();
+    }
+
+    private static boolean wideDry(BlockPos point, Ground ground, Predicate<BlockPos> allowed) {
+        int reach = SectStairway.COUNTY_ROAD_HALF_WIDTH;
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dz = -reach; dz <= reach; dz++) {
+                BlockPos lane = point.offset(dx, 0, dz);
+                if (!allowed.test(lane) || ground.waterDepth(lane.getX(), lane.getZ()) > 0) return false;
+            }
+        }
+        return true;
+    }
+
+    private static double shoreEdge(BlockPos from, BlockPos to, Ground ground, Predicate<BlockPos> walkable) {
+        double distance = CountyRoadCurves.distance(from, to);
+        int steps = Math.max(1, (int) Math.ceil(distance / 2));
+        int height = ground.at(from.getX(), from.getZ());
+        double climb = 0;
+        for (int step = 1; step <= steps; step++) {
+            BlockPos point = between(from, to, (double) step / steps);
+            if (!walkable.test(point)) return Double.POSITIVE_INFINITY;
+            int y = ground.at(point.getX(), point.getZ());
+            int change = Math.abs(y - height);
+            if (change > 3) return Double.POSITIVE_INFINITY;
+            climb += change * change;
+            height = y;
+        }
+        return distance + climb;
+    }
+
+    private static List<BlockPos> simplifyShore(Node end, BlockPos from, BlockPos to, Ground ground, Predicate<BlockPos> walkable) {
+        List<BlockPos> reversed = new ArrayList<>();
+        for (Node node = end; node != null; node = node.previous()) reversed.add(node.pos());
+        List<BlockPos> line = reversed.reversed();
+        List<BlockPos> points = new ArrayList<>(List.of(from));
+        for (int i = 0; i + 1 < line.size(); ) {
+            int next = i + 1;
+            double original = 0;
+            for (int j = i + 1; j < Math.min(line.size(), i + 13); j++) {
+                original += shoreEdge(line.get(j - 1), line.get(j), ground, walkable);
+                if (shoreEdge(line.get(i), line.get(j), ground, walkable) <= original + 2) next = j;
+            }
+            points.add(next + 1 == line.size() ? to : line.get(next));
+            i = next;
+        }
+        return points;
+    }
+
+    private static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed, int grid, boolean dry) {
         BlockPos start = from.atY(0), finish = to.atY(0);
         if (!allowed.test(start) || !allowed.test(finish)) return List.of();
         double reference = Math.max(from.getY(), to.getY());

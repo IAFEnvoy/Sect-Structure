@@ -30,7 +30,6 @@ public final class CountyRoadNetwork {
                 : DataResult.error(() -> "county_road_forks.min_length exceeds max_length"));
     }
 
-    private static final Comparator<Edge> ORDER = Comparator.comparingLong(Edge::first).thenComparingLong(Edge::second);
 
     private record Fork(long a, long b, long c, BlockPos point, double gain) {
     }
@@ -40,13 +39,13 @@ public final class CountyRoadNetwork {
     private final Map<Edge, CountyRoadCorridors.Route> routes = new HashMap<>();
     private final CountyRoadCorridors corridors;
 
-    public record Surface(double baseCost, double height, boolean ocean) {
+    public record Surface(double baseCost, double height, boolean ocean, boolean freshwater) {
         public Surface(double baseCost, double height) {
-            this(baseCost, height, false);
+            this(baseCost, height, false, false);
         }
 
-        boolean freshwater() {
-            return this.baseCost == CountyRoadCorridors.WATER && !this.ocean;
+        public Surface(double baseCost, double height, boolean ocean) {
+            this(baseCost, height, ocean, false);
         }
 
         boolean wet() {
@@ -55,14 +54,15 @@ public final class CountyRoadNetwork {
 
         double travelCost() {
             if (this.wet()) return this.baseCost;
-            double excess = Math.max(0, this.height - 120) / 24;
-            return this.baseCost + Math.min(12, excess * excess);
+            double excess = Math.max(0, this.height - 112) / 20;
+            return this.baseCost + Math.min(20, excess * excess);
         }
 
         double gradeCost(Surface next, double run) {
             if (this.wet() || next.wet() || run == 0) return 0;
-            double steep = Math.max(0, Math.abs(next.height - this.height) / run - .24);
-            return run * 8 * steep * steep;
+            double rise = Math.abs(next.height - this.height);
+            double steep = Math.max(0, rise / run - .18);
+            return rise + run * 16 * steep * steep;
         }
     }
 
@@ -128,8 +128,7 @@ public final class CountyRoadNetwork {
             CountyRoadCorridors.Route stem = this.route(arms.get(0));
             double total = stem.cost() + this.route(arms.get(1)).cost() + this.route(arms.get(2)).cost();
             double separate = this.route(Edge.between(f.a, f.b)).cost() + this.route(Edge.between(f.a, f.c)).cost();
-            if (Double.isFinite(total) && total + this.settings.penalty < separate
-                    && pathLength(stem.points()) <= this.settings.maxLength + 1
+            if (Double.isFinite(total) && total + this.settings.penalty < separate && CountyRoadCurves.length(stem.points()) <= this.settings.maxLength + 1
                     && this.distinctArms(f.point, arms)) {
                 this.forkOrigins.put(s, f.a);
                 chosen.addAll(arms);
@@ -141,7 +140,7 @@ public final class CountyRoadNetwork {
             // Fill the cavities left by optional sites whose three-arm bundle lost the cost comparison.
             mesh.addAll(CountyTriangulation.edges(this.nodes));
         }
-        Set<Edge> longer = new TreeSet<>(Comparator.<Edge>comparingDouble(this::span).thenComparing(ORDER));
+        Set<Edge> longer = new TreeSet<>(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder()));
         near.forEach((a, neighbors) -> neighbors.stream().map(b -> Edge.between(a, b))
                 .filter(e -> !mesh.contains(e)).findFirst().ifPresent(longer::add));
         // Spread the extra chords over the continent.
@@ -157,13 +156,13 @@ public final class CountyRoadNetwork {
         used.forEach(county -> issued.put(county, 1));
         List<Edge> candidates = new ArrayList<>();
         for (Edge e : mesh.stream().filter(e -> !chosen.contains(e) && this.span(e) <= this.range)
-                .sorted(Comparator.<Edge>comparingDouble(this::span).thenComparing(ORDER)).toList()) {
+                .sorted(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder())).toList()) {
             int a = issued.getOrDefault(e.first(), 0), b = issued.getOrDefault(e.second(), 0);
             if (Math.min(a, b) >= this.limit || !Double.isFinite(this.route(e).cost())) continue;
             issued.merge(a <= b ? e.first() : e.second(), 1, Integer::sum);
             candidates.add(e);
         }
-        candidates.sort(Comparator.comparingDouble((Edge e) -> this.route(e).cost()).thenComparing(ORDER));
+        candidates.sort(Comparator.comparingDouble((Edge e) -> this.route(e).cost()).thenComparing(Comparator.naturalOrder()));
         Graph graph = new Graph();
         for (Edge e : chosen) graph.add(e, this.route(e).cost());
         // A geometric spanner keeps short alternatives between nearby towns even inside an existing cycle.
@@ -208,7 +207,7 @@ public final class CountyRoadNetwork {
 
         // Removing the duplicate approach can expose a cut. Try a nearby county across it using
         // the surviving roads: discarded approaches must neither obstruct the detour nor reappear.
-        Set<Edge> alternatives = new TreeSet<>(Comparator.<Edge>comparingDouble(this::span).thenComparing(ORDER));
+        Set<Edge> alternatives = new TreeSet<>(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder()));
         near.forEach((a, adjacent) -> {
             for (long b : adjacent)
                 if (!Objects.equals(blocks.get(a), blocks.get(b))) alternatives.add(Edge.between(a, b));
@@ -331,12 +330,6 @@ public final class CountyRoadNetwork {
         return true;
     }
 
-    private static double pathLength(List<BlockPos> path) {
-        double length = 0;
-        for (int i = 1; i < path.size(); i++) length += distance(path.get(i - 1), path.get(i));
-        return length;
-    }
-
     private CountyRoadCorridors.Route route(Edge e) {
         if (Thread.currentThread().isInterrupted()) throw new CancellationException();
         return this.routes.computeIfAbsent(e, k -> this.corridors.find(this.nodes.get(k.first()), this.nodes.get(k.second())));
@@ -350,7 +343,7 @@ public final class CountyRoadNetwork {
         return distance(this.nodes.get(a), this.nodes.get(b));
     }
 
-    private static final class Graph {
+    static final class Graph {
         private final Map<Long, Map<Long, Double>> neighbors = new HashMap<>();
 
         private record Visit(long node, double cost) {

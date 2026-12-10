@@ -1,0 +1,33 @@
+{
+  "type": "minecraft:range_choice",
+  "input": "sect:cultivation_realm/surface_height",
+  "min_inclusive": -1000000.0,
+  "max_exclusive": 76.0,
+  "when_in_range": "sect:cultivation_realm/sloped_cheese",
+  "when_out_of_range": {
+    "type": "minecraft:min",
+    "argument1": "sect:cultivation_realm/sloped_cheese",
+    "argument2": {
+      "type": "minecraft:add",
+      "argument1": {
+        "type": "minecraft:mul",
+        "argument1": 5.0,
+        "argument2": "minecraft:overworld/caves/entrances"
+      },
+      "argument2": {
+        "type": "minecraft:clamp",
+        "input": {
+          "type": "minecraft:mul",
+          "argument1": -0.035,
+          "argument2": {
+            "type": "minecraft:add",
+            "argument1": -132.0,
+            "argument2": "sect:cultivation_realm/surface_height"
+          }
+        },
+        "min": 0.0,
+        "max": 1.95
+      }
+    }
+  }
+}

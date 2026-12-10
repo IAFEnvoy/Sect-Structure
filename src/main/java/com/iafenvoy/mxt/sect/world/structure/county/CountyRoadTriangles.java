@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
+import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
 import net.minecraft.core.BlockPos;
 
@@ -10,23 +11,32 @@ import java.util.*;
  */
 final class CountyRoadTriangles {
     private static final int MAX_OFFSET = 256;
+    private static final int MAX_JUNCTION_LOOP = 256;
+
+    private record MeasuredRoad(Edge edge, double length) implements Comparable<MeasuredRoad> {
+        @Override
+        public int compareTo(MeasuredRoad other) {
+            int order = Double.compare(other.length, this.length);
+            return order != 0 ? order : this.edge.compareTo(other.edge);
+        }
+    }
 
     static Set<Edge> redundant(Map<Edge, List<BlockPos>> roads, Map<Long, BlockPos> points) {
         Map<Long, Set<Long>> neighbors = new HashMap<>();
-        Map<Edge, Double> lengths = new HashMap<>();
+        List<MeasuredRoad> measured = new ArrayList<>(roads.size());
         roads.forEach((e, line) -> {
             neighbors.computeIfAbsent(e.first(), _ -> new HashSet<>()).add(e.second());
             neighbors.computeIfAbsent(e.second(), _ -> new HashSet<>()).add(e.first());
             double length = 0;
             for (int i = 1; i < line.size(); i++) length += CountyRoadCurves.distance(line.get(i - 1), line.get(i));
-            lengths.put(e, length);
+            measured.add(new MeasuredRoad(e, length));
         });
         // Adjacent triangles can share a side. Prefer deleting the longest bypass first,
         // then check the surviving neighbors before deleting the next one.
-        Comparator<Edge> longestFirst = Comparator.<Edge>comparingDouble(lengths::get)
-                .reversed().thenComparingLong(Edge::first).thenComparingLong(Edge::second);
+        Collections.sort(measured);
         Set<Edge> removed = new HashSet<>();
-        for (Edge edge : roads.keySet().stream().sorted(longestFirst).toList()) {
+        for (MeasuredRoad road : measured) {
+            Edge edge = road.edge();
             Set<Long> from = neighbors.get(edge.first()), to = neighbors.get(edge.second());
             if (from.stream().anyMatch(b -> to.contains(b) && nearInterior(roads.get(edge), points.get(b)))) {
                 from.remove(edge.second());
@@ -49,6 +59,52 @@ final class CountyRoadTriangles {
         Set<Edge> removed = new HashSet<>();
         trimTips(neighbors, removed);
         links.keySet().removeAll(removed);
+    }
+
+    static void trimJunctionTriangles(Map<Edge, CountyRoads.Link> links) {
+        Map<Long, Set<Long>> adjacent = new TreeMap<>();
+        List<MeasuredRoad> measured = new ArrayList<>();
+        links.forEach((edge, link) -> {
+            if (!CountyRoads.isJunction(edge.first()) || !CountyRoads.isJunction(edge.second())) return;
+            double length = link.segments().stream().mapToDouble(s -> Math.hypot(s.toX() - s.fromX(), s.toZ() - s.fromZ())).sum();
+            if (length >= MAX_JUNCTION_LOOP / 2.0 || link.segments().stream().anyMatch(AtlasRoadSegment::ferry))
+                return;
+            adjacent.computeIfAbsent(edge.first(), _ -> new TreeSet<>()).add(edge.second());
+            adjacent.computeIfAbsent(edge.second(), _ -> new TreeSet<>()).add(edge.first());
+            measured.add(new MeasuredRoad(edge, length));
+        });
+        Map<Edge, Double> lengths = new HashMap<>();
+        for (MeasuredRoad road : measured) lengths.put(road.edge, road.length);
+        if (measured.isEmpty()) return;
+        Collections.sort(measured);
+        Map<Long, Integer> blocks = CountyRoadNetwork.Graph.bridgeComponents(links.keySet());
+        Set<Edge> remaining = new HashSet<>(links.keySet());
+        for (MeasuredRoad road : measured) {
+            Edge edge = road.edge;
+            Set<Long> from = adjacent.get(edge.first()), to = adjacent.get(edge.second());
+            boolean shortcut = from.stream().anyMatch(via -> to.contains(via) && road.length
+                    + lengths.get(Edge.between(edge.first(), via)) + lengths.get(Edge.between(edge.second(), via)) <= MAX_JUNCTION_LOOP);
+            if (!shortcut) continue;
+            remaining.remove(edge);
+            if (!preservesCountyAlternatives(blocks, CountyRoadNetwork.Graph.bridgeComponents(remaining))) {
+                remaining.add(edge);
+                continue;
+            }
+            links.remove(edge);
+            from.remove(edge.second());
+            to.remove(edge.first());
+        }
+    }
+
+    private static boolean preservesCountyAlternatives(Map<Long, Integer> before, Map<Long, Integer> after) {
+        Map<Integer, Integer> countyBlocks = new HashMap<>();
+        for (Map.Entry<Long, Integer> entry : before.entrySet()) {
+            if (CountyRoads.isJunction(entry.getKey())) continue;
+            Integer block = after.get(entry.getKey());
+            Integer previous = countyBlocks.putIfAbsent(entry.getValue(), block);
+            if (previous != null && !previous.equals(block)) return false;
+        }
+        return true;
     }
 
     private static void trimTips(Map<Long, Set<Long>> neighbors, Set<Edge> removed) {

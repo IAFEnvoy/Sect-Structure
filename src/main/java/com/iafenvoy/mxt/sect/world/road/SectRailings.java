@@ -84,25 +84,27 @@ final class SectRailings {
     }
 
     static void placeLamp(WorldGenLevel level, BlockPos deck) {
-        placeLamp(level, deck, Blocks.CHISELED_STONE_BRICKS, false, Blocks.STONE_BRICKS);
+        placeLamp(level, deck, Blocks.CHISELED_STONE_BRICKS, false, Blocks.STONE_BRICKS, 1);
     }
 
-    static void placeRoadLamp(WorldGenLevel level, BlockPos deck, boolean timber, @Nullable MaterialSet material) {
+    static void placeRoadLamp(WorldGenLevel level, BlockPos deck, boolean timber, @Nullable MaterialSet material, boolean upperRail) {
         Block pillar = material == null ? (timber ? Blocks.SPRUCE_LOG : Blocks.CHISELED_STONE_BRICKS) : material.pillar();
-        placeLamp(level, deck, pillar, true, material == null ? Blocks.STONE_BRICKS : material.block());
+        placeLamp(level, deck, pillar, true, material == null ? Blocks.STONE_BRICKS : material.block(), upperRail ? 2 : 1);
     }
 
-    private static void placeLamp(WorldGenLevel level, BlockPos deck, Block base, boolean roadEdge, Block paving) {
-        BlockPos post = deck.above();
-        BlockPos lamp = post.above();
-        BlockState rail = level.getBlockState(post);
-        if (level.isOutsideBuildHeight(lamp) || !level.isEmptyBlock(lamp) || !(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS)))
-            return;
+    private static void placeLamp(WorldGenLevel level, BlockPos deck, Block base, boolean roadEdge, Block paving, int postHeight) {
+        BlockPos lamp = deck.above(postHeight + 1);
+        if (level.isOutsideBuildHeight(lamp) || !level.isEmptyBlock(lamp)) return;
+        for (int height = 1; height <= postHeight; height++) {
+            BlockState rail = level.getBlockState(deck.above(height));
+            if (!(rail.isAir() || rail.is(BlockTags.FENCES) || rail.is(BlockTags.WALLS))) return;
+        }
 
         if (roadEdge && level.getBlockState(deck).is(Blocks.DIRT_PATH))
             level.setBlock(deck, paving.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
         if (!prepareLampSupport(level, deck)) return;
-        level.setBlock(post, base.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+        for (int height = 1; height <= postHeight; height++)
+            level.setBlock(deck.above(height), base.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
         level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
     }
 

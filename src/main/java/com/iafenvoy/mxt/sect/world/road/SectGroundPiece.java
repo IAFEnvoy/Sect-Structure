@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
@@ -25,7 +26,7 @@ import java.util.OptionalLong;
 
 public final class SectGroundPiece extends StructurePiece {
     public static final int FOUNDATION_DEPTH = 2 * SectTerrain.RETAINING_DEPTH, PIER_SPACING = 7;
-    private final int bottom, deck;
+    private int bottom, deck, clearance;
     private final boolean bridge, alongX;
     private OptionalLong districtRoot = OptionalLong.empty();
 
@@ -38,13 +39,21 @@ public final class SectGroundPiece extends StructurePiece {
     }
 
     public static SectGroundPiece county(BoundingBox template, int cut) {
-        return new SectGroundPiece(template, false, Direction.Axis.Z, LargeSectStructure.DECK_HEIGHT + cut + 3);
+        return new SectGroundPiece(template, false, Direction.Axis.Z, LargeSectStructure.DECK_HEIGHT + cut + 3, true);
     }
 
     private SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis, int clearanceFromBase) {
-        super(SectStructurePieceTypes.GROUND.get(), 0, new BoundingBox(template.minX(), template.minY() - FOUNDATION_DEPTH, template.minZ(), template.maxX(), Math.max(template.maxY(), template.minY() + clearanceFromBase), template.maxZ()));
+        this(template, bridge, axis, clearanceFromBase, false);
+    }
+
+    private SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis, int clearanceFromBase, boolean county) {
+        super(SectStructurePieceTypes.GROUND.get(), 0, new BoundingBox(template.minX(), template.minY() - FOUNDATION_DEPTH,
+                template.minZ(), template.maxX(), Math.max(template.maxY(), template.minY()
+                + (county ? Math.max(clearanceFromBase, LargeSectStructure.DECK_HEIGHT + SectTerrain.COUNTY_CUT_HEIGHT) : clearanceFromBase)),
+                template.maxZ()));
         this.bottom = template.minY();
         this.deck = template.minY() + LargeSectStructure.DECK_HEIGHT;
+        this.clearance = Math.max(template.maxY(), template.minY() + clearanceFromBase);
         this.bridge = bridge;
         this.alongX = axis == Direction.Axis.X;
     }
@@ -53,6 +62,7 @@ public final class SectGroundPiece extends StructurePiece {
         super(SectStructurePieceTypes.GROUND.get(), tag);
         this.bottom = tag.getInt("bottom").orElseThrow();
         this.deck = tag.getInt("deck").orElseThrow();
+        this.clearance = tag.getIntOr("clearance", this.boundingBox.maxY());
         this.bridge = tag.getBoolean("bridge").orElseThrow();
         this.alongX = tag.getBoolean("along_x").orElseThrow();
         this.districtRoot = tag.getLong("district_root").map(OptionalLong::of).orElseGet(OptionalLong::empty);
@@ -74,9 +84,18 @@ public final class SectGroundPiece extends StructurePiece {
     protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, CompoundTag tag) {
         tag.putInt("bottom", this.bottom);
         tag.putInt("deck", this.deck);
+        if (this.clearance != this.boundingBox.maxY()) tag.putInt("clearance", this.clearance);
         tag.putBoolean("bridge", this.bridge);
         tag.putBoolean("along_x", this.alongX);
         this.districtRoot.ifPresent(root -> tag.putLong("district_root", root));
+    }
+
+    @Override
+    public void move(int dx, int dy, int dz) {
+        super.move(dx, dy, dz);
+        this.bottom += dy;
+        this.deck += dy;
+        this.clearance += dy;
     }
 
     @Override
@@ -85,8 +104,21 @@ public final class SectGroundPiece extends StructurePiece {
         for (int x = Math.max(this.boundingBox.minX(), chunkBounds.minX()); x <= Math.min(this.boundingBox.maxX(), chunkBounds.maxX()); x++)
             for (int z = Math.max(this.boundingBox.minZ(), chunkBounds.minZ()); z <= Math.min(this.boundingBox.maxZ(), chunkBounds.maxZ()); z++) {
                 boolean support = !this.bridge || isPier(this.boundingBox, this.alongX ? Direction.Axis.X : Direction.Axis.Z, x, z);
-                prepareColumn(level, pos, x, z, this.bottom, this.deck, this.boundingBox.maxY(), support);
+                prepareColumn(level, pos, x, z, this.bottom, this.deck, this.clearance, support);
+                if (this.clearance < this.boundingBox.maxY()) this.clearOverhang(level, pos, x, z);
             }
+    }
+
+    private void clearOverhang(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z) {
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        if (top <= this.clearance || top > this.boundingBox.maxY()) return;
+        for (int y = top; y > this.clearance; y--) {
+            BlockState block = level.getBlockState(pos.set(x, y, z));
+            if (!block.isAir() && !block.is(Blocks.SNOW) && !block.is(Blocks.GLOW_LICHEN)
+                    && !SectTerrain.isNaturalTerrain(block)) return;
+        }
+        for (int y = top; y > this.clearance; y--)
+            level.setBlock(pos.set(x, y, z), Blocks.AIR.defaultBlockState(), pavingUpdates(level));
     }
 
     static int pavingUpdates(WorldGenLevel level) {

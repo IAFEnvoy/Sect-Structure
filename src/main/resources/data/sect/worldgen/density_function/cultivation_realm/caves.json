@@ -11,33 +11,24 @@
     "max_exclusive": 1.375,
     "when_in_range": {
       "type": "minecraft:range_choice",
-      "input": "sect:cultivation_realm/surface_height",
-      "min_inclusive": -1000000.0,
-      "max_exclusive": 76.0,
-      "when_in_range": "sect:cultivation_realm/sloped_cheese",
-      "when_out_of_range": {
-        "type": "minecraft:min",
-        "argument1": "sect:cultivation_realm/sloped_cheese",
+      "input": "sect:cultivation_realm/river_bank_relief",
+      "min_inclusive": 0,
+      "max_exclusive": 1,
+      "when_out_of_range": "sect:cultivation_realm/surface_caves",
+      "when_in_range": {
+        "type": "minecraft:add",
+        "argument1": "sect:cultivation_realm/depth",
         "argument2": {
-          "type": "minecraft:add",
-          "argument1": {
-            "type": "minecraft:mul",
-            "argument1": 5.0,
-            "argument2": "minecraft:overworld/caves/entrances"
-          },
+          "type": "minecraft:mul",
+          "argument1": "sect:cultivation_realm/river_bank_relief",
           "argument2": {
-            "type": "minecraft:clamp",
-            "input": {
+            "type": "minecraft:add",
+            "argument1": "sect:cultivation_realm/surface_caves",
+            "argument2": {
               "type": "minecraft:mul",
-              "argument1": -0.035,
-              "argument2": {
-                "type": "minecraft:add",
-                "argument1": -132.0,
-                "argument2": "sect:cultivation_realm/surface_height"
-              }
-            },
-            "min": 0.0,
-            "max": 1.95
+              "argument1": -1,
+              "argument2": "sect:cultivation_realm/depth"
+            }
           }
         }
       }

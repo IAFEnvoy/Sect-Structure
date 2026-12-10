@@ -15,12 +15,16 @@ final class CountyRoadCurves {
         return Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ());
     }
 
+    static double length(List<BlockPos> path) {
+        double length = 0;
+        for (int i = 1; i < path.size(); i++) length += distance(path.get(i - 1), path.get(i));
+        return length;
+    }
+
     static boolean reasonable(List<BlockPos> path) {
         if (path.size() < 2) return false;
-        double actual = 0;
-        for (int i = 1; i < path.size(); i++) actual += distance(path.get(i - 1), path.get(i));
         // The configured range filters county centers. Gates and terrain detours need their own length budget.
-        return actual <= 1.45 * distance(path.getFirst(), path.getLast()) + 128;
+        return length(path) <= 1.45 * distance(path.getFirst(), path.getLast()) + 128;
     }
 
     static boolean gentle(List<BlockPos> path) {
@@ -59,8 +63,7 @@ final class CountyRoadCurves {
 
     private static BlockPos toward(BlockPos from, BlockPos to, double reach) {
         double t = reach / distance(from, to);
-        return from.offset((int) Math.round(t * (to.getX() - from.getX())), -from.getY(),
-                (int) Math.round(t * (to.getZ() - from.getZ())));
+        return from.offset((int) Math.round(t * (to.getX() - from.getX())), -from.getY(), (int) Math.round(t * (to.getZ() - from.getZ())));
     }
 
     static List<BlockPos> round(List<BlockPos> path) {
@@ -75,8 +78,7 @@ final class CountyRoadCurves {
             BlockPos a = path.get(i - 1), b = path.get(i), c = path.get(i + 1);
             double before = distance(a, b), after = distance(b, c);
             double radius = Math.min(maxRadius, Math.min(before, after) * .36);
-            double dot = (b.getX() - a.getX()) * (c.getX() - b.getX())
-                    + (b.getZ() - a.getZ()) * (c.getZ() - b.getZ());
+            double dot = (b.getX() - a.getX()) * (c.getX() - b.getX()) + (b.getZ() - a.getZ()) * (c.getZ() - b.getZ());
             if (radius < 2 || dot > .975 * before * after) {
                 append(rounded, b);
                 continue;
@@ -88,8 +90,7 @@ final class CountyRoadCurves {
             int steps = Math.clamp((int) Math.ceil(radius / 2), 2, 7);
             for (int step = 0; step <= steps; step++) {
                 double t = (double) step / steps, u = 1 - t;
-                append(rounded, new BlockPos((int) Math.round(u * u * startX + 2 * u * t * b.getX() + t * t * endX), 0,
-                        (int) Math.round(u * u * startZ + 2 * u * t * b.getZ() + t * t * endZ)));
+                append(rounded, new BlockPos((int) Math.round(u * u * startX + 2 * u * t * b.getX() + t * t * endX), 0, (int) Math.round(u * u * startZ + 2 * u * t * b.getZ() + t * t * endZ)));
             }
         }
         append(rounded, path.getLast());

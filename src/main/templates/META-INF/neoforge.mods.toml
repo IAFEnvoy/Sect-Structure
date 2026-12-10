@@ -7,14 +7,14 @@ displayName="${mod_name}" #mandatory
 logoFile="logo.png"
 authors="IAFEnvoy"
 description='''
-Add cultivation-style sect structures and dimensions.
+Explore the Cultivation Realm and its sects, county towns, and continent charts.
 '''
 
 [[mixins]]
 config="${mod_id}.mixins.json"
 
-#[[accessTransformers]]
-#file="META-INF/accesstransformer.cfg"
+[[accessTransformers]]
+file="META-INF/accesstransformer.cfg"
 
 [[dependencies.${mod_id}]] #optional
 modId="neoforge" #mandatory

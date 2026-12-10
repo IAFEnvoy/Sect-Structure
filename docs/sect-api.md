@@ -21,6 +21,6 @@ if (realm != null) {
 
 The future supplies an immutable snapshot. The first request surveys the continent in the background, and completion runs on the server thread. Use a callback and handle exceptional completion if the request queue is full or the server stops. Unknown continents and other dimensions return an empty list. Queries do not load chunks.
 
-Each `SectInfo` contains a tier, continent, world position, status and the same paired name as the chart. Read `name().zh()` or `name().en()` to generate text in either language. The directory assigns names unique in each language across all sect tiers on that continent and saves them by ID. Use only `GENERATED` entries for reports about confirmed sects, or include `PLANNED` entries for rumors about unexplored areas.
+Each `SectInfo` contains a tier, continent, world position, status and the same localized name as the chart. Use `name().localized(language)` to select a language with English fallback, or use `name().translations()` to access the available strings. The directory resolves name collisions using the world's saved naming vocabulary and saves the selected terms by ID. Use `GENERATED` entries for reports about confirmed sects, or include `PLANNED` entries for rumors about unexplored areas.
 
 Use `id()` as the key for references within a save. It contains the registered structure ID and the primary start chunk. The ID and name are preserved when the map moves a marker to its generated position. The current retreat layout has a plaza, gate, and hall and is registered as `sect:small`.

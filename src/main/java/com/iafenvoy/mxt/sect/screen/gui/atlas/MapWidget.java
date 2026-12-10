@@ -4,6 +4,7 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.*;
+import com.iafenvoy.mxt.sect.atlas.storage.AtlasBiomeSurvey;
 import com.iafenvoy.mxt.sect.config.AtlasDisplaySettings.Element;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
@@ -41,7 +42,18 @@ final class MapWidget {
     private record Key(long position, int kind) {
     }
 
-    private record PlacedMarker(AtlasMarker marker, int x, int y, int clearance) {
+    private record PlacedMarker(AtlasMarker marker, int x, int y, int clearance) implements Comparable<PlacedMarker> {
+        @Override
+        public int compareTo(PlacedMarker other) {
+            int order = Boolean.compare(this.marker.estimated(), other.marker.estimated());
+            if (order != 0) return order;
+            order = Integer.compare(this.priority(), other.priority());
+            return order != 0 ? order : Long.compare(this.marker.root(), other.marker.root());
+        }
+
+        private int priority() {
+            return this.marker.kind() == AtlasMarker.VILLAGE ? 0 : -this.marker.displayKind();
+        }
     }
 
     private record Direction(AtlasNeighbor neighbor, int x, int y, float rotation) {
@@ -90,10 +102,10 @@ final class MapWidget {
 
     MapWidget(AtlasSheet sheet, byte[] pixels, String language, @Nullable View view) {
         this.sheet = sheet;
-        this.pixels = pixels;
+        this.pixels = AtlasInk.smoothDomainPixels(pixels);
         this.language = language;
-        this.domainAnchors = MapLabelLayout.domains(pixels, sheet.domains().size());
-        this.borders = new AtlasBorders(pixels);
+        this.domainAnchors = MapLabelLayout.domains(this.pixels, sheet.domains().size());
+        this.borders = new AtlasBorders(this.pixels);
         this.fitLand();
         if (view != null && view.id().equals(sheet.id())) {
             this.u = view.u();
@@ -221,7 +233,8 @@ final class MapWidget {
     }
 
     void survey(int tile, byte[] samples) {
-        if (tile >= 0 && tile < 256 && samples.length == 1024)
+        if (tile >= 0 && tile < AtlasBiomeSurvey.TILES * AtlasBiomeSurvey.TILES
+                && samples.length == AtlasBiomeSurvey.SIDE * AtlasBiomeSurvey.SIDE)
             this.surveys.put(tile, samples);
     }
 
@@ -629,9 +642,7 @@ final class MapWidget {
             if (pin) pins.add(m);
             else candidates.add(new PlacedMarker(m, x, z, county ? 8 : 6));
         }
-        candidates.sort(Comparator.comparing((PlacedMarker pos) -> pos.marker().estimated())
-                .thenComparingInt(pos -> pos.marker().kind() == AtlasMarker.VILLAGE ? 0 : -pos.marker().displayKind())
-                .thenComparingLong(pos -> pos.marker().root()));
+        Collections.sort(candidates);
         List<PlacedMarker> placed = new ArrayList<>();
         for (PlacedMarker candidate : candidates) {
             if (placed.stream().anyMatch(other -> {
@@ -742,8 +753,11 @@ final class MapWidget {
         } else if (this.domainNamesVisible()) {
             name = Component.literal(domain.localized(this.language));
         }
-        byte[] tile = this.surveys.get((pz / 32) * 16 + px / 32);
-        int biomeIndex = tile == null ? 0 : tile[(pz % 32) * 32 + px % 32];
+        int sx = px * AtlasBiomeSurvey.WIDTH / ContinentCartography.WIDTH;
+        int sz = pz * AtlasBiomeSurvey.WIDTH / ContinentCartography.WIDTH;
+        int side = AtlasBiomeSurvey.SIDE;
+        byte[] tile = this.surveys.get((sz / side) * AtlasBiomeSurvey.TILES + sx / side);
+        int biomeIndex = tile == null ? 0 : tile[(sz % side) * side + sx % side];
         Identifier biome = biomeIndex > 0 && biomeIndex <= this.sheet.biomes().size() ? this.sheet.biomes().get(biomeIndex - 1) : null;
         return new PlaceDetails(name, biome, domain != null && owner - ContinentCartography.FIRST_DOMAIN == hoveredDomain);
     }

@@ -1,7 +1,8 @@
 package com.iafenvoy.mxt.sect.item;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasService;
+import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +24,13 @@ public final class ContinentMapItem extends Item {
     }
 
     @Override
+    public @NonNull Component getName(@NonNull ItemStack stack) {
+        AtlasName name = stack.get(SectDataComponents.ATLAS_NAME);
+        return name == null ? super.getName(stack) : Component.translatable("atlas.sect.named_chart", name.displayName());
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override
     public void appendHoverText(ItemStack stack, @NonNull TooltipContext context, @NonNull TooltipDisplay display, @NonNull Consumer<Component> lines, @NonNull TooltipFlag flags) {
         ContinentId id = stack.get(SectDataComponents.CONTINENT);
         if (id != null && display.shows(SectDataComponents.CONTINENT.get()))
@@ -31,7 +39,8 @@ public final class ContinentMapItem extends Item {
 
     @Override
     public @NonNull InteractionResult use(@NonNull Level level, @NonNull Player player, @NonNull InteractionHand hand) {
-        if (player instanceof ServerPlayer serverPlayer) AtlasService.use(serverPlayer, player.getItemInHand(hand));
+        if (player instanceof ServerPlayer serverPlayer)
+            ContinentMapService.use(serverPlayer, player.getItemInHand(hand));
         return InteractionResult.SUCCESS;
     }
 }

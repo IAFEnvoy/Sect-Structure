@@ -16,8 +16,6 @@ import java.util.*;
 public final class SectClusters {
     private static final int CENTER_SPACING = 2544, MEMBER_REACH = 1170, CELL = 2048;
     private static final int COUNTY_BELT_WIDTH = 960;
-    private static final Comparator<Candidate> ORDER = Comparator.comparing(Candidate::tier)
-            .thenComparingInt(c -> c.root().x()).thenComparingInt(c -> c.root().z());
 
     public record Proposal(Candidate candidate, double chance, boolean passedDensityRoll) {
     }
@@ -55,7 +53,7 @@ public final class SectClusters {
             this.options = new PriorityQueue<>(Comparator.comparingDouble((Proposal p) -> {
                 double roll = (hash(seed, p.candidate) >>> 11) * 0x1.0p-53;
                 return -Math.log1p(-roll) / p.chance * (1 + square(this.center, p.candidate.position()) / (MEMBER_REACH * (double) MEMBER_REACH));
-            }).thenComparing(p -> p.candidate, ORDER));
+            }).thenComparing(Proposal::candidate));
         }
 
         void add(Map<Tier, Integer> budget, Set<ChunkPos> used, List<Candidate> campuses) {
@@ -94,7 +92,7 @@ public final class SectClusters {
         ArrayList<Group> groups = new ArrayList<>();
         Map<Long, List<Group>> centers = new HashMap<>();
         Set<ChunkPos> used = new HashSet<>();
-        List<Candidate> campuses = large.stream().sorted(ORDER.reversed()).toList();
+        List<Candidate> campuses = large.stream().sorted(Comparator.reverseOrder()).toList();
         for (Candidate campus : campuses) {
             if (!used.add(campus.root())) continue;
             Group nearest = nearby(centers, campus.position(), 680).stream().filter(g -> g.members.size() < cap)
@@ -105,14 +103,14 @@ public final class SectClusters {
 
         Map<Tier, Integer> budget = new EnumMap<>(Tier.class);
         List<Candidate> anchors = local.stream().filter(Proposal::passedDensityRoll).map(Proposal::candidate)
-                .sorted(Comparator.comparingLong((Candidate c) -> hash(seed ^ 0x455ef2361d2645b7L, c)).thenComparing(ORDER)).toList();
+                .sorted(Comparator.comparingLong((Candidate c) -> hash(seed ^ 0x455ef2361d2645b7L, c)).thenComparing(Comparator.naturalOrder())).toList();
         anchors.forEach(c -> budget.merge(c.tier(), 1, Integer::sum));
         double typical = Math.min(cap, 2.6 + Math.max(0, cap - 4) * .45);
         int target = (int) Math.ceil((campuses.size() + anchors.size()) / typical);
         for (Candidate anchor : anchors) {
             if (groups.size() >= target) break;
-            if (used.contains(anchor.root()) || budget.getOrDefault(anchor.tier(), 0) == 0
-                    || !nearby(centers, anchor.position(), CENTER_SPACING).isEmpty()) continue;
+            if (used.contains(anchor.root()) || budget.getOrDefault(anchor.tier(), 0) == 0 || !nearby(centers, anchor.position(), CENTER_SPACING).isEmpty())
+                continue;
             addGroup(groups, centers, new Group(anchor, seed));
             used.add(anchor.root());
             budget.merge(anchor.tier(), -1, Integer::sum);
@@ -194,7 +192,8 @@ public final class SectClusters {
         for (int z = cell(pos.getZ() - radius); z <= cell(pos.getZ() + radius); z++)
             for (int x = cell(pos.getX() - radius); x <= cell(pos.getX() + radius); x++)
                 for (Group group : index.getOrDefault(ChunkPos.pack(x, z), List.of()))
-                    if (square(group.center, pos) < radius * (double) radius) result.add(group);
+                    if (square(group.center, pos) < radius * radius)
+                        result.add(group);
         return result;
     }
 

@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
@@ -82,7 +81,7 @@ public final class AtlasSettlementPlan extends SavedData {
     }
 
     public static SavedDataType<AtlasSettlementPlan> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/settlements_v1_" + id.x() + "_" + id.z() + suffix),
+        return new SavedDataType<>(id.storageId("settlements" + suffix + "_v1"),
                 () -> new AtlasSettlementPlan(new Plan(List.of(), CountyRoads.Preview.EMPTY, CountyRoads.PLAN_VERSION, SectRetreats.PLACEMENT_VERSION),
                         List.of(), List.of(), List.of(), List.of()), CODEC);
     }

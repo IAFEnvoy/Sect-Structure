@@ -2,6 +2,9 @@
   "feature": "sect:blessed_grotto",
   "placement": [
     {
+      "type": "sect:cultivation_realm"
+    },
+    {
       "type": "minecraft:rarity_filter",
       "chance": 96
     },

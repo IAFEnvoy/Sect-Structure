@@ -2,6 +2,9 @@
   "feature": "minecraft:dripstone_cluster",
   "placement": [
     {
+      "type": "sect:cultivation_realm"
+    },
+    {
       "type": "minecraft:count",
       "count": {
         "type": "minecraft:uniform",

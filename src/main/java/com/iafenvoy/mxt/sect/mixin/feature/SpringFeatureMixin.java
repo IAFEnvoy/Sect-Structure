@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.mixin.feature;
 
 import com.iafenvoy.mxt.sect.world.road.SectPaving;
+import com.iafenvoy.mxt.sect.world.structure.StructureProtection;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.WorldGenRegion;
@@ -23,7 +24,7 @@ public abstract class SpringFeatureMixin {
 
     @Inject(method = "place", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/WorldGenLevel;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"), cancellable = true)
     private void sect$keepSpringsOffPaving(FeaturePlaceContext<SpringConfiguration> context, CallbackInfoReturnable<Boolean> callback) {
-        if (!(context.level() instanceof WorldGenRegion region)) return;
+        if (!(context.level() instanceof WorldGenRegion region) || !StructureProtection.applies(region)) return;
         BlockPos source = context.origin();
         if (SectPaving.inClearance(region, source, PAVING_PROTECTION_HEIGHT)) {
             callback.setReturnValue(false);
@@ -31,7 +32,7 @@ public abstract class SpringFeatureMixin {
         }
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             BlockPos outlet = source.relative(direction);
-            if (region.isEmptyBlock(outlet) && SectPaving.inClearance(region, outlet, PAVING_PROTECTION_HEIGHT)) {
+            if (SectPaving.inClearance(region, outlet, PAVING_PROTECTION_HEIGHT) && region.isEmptyBlock(outlet)) {
                 callback.setReturnValue(false);
                 return;
             }

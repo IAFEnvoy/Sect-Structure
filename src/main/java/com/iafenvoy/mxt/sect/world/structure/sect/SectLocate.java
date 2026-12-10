@@ -1,28 +1,22 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
-import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacementLinks.Link;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import org.jspecify.annotations.Nullable;
 
-import java.util.*;
-import java.util.concurrent.CompletableFuture;
-import java.util.function.Predicate;
-import java.util.function.Supplier;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
 
 public final class SectLocate {
-    private static final int LOOKAHEAD = Math.clamp(Runtime.getRuntime().availableProcessors(), 2, 16);
-    private static final ScopedValue<Search> ACTIVE = ScopedValue.newInstance();
-
     private SectLocate() {
     }
 
@@ -33,74 +27,11 @@ public final class SectLocate {
     public static @Nullable Pair<BlockPos, Holder<Structure>> findNearest(ServerLevel level, Map<RandomSpreadStructurePlacement, Set<Holder<Structure>>> placements, BlockPos origin, int maxRadius, StartCheck check) {
         Candidates candidates = new Candidates(level, origin, maxRadius);
         placements.forEach((placement, structures) -> candidates.addRing(placement, structures, 0));
-        if (placements.size() == 1) {
-            Map.Entry<RandomSpreadStructurePlacement, Set<Holder<Structure>>> entry = placements.entrySet().iterator().next();
-            if (entry.getValue().size() == 1 && !isDistrict(entry.getKey())) {
-                Search search = new Search(entry.getValue().iterator().next().value(), candidates);
-                try {
-                    return ScopedValue.where(ACTIVE, search).call(() -> {
-                        for (Start start; (start = search.next()) != null; ) {
-                            try {
-                                Pair<BlockPos, Holder<Structure>> found = check.at(start.structures(), start.placement(), start.chunk());
-                                if (found != null) return found;
-                            } finally {
-                                CompletableFuture<?> skipped = search.checks.remove(start.chunk());
-                                if (skipped != null) skipped.cancel(false);
-                            }
-                        }
-                        return null;
-                    });
-                } finally {
-                    search.checks.values().forEach(future -> future.cancel(false));
-                }
-            }
-        }
-        return find(candidates, check);
-    }
-
-    public static @Nullable Pair<BlockPos, Holder<Structure>> findInRing(ServerLevel level, SectPlacement placement, Set<Holder<Structure>> structures, ChunkPos origin, int radius, StartCheck check) {
-        Candidates candidates = new Candidates(level, origin.getMiddleBlockPosition(0), radius);
-        candidates.addRing(placement, structures, radius);
-        return find(candidates, check);
-    }
-
-    private static @Nullable Pair<BlockPos, Holder<Structure>> find(Candidates candidates, StartCheck check) {
         for (Start start; (start = candidates.next()) != null; ) {
             Pair<BlockPos, Holder<Structure>> found = check.at(start.structures(), start.placement(), start.chunk());
             if (found != null) return found;
         }
         return null;
-    }
-
-    private static boolean isDistrict(RandomSpreadStructurePlacement placement) {
-        return placement instanceof SectPlacement sect && sect.isDistrict();
-    }
-
-    public static Optional<Structure.GenerationStub> verify(Structure structure, Structure.GenerationContext context, Supplier<Optional<Structure.GenerationStub>> find, Predicate<ChunkPos> alreadyChecked) {
-        if (!supports(structure)) return find.get();
-        if (ACTIVE.isBound()) {
-            Search search = ACTIVE.get();
-            if (search.structure == structure && context.chunkPos().equals(search.current)) {
-                return search.check(context, find, alreadyChecked);
-            }
-        }
-        return verifyStart(structure, context, find);
-    }
-
-    private static Optional<Structure.GenerationStub> verifyStart(Structure structure, Structure.GenerationContext context,
-                                                                  Supplier<Optional<Structure.GenerationStub>> find) {
-        if ((structure instanceof CityStructure || structure instanceof SectJigsawStructure) && context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm
-                && context.heightAccessor() instanceof ServerLevel level) {
-            CultivationSettlements plan = realm.settlements(context.registryAccess(), level.getChunkSource().getGeneratorState());
-            Optional<CultivationSettlements.Choice> choice = structure instanceof CityStructure ? plan.county(context.chunkPos(), context.heightAccessor(), context.structureTemplateManager())
-                    : plan.sect(structure, context.chunkPos(), context.heightAccessor(), context.structureTemplateManager());
-            return choice.map(start -> new Structure.GenerationStub(start.position(), pieces -> start.pieces().pieces().forEach(pieces::addPiece)));
-        }
-        return fitted(find.get());
-    }
-
-    private static Optional<Structure.GenerationStub> fitted(Optional<Structure.GenerationStub> candidate) {
-        return candidate.filter(start -> !start.getPiecesBuilder().isEmpty());
     }
 
     @FunctionalInterface
@@ -219,40 +150,4 @@ public final class SectLocate {
         }
     }
 
-    private static final class Search {
-        private final Structure structure;
-        private final Candidates candidates;
-        private final ArrayDeque<Start> upcoming = new ArrayDeque<>();
-        private final Map<ChunkPos, CompletableFuture<Optional<Structure.GenerationStub>>> checks = new HashMap<>();
-        private @Nullable ChunkPos current;
-
-        private Search(Structure structure, Candidates candidates) {
-            this.structure = structure;
-            this.candidates = candidates;
-        }
-
-        private @Nullable Start next() {
-            Start start = this.upcoming.isEmpty() ? this.candidates.next() : this.upcoming.removeFirst();
-            this.current = start == null ? null : start.chunk();
-            return start;
-        }
-
-        private Optional<Structure.GenerationStub> check(Structure.GenerationContext context, Supplier<Optional<Structure.GenerationStub>> find, Predicate<ChunkPos> alreadyChecked) {
-            while (this.upcoming.size() < LOOKAHEAD) {
-                Start start = this.candidates.next();
-                if (start == null) break;
-                this.upcoming.addLast(start);
-                ChunkPos chunk = start.chunk();
-                if (alreadyChecked.test(chunk)) continue;
-                this.checks.put(chunk, CompletableFuture.supplyAsync(() -> {
-                    Structure.GenerationContext candidate = new Structure.GenerationContext(context.registryAccess(), context.chunkGenerator(),
-                            context.biomeSource(), context.randomState(), context.structureTemplateManager(), context.seed(),
-                            chunk, context.heightAccessor(), context.validBiome());
-                    return verifyStart(this.structure, candidate, () -> this.structure.findValidGenerationPoint(candidate));
-                }, Util.backgroundExecutor().forName("sect_locate")));
-            }
-            CompletableFuture<Optional<Structure.GenerationStub>> ready = this.checks.remove(context.chunkPos());
-            return ready == null ? verifyStart(this.structure, context, find) : ready.join();
-        }
-    }
 }

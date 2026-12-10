@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas.storage;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
 import com.mojang.serialization.Codec;
@@ -25,7 +24,7 @@ public final class AtlasAnnotations extends SavedData {
     }
 
     public static SavedDataType<AtlasAnnotations> type(ContinentId id, String seedSuffix) {
-        return new SavedDataType<>(Sect.id("atlas/marks_" + id.x() + "_" + id.z() + id.storageSuffix() + seedSuffix), AtlasAnnotations::new, CODEC);
+        return new SavedDataType<>(id.storageId("marks" + seedSuffix + "_v1"), AtlasAnnotations::new, CODEC);
     }
 
     public boolean update(AtlasMarker m) {

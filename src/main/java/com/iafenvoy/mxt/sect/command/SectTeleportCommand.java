@@ -44,14 +44,12 @@ public final class SectTeleportCommand {
     }
 
     public static void register(RegisterCommandsEvent event) {
-        event.getDispatcher().register(Commands.literal("sect").then(Commands.literal("tp")
+        event.getDispatcher().register(Commands.literal(Sect.MOD_ID).then(Commands.literal("tp")
                 .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.argument("dimension", DimensionArgument.dimension())
-                        .executes(context -> teleport(context.getSource(), DimensionArgument.getDimension(context, "dimension"),
-                                List.of(context.getSource().getPlayerOrException())))
+                        .executes(context -> teleport(context.getSource(), DimensionArgument.getDimension(context, "dimension"), List.of(context.getSource().getPlayerOrException())))
                         .then(Commands.argument("players", EntityArgument.players())
-                                .executes(context -> teleport(context.getSource(), DimensionArgument.getDimension(context, "dimension"),
-                                        EntityArgument.getPlayers(context, "players")))))));
+                                .executes(context -> teleport(context.getSource(), DimensionArgument.getDimension(context, "dimension"), EntityArgument.getPlayers(context, "players")))))));
     }
 
     private static int teleport(CommandSourceStack source, ServerLevel level, Collection<ServerPlayer> players) throws CommandSyntaxException {
@@ -61,17 +59,16 @@ public final class SectTeleportCommand {
         CompletableFuture<Void> pending = CompletableFuture.completedFuture(null);
         for (ServerPlayer player : players) {
             BlockPos origin = level.getWorldBorder().clampToBounds(player.blockPosition());
-            pending = pending.thenCompose(ignored -> findLanding(level, player, plan, origin))
-                    .handleAsync((landing, failure) -> {
-                        if (failure != null)
-                            Sect.LOGGER.warn("Failed to find a landing in {}", level.dimension().identifier(), failure);
-                        String dimension = level.dimension().identifier().toString();
-                        if (landing == null || !tryTeleport(level, player, landing))
-                            source.sendFailure(text("no_landing", player.getDisplayName(), dimension));
-                        else source.sendSuccess(() -> text("success", player.getDisplayName(), dimension,
-                                landing.getX(), landing.getY(), landing.getZ()), false);
-                        return null;
-                    }, source.getServer());
+            pending = pending.thenCompose(ignored -> findLanding(level, player, plan, origin)).handleAsync((landing, failure) -> {
+                if (failure != null)
+                    Sect.LOGGER.warn("Failed to find a landing in {}", level.dimension().identifier(), failure);
+                String dimension = level.dimension().identifier().toString();
+                if (landing == null || !tryTeleport(level, player, landing))
+                    source.sendFailure(text("no_landing", player.getDisplayName(), dimension));
+                else
+                    source.sendSuccess(() -> text("success", player.getDisplayName(), dimension, landing.getX(), landing.getY(), landing.getZ()), false);
+                return null;
+            }, source.getServer());
         }
         return players.size();
     }
@@ -80,8 +77,7 @@ public final class SectTeleportCommand {
         if (!canTeleport(player)) return CompletableFuture.completedFuture(null);
         CultivationRealmPlan.Column column = plan.sample(origin.getX(), origin.getZ());
         if (column.domain() < 0 && !column.island()) return findMainlandLanding(level, player, plan, origin);
-        return findLanding(level, player, List.of(origin), 0).thenCompose(landing -> landing == null && canTeleport(player)
-                ? findMainlandLanding(level, player, plan, origin) : CompletableFuture.completedFuture(landing));
+        return findLanding(level, player, List.of(origin), 0).thenCompose(landing -> landing == null && canTeleport(player) ? findMainlandLanding(level, player, plan, origin) : CompletableFuture.completedFuture(landing));
     }
 
     private static CompletableFuture<BlockPos> findMainlandLanding(ServerLevel level, ServerPlayer player, CultivationRealmPlan plan, BlockPos origin) {
@@ -116,19 +112,18 @@ public final class SectTeleportCommand {
                 anchors.add(pos);
             if (anchors.size() - count >= MAINLAND_LIMIT) break;
         }
-        if (anchors.size() == count && level.getWorldBorder().isWithinBounds(start)
-                && site.equals(plan.mainlandAt(start.getX(), start.getZ()))) anchors.add(start);
+        if (anchors.size() == count && level.getWorldBorder().isWithinBounds(start) && site.equals(plan.mainlandAt(start.getX(), start.getZ())))
+            anchors.add(start);
     }
 
     private static CompletableFuture<BlockPos> findLanding(ServerLevel level, ServerPlayer player, List<BlockPos> anchors, int index) {
         if (index == anchors.size() || !canTeleport(player)) return CompletableFuture.completedFuture(null);
         BlockPos anchor = anchors.get(index);
-        return level.getChunkSource().addTicketAndLoadWithRadius(TicketType.SPAWN_SEARCH, ChunkPos.containing(anchor), 1)
-                .thenComposeAsync(ignored -> {
-                    if (!canTeleport(player)) return CompletableFuture.completedFuture(null);
-                    BlockPos pos = safeSurface(level, player, anchor);
-                    return pos == null ? findLanding(level, player, anchors, index + 1) : CompletableFuture.completedFuture(pos);
-                }, level.getServer());
+        return level.getChunkSource().addTicketAndLoadWithRadius(TicketType.SPAWN_SEARCH, ChunkPos.containing(anchor), 1).thenComposeAsync(ignored -> {
+            if (!canTeleport(player)) return CompletableFuture.completedFuture(null);
+            BlockPos pos = safeSurface(level, player, anchor);
+            return pos == null ? findLanding(level, player, anchors, index + 1) : CompletableFuture.completedFuture(pos);
+        }, level.getServer());
     }
 
     private static boolean canTeleport(ServerPlayer player) {

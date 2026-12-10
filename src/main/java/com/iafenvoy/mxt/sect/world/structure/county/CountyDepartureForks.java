@@ -32,7 +32,14 @@ final class CountyDepartureForks {
             if (incoming.size() < 2) return;
             // A branch beyond an existing Y inherits its stem's county. Keep that junction attached when
             // a separate road from the county cuts across the branch.
-            record Approach(List<BlockPos> chain, boolean fromTown, double cost) {
+            record Approach(List<BlockPos> chain, boolean fromTown, double cost) implements Comparable<Approach> {
+                @Override
+                public int compareTo(Approach other) {
+                    int order = Boolean.compare(other.fromTown, this.fromTown);
+                    if (order != 0) return order;
+                    order = Double.compare(other.cost, this.cost);
+                    return order != 0 ? order : other.chain.get(1).compareTo(this.chain.get(1));
+                }
             }
             List<Approach> approaches = new ArrayList<>();
             for (Arrival arrival : incoming.values()) {
@@ -48,7 +55,7 @@ final class CountyDepartureForks {
                 }
                 approaches.add(new Approach(chain, Objects.equals(nodes.get(tip), town), arrival.prefixCost(cost)));
             }
-            approaches.sort(Comparator.comparing(Approach::fromTown).thenComparingDouble(Approach::cost).thenComparing(a -> a.chain().get(1)).reversed());
+            Collections.sort(approaches);
             for (int i = 0; i + 1 < approaches.size(); i++) {
                 if (neighbors.get(junction).size() < 3) break;
                 List<BlockPos> chain = approaches.get(i).chain();

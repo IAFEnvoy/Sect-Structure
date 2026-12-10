@@ -1,0 +1,60 @@
+{
+  "prefixes": [
+    "sect:jade_qing",
+    "sect:willow",
+    "sect:locust",
+    "sect:apricot",
+    "sect:peach",
+    "sect:mulberry",
+    "sect:maple",
+    "sect:pine",
+    "sect:rice",
+    "sect:wheat",
+    "sect:millet",
+    "sect:bamboo",
+    "sect:plum",
+    "sect:stone_shi",
+    "sect:ochre_huang",
+    "sect:white",
+    "sect:red",
+    "sect:frost",
+    "sect:cloud",
+    "sect:deer",
+    "sect:egret",
+    "sect:swallow",
+    "sect:brook",
+    "sect:reed"
+  ],
+  "roots": [
+    "sect:bend",
+    "sect:pond",
+    "sect:weir",
+    "sect:farm",
+    "sect:lane",
+    "sect:furrow",
+    "sect:field",
+    "sect:ridge_long",
+    "sect:bridge",
+    "sect:ford",
+    "sect:mouth",
+    "sect:slope",
+    "sect:hill_gang",
+    "sect:saddle",
+    "sect:gully",
+    "sect:hollow",
+    "sect:rill",
+    "sect:bank",
+    "sect:creek",
+    "sect:rise_ling_ridge",
+    "sect:ledge",
+    "sect:flat",
+    "sect:inlet",
+    "sect:well"
+  ],
+  "suffixes": [
+    {
+      "term": "sect:village",
+      "weight": 1
+    }
+  ]
+}

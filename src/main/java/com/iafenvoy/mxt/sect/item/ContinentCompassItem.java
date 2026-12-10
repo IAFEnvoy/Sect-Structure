@@ -3,10 +3,12 @@ package com.iafenvoy.mxt.sect.item;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
-import com.iafenvoy.mxt.sect.atlas.AtlasService;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNamingData;
+import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
+import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import net.minecraft.core.BlockPos;
@@ -32,7 +34,6 @@ import net.minecraft.world.level.Level;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -41,17 +42,18 @@ import java.util.function.Consumer;
  */
 public final class ContinentCompassItem extends Item {
     private static final int UPDATE_INTERVAL = 20;
-
-    private record Reading(CultivationRealmPlan plan, int x, int z, @Nullable Site target) {
-    }
-
     private static final Cache<ServerPlayer, Reading> NEAREST = CacheBuilder.newBuilder().weakKeys().build();
-
     private final boolean automatic;
 
     public ContinentCompassItem(Properties properties, boolean automatic) {
         super(properties);
         this.automatic = automatic;
+    }
+
+    @Override
+    public @NonNull Component getName(@NonNull ItemStack stack) {
+        AtlasName name = stack.get(SectDataComponents.ATLAS_NAME);
+        return name == null ? super.getName(stack) : text("named", name.displayName());
     }
 
     @Override
@@ -67,15 +69,15 @@ public final class ContinentCompassItem extends Item {
             player.sendOverlayMessage(text("bound_dimension", id.dimension().identifier().toString()));
             return;
         }
-        if (!AtlasService.supported(level)) {
+        if (!CultivationRealmChunkGenerator.supports(level)) {
             player.sendOverlayMessage(text("wrong_dimension"));
             return;
         }
-        CultivationRealmPlan plan = AtlasService.plan(level);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(level);
         boolean binding = !this.automatic && id == null;
         int x = player.getBlockX(), z = player.getBlockZ();
         Site site = this.automatic ? nearest(player, plan, x, z)
-                : binding ? AtlasService.nearbyContinent(x, z, plan) : boundSite(plan, id);
+                : binding ? ContinentMapService.nearbyContinent(x, z, plan) : boundSite(plan, id);
         if (site == null) {
             setTarget(stack, level.dimension(), null);
             player.sendOverlayMessage(text(this.automatic ? "no_neighbor" : binding ? "no_continent" : "missing"));
@@ -84,13 +86,14 @@ public final class ContinentCompassItem extends Item {
         setTarget(stack, level.dimension(), site);
         AtlasName name = continentName(level, site, plan);
         if (!this.automatic) nameCompass(stack, name);
+        String localizedName = name.localized(player.clientInformation().language());
         if (binding) {
             stack.set(SectDataComponents.CONTINENT, ContinentId.of(site, level.dimension()));
             level.playSound(null, player.blockPosition(), SoundEvents.LODESTONE_COMPASS_LOCK, SoundSource.PLAYERS, 1, 1);
-            player.sendOverlayMessage(text("bound", name.zh(), name.en()));
+            player.sendOverlayMessage(text("bound", localizedName));
         } else {
             long distance = Math.round(Math.hypot(player.getX() - (site.centerX() + .5), player.getZ() - (site.centerZ() + .5)));
-            player.sendOverlayMessage(text("target", name.zh(), name.en(), distance));
+            player.sendOverlayMessage(text("target", localizedName, distance));
         }
     }
 
@@ -98,19 +101,19 @@ public final class ContinentCompassItem extends Item {
     public void inventoryTick(@NonNull ItemStack stack, @NonNull ServerLevel level, @NonNull Entity owner, @Nullable EquipmentSlot slot) {
         if (!(owner instanceof ServerPlayer player)) return;
         if (this.automatic) {
-            if (!AtlasService.supported(level)) setTarget(stack, level.dimension(), null);
+            if (!CultivationRealmChunkGenerator.supports(level)) setTarget(stack, level.dimension(), null);
             else if ((level.getGameTime() + player.getId()) % UPDATE_INTERVAL == 0)
-                setTarget(stack, level.dimension(), nearest(player, AtlasService.plan(level), player.getBlockX(), player.getBlockZ()));
+                setTarget(stack, level.dimension(), nearest(player, CultivationRealmTerrain.plan(level), player.getBlockX(), player.getBlockZ()));
             return;
         }
         if ((level.getGameTime() + player.getId()) % UPDATE_INTERVAL != 0) return;
         ContinentId id = stack.get(SectDataComponents.CONTINENT);
         ServerLevel targetLevel = id == null ? level : level.getServer().getLevel(id.dimension());
-        if (!AtlasService.supported(targetLevel)) {
+        if (!CultivationRealmChunkGenerator.supports(targetLevel)) {
             setTarget(stack, level.dimension(), null);
             return;
         }
-        CultivationRealmPlan plan = AtlasService.plan(targetLevel);
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(targetLevel);
         Site site = boundSite(plan, id);
         setTarget(stack, targetLevel.dimension(), site);
         if (site != null) nameCompass(stack, continentName(targetLevel, site, plan));
@@ -142,25 +145,29 @@ public final class ContinentCompassItem extends Item {
     }
 
     private static AtlasName continentName(ServerLevel level, Site site, CultivationRealmPlan plan) {
-        return AtlasNamingData.get(level).continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan);
+        return AtlasNaming.get(level).continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan);
     }
 
     private static void nameCompass(ItemStack stack, AtlasName name) {
-        Component label = text("named", name.zh(), name.en());
-        if (!Objects.equals(stack.get(DataComponents.ITEM_NAME), label)) stack.set(DataComponents.ITEM_NAME, label);
+        if (!name.equals(stack.get(SectDataComponents.ATLAS_NAME))) stack.set(SectDataComponents.ATLAS_NAME, name);
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public void appendHoverText(@NonNull ItemStack stack, @NonNull TooltipContext context, @NonNull TooltipDisplay display, @NonNull Consumer<Component> lines, @NonNull TooltipFlag flags) {
         if (this.automatic) lines.accept(text("auto_hint"));
         else if (!stack.has(SectDataComponents.CONTINENT)) lines.accept(text("bind_hint"));
         else if (display.shows(SectDataComponents.CONTINENT.get())) {
             ContinentId id = stack.get(SectDataComponents.CONTINENT);
-            lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z(), id.dimension().identifier().toString()));
+            if (id != null)
+                lines.accept(Component.translatable("atlas.sect.bound", id.x(), id.z(), id.dimension().identifier().toString()));
         }
     }
 
     private static Component text(String key, Object... arguments) {
         return Component.translatable("compass.sect." + key, arguments);
+    }
+
+    private record Reading(CultivationRealmPlan plan, int x, int z, @Nullable Site target) {
     }
 }

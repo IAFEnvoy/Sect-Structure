@@ -2,6 +2,10 @@ package com.iafenvoy.mxt.sect.world.dimension.geography;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Outlet;
+import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Point;
+import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Segment;
+import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Station;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.world.level.ChunkPos;
@@ -16,94 +20,80 @@ import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPl
 import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.smooth;
 
 /**
- * Terrain and surface water share these profiles. DomainGrid uses the coarse main river.
+ * The atlas, terrain and placed water all sample the same river network.
  */
 final class CultivationWaters {
-    private static final int STREAM_CELL = 128, STREAM_MARGIN = 42;
+    private static final int STREAM_CELL = 128, STREAM_MARGIN = 124;
     private static final int POND_CELL = 1664, POND_MARGIN = 236;
     private static final double SPRING_BANK_END = 1.85;
-    private static final int MOUTH_APPROACH = 144, MOUTH_TAPER_START = 224, MOUTH_REACH = 384;
+    private static final int MOUTH_APPROACH = 144, MOUTH_REACH = 152;
     private static final double MOUTH_DEPTH = 12.5;
-    static final int MAX_RIVER_LEVEL = SEA + 16;
     private final CultivationRealmPlan.Continent land;
     private final long seed;
-    private final double head, outlet;
-    private final int outletLevel, headLevel;
-    private final boolean hasMainSpring;
-    private final List<Tributary> streams;
+    final RiverDrainage.Network network;
     private final List<Pond> springs;
     private final Long2ObjectOpenHashMap<List<Segment>> streamIndex = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<List<Pond>> springIndex = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<List<Outlet>> outletIndex = new Long2ObjectOpenHashMap<>();
     private final Cache<Long, Optional<Pond>> ponds = CacheBuilder.newBuilder().maximumSize(4096).build();
 
-    CultivationWaters(CultivationRealmPlan.Continent land, long seed) {
+    CultivationWaters(CultivationRealmPlan.Continent land, long seed, RiverDrainage.Network network) {
         this.land = land;
         this.seed = seed;
-        this.head = this.findHead();
-        this.outlet = this.findOutlet();
-        Point mouth = land.riverPoint(this.outlet, land.channel(this.outlet));
-        this.outletLevel = land.mainland.isLake((int) Math.round(mouth.x), (int) Math.round(mouth.z)) ? CultivationRealmPlan.INLAND_LAKE_LEVEL : SEA;
-        Point source = land.riverPoint(this.head, land.channel(this.head));
-        this.hasMainSpring = land.coast(source.x, source.z) >= 64;
-        this.headLevel = this.hasMainSpring ? this.springLevel(source, 31, this.outletLevel, SEA + 12) : this.outletLevel;
-        this.streams = this.placeStreams(new Random(seed));
-        ArrayList<Pond> springs = new ArrayList<>();
-        if (this.hasMainSpring) springs.add(spring(source, this.headLevel, 31, land.phase));
-        for (Tributary stream : this.streams) {
-            List<Point> points = stream.points();
-            springs.add(spring(points.getLast(), stream.sourceLevel(), 13, land.phase + points.getLast().x / 121));
-            for (int i = 1; i < points.size(); i++)
-                this.index(new Segment(points.get(i - 1), points.get(i), i - 1, points.size() - 1,
-                        stream.mouthLevel(), stream.sourceLevel()));
+        this.network = network;
+        RiverDrainage.fitLevels(network, land);
+        for (Segment segment : this.network.segments())
+            index(this.streamIndex, segment, segment.low().point, segment.high().point, STREAM_MARGIN);
+        for (Outlet outlet : this.network.outlets()) {
+            if (outlet.level() != SEA) continue;
+            Point p = outlet.shore();
+            index(this.outletIndex, outlet, p, new Point(p.x() + outlet.dx() * MOUTH_REACH, p.z() + outlet.dz() * MOUTH_REACH), 96);
         }
-        for (Pond spring : springs) {
-            int reach = (int) Math.ceil(spring.reach());
-            for (int z = Math.floorDiv(spring.z - reach, STREAM_CELL); z <= Math.floorDiv(spring.z + reach, STREAM_CELL); z++)
-                for (int x = Math.floorDiv(spring.x - reach, STREAM_CELL); x <= Math.floorDiv(spring.x + reach, STREAM_CELL); x++)
-                    this.springIndex.computeIfAbsent(ChunkPos.pack(x, z), _ -> new ArrayList<>()).add(spring);
+        ArrayList<Pond> springs = new ArrayList<>();
+        for (Station source : this.network.springs()) {
+            Point p = source.point;
+            double phase = land.phase + p.x() / 121;
+            Pond spring = new Pond((int) Math.round(p.x()), (int) Math.round(p.z()), 11, 10,
+                    Math.cos(phase), Math.sin(phase), phase, source.level, 2.4, Kind.SPRING);
+            index(this.springIndex, spring, p, p, spring.reach() + 1);
+            springs.add(spring);
         }
         this.springs = List.copyOf(springs);
     }
 
-    record Point(double x, double z) {
-    }
-
-    record Tributary(List<Point> points, int mouthLevel, int sourceLevel) {
+    private static <T> void index(Long2ObjectOpenHashMap<List<T>> buckets, T value, Point a, Point b, double margin) {
+        int left = (int) Math.floor((Math.min(a.x(), b.x()) - margin) / STREAM_CELL);
+        int right = (int) Math.floor((Math.max(a.x(), b.x()) + margin) / STREAM_CELL);
+        int top = (int) Math.floor((Math.min(a.z(), b.z()) - margin) / STREAM_CELL);
+        int bottom = (int) Math.floor((Math.max(a.z(), b.z()) + margin) / STREAM_CELL);
+        for (int z = top; z <= bottom; z++)
+            for (int x = left; x <= right; x++)
+                buckets.computeIfAbsent(ChunkPos.pack(x, z), _ -> new ArrayList<>()).add(value);
     }
 
     enum Kind {
-        RIVER, SPRING, LAKE
+        RIVER, SPRING, LAKE, WATERFALL_WALL
     }
 
-    record Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal) {
+    record Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal, int fallingFrom,
+                   int wallFrom) {
+        Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal) {
+            this(bed, blend, level, kind, wet, seal, 0, 0);
+        }
+
         double floor(double ground) {
             double shaped = this.bed + (ground - this.bed) * this.blend;
+            if (this.kind == Kind.RIVER) shaped = Math.min(ground, shaped);
             return this.seal && !this.wet ? Math.max(shaped, this.level - 1) : shaped;
         }
 
         boolean pool() {
-            return this.kind != Kind.RIVER;
+            return this.kind == Kind.SPRING || this.kind == Kind.LAKE;
         }
 
         CultivationRealmPlan.WaterColumn blocks() {
-            return new CultivationRealmPlan.WaterColumn(this.wet ? (int) Math.ceil(this.bed + .5) : this.level, this.level);
-        }
-    }
-
-    private record Segment(Point from, Point to, int index, int count, int mouthLevel, int sourceLevel) {
-        double projection(int x, int z) {
-            double dx = this.to.x - this.from.x, dz = this.to.z - this.from.z;
-            return Math.clamp(((x - this.from.x) * dx + (z - this.from.z) * dz) / (dx * dx + dz * dz), 0, 1);
-        }
-
-        double distanceSquared(int x, int z, double t) {
-            double dx = this.to.x - this.from.x, dz = this.to.z - this.from.z;
-            double ix = x - (this.from.x + t * dx), iz = z - (this.from.z + t * dz);
-            return ix * ix + iz * iz;
-        }
-
-        int level(double progress) {
-            return this.mouthLevel + (int) Math.floor((this.sourceLevel - this.mouthLevel) * smooth((progress - .08) / .89));
+            return new CultivationRealmPlan.WaterColumn(this.wet ? (int) Math.ceil(this.bed + .5) : this.level,
+                    this.level, false, this.fallingFrom, this.wallFrom);
         }
     }
 
@@ -138,6 +128,7 @@ final class CultivationWaters {
         Profile meetRiver(double distance, @Nullable Profile river) {
             Profile spring = this.profile(distance);
             if (river == null) return spring;
+            if (river.fallingFrom != 0 || river.wallFrom != 0) return river;
             if (river.wet) {
                 if (!spring.wet) return river;
                 // Let the channel carry its depth through the rim, with the source pool cut into the same bed.
@@ -150,6 +141,7 @@ final class CultivationWaters {
             double springWeight = (1 - spring.blend) * smooth((river.bed - river.level + 1) / 2.5);
             double riverWeight = (1 - springWeight) * (1 - river.blend);
             double shaped = springWeight + riverWeight;
+            if (shaped == 0) return river;
             double bed = (springWeight * spring.bed + riverWeight * river.bed) / shaped;
             boolean seal = spring.seal || river.seal;
             int level = spring.seal && river.seal ? Math.max(spring.level, river.level) : spring.seal ? spring.level : river.level;
@@ -161,118 +153,7 @@ final class CultivationWaters {
         return 1 + .13 * Math.sin(3 * angle + phase) + .065 * Math.cos(5 * angle - phase);
     }
 
-    List<Tributary> streams() {
-        return this.streams;
-    }
-
-    List<Point> mainStream() {
-        int steps = Math.max(1, (int) Math.ceil((this.outlet - this.head) / 24));
-        ArrayList<Point> points = new ArrayList<>(steps + 1);
-        for (int i = 0; i <= steps; i++) {
-            double u = this.head + (this.outlet - this.head) * i / steps;
-            points.add(this.land.riverPoint(u, this.land.channel(u)));
-        }
-        return points;
-    }
-
-    private static Pond spring(Point point, int level, int radius, double phase) {
-        return new Pond((int) Math.round(point.x), (int) Math.round(point.z), radius, radius * .94,
-                Math.cos(phase), Math.sin(phase), phase, level, radius > 20 ? 4 : 2.8, Kind.SPRING);
-    }
-
-    private double findHead() {
-        double original = this.land.riverHead();
-        for (double u = original; u <= this.land.site.reach(); u += 64) {
-            Point source = this.land.riverPoint(u, this.land.channel(u));
-            if (this.land.coast(source.x, source.z) >= 64) return u;
-        }
-        return original;
-    }
-
-    private double findOutlet() {
-        double u = this.head;
-        while (u < this.land.site.reach()) {
-            double next = u + 48;
-            Point point = this.land.riverPoint(next, this.land.channel(next));
-            if (this.land.coast(point.x, point.z) < 0) {
-                for (int i = 0; i < 8; i++) {
-                    double mid = (u + next) * .5;
-                    Point query = this.land.riverPoint(mid, this.land.channel(mid));
-                    if (this.land.coast(query.x, query.z) < 0) next = mid;
-                    else u = mid;
-                }
-                return next + 2;
-            }
-            u = next;
-        }
-        return u;
-    }
-
-    private int mainLevel(double u) {
-        return this.outletLevel + (int) Math.round((this.headLevel - this.outletLevel) * (1 - smooth((u - this.head) / (this.outlet - this.head))));
-    }
-
-    private int springLevel(Point point, int radius, int downstream, int maximum) {
-        int x = (int) Math.round(point.x), z = (int) Math.round(point.z);
-        int reach = (int) Math.ceil(radius * 1.25);
-        double rim = Math.min(Math.min(this.land.naturalFloor(x - reach, z), this.land.naturalFloor(x + reach, z)),
-                Math.min(this.land.naturalFloor(x, z - reach), this.land.naturalFloor(x, z + reach)));
-        return Math.clamp((int) Math.floor(rim) - 1, downstream, maximum);
-    }
-
-    private List<Tributary> placeStreams(Random random) {
-        ArrayList<Tributary> result = new ArrayList<>();
-        double spacing = Math.clamp(1050 * this.land.size, 580, 1500);
-        double end = this.land.site.reach();
-        int direction = random.nextBoolean() ? 1 : -1;
-        for (double station = -3150 * this.land.size; station < end; station += spacing) {
-            double u = station + random.nextDouble() * spacing * .48;
-            double v = this.land.channel(u);
-            Point mouth = this.land.riverPoint(u, v);
-            direction = -direction;
-            if (!this.validStreamPoint(mouth) || u <= this.head || u >= this.outlet) continue;
-            double span = random.nextDouble(420, 1150);
-            double bend = random.nextDouble(-95, 95), wiggle = random.nextDouble(16, 55);
-            int side = random.nextDouble() < .22 ? -direction : direction;
-            for (double length = span; length >= 320; length *= .72) {
-                int steps = Math.ceilDiv((int) length, 22);
-                ArrayList<Point> points = new ArrayList<>(steps + 1);
-                points.add(mouth);
-                for (int i = 1; i <= steps; i++) {
-                    double t = i / (double) steps;
-                    double upstream = u - length * (.44 * t + .20 * t * t) + bend * Math.sin(Math.PI * t);
-                    double across = v + side * (length * (.35 * t + .51 * t * t) + wiggle * Math.sin(2 * Math.PI * t));
-                    Point point = this.land.riverPoint(upstream, across);
-                    if (!this.validStreamPoint(point)) break;
-                    points.add(point);
-                }
-                if (points.size() == steps + 1 && Math.abs(this.land.river(points.getLast().x, points.getLast().z)) > 120) {
-                    int mouthLevel = this.mainLevel(u);
-                    int rise = 4 + (int) length / 300;
-                    int level = this.springLevel(points.getLast(), 13, mouthLevel, Math.min(MAX_RIVER_LEVEL, mouthLevel + rise));
-                    result.add(new Tributary(List.copyOf(points), mouthLevel, level));
-                    break;
-                }
-            }
-        }
-        return List.copyOf(result);
-    }
-
-    private boolean validStreamPoint(Point point) {
-        return this.land.coast(point.x, point.z) >= 90 && this.land.ridge(point.x, point.z) <= 32;
-    }
-
-    private void index(Segment segment) {
-        int minX = Math.floorDiv((int) Math.floor(Math.min(segment.from.x, segment.to.x)) - STREAM_MARGIN, STREAM_CELL);
-        int maxX = Math.floorDiv((int) Math.ceil(Math.max(segment.from.x, segment.to.x)) + STREAM_MARGIN, STREAM_CELL);
-        int minZ = Math.floorDiv((int) Math.floor(Math.min(segment.from.z, segment.to.z)) - STREAM_MARGIN, STREAM_CELL);
-        int maxZ = Math.floorDiv((int) Math.ceil(Math.max(segment.from.z, segment.to.z)) + STREAM_MARGIN, STREAM_CELL);
-        for (int z = minZ; z <= maxZ; z++)
-            for (int x = minX; x <= maxX; x++)
-                this.streamIndex.computeIfAbsent(ChunkPos.pack(x, z), _ -> new ArrayList<>()).add(segment);
-    }
-
-    @Nullable Profile at(int x, int z, double coast) {
+    @Nullable Profile riverProfile(int x, int z) {
         long cell = ChunkPos.pack(Math.floorDiv(x, STREAM_CELL), Math.floorDiv(z, STREAM_CELL));
         List<Pond> nearbySprings = this.springIndex.get(cell);
         Pond spring = null;
@@ -285,13 +166,13 @@ final class CultivationWaters {
                     springDistance = distance;
                 }
             }
-        Profile main = this.mainChannel(x, z);
-        if (main != null && main.wet) return spring == null ? main : spring.meetRiver(springDistance, main);
-        Profile stream = this.tributary(x, z, cell);
-        if (stream != null && stream.wet) return spring == null ? stream : spring.meetRiver(springDistance, stream);
-        Profile bank = riverBank(main, stream);
-        if (spring != null) return spring.meetRiver(springDistance, bank);
-        if (bank != null && bank.seal) return bank;
+        Profile channel = this.channel(x, z, cell);
+        return spring == null ? channel : spring.meetRiver(springDistance, channel);
+    }
+
+    @Nullable Profile at(int x, int z, double coast) {
+        Profile bank = this.riverProfile(x, z);
+        if (bank != null && (bank.seal || bank.kind == Kind.SPRING)) return bank;
         if (coast >= 400) {
             Pond pond = this.pondAt(x, z);
             if (pond != null) {
@@ -302,79 +183,77 @@ final class CultivationWaters {
         return bank;
     }
 
-    private static @Nullable Profile riverBank(@Nullable Profile main, @Nullable Profile stream) {
-        if (main == null) return stream;
-        if (stream == null) return main;
-        if (main.seal || stream.seal) return main.seal && (!stream.seal || main.level >= stream.level) ? main : stream;
-        return stream.blend < main.blend ? stream : main;
+    double estuaryFloor(int x, int z, double shelfWeight, double shelf) {
+        List<Outlet> nearby = this.outletIndex.get(ChunkPos.pack(Math.floorDiv(x, STREAM_CELL), Math.floorDiv(z, STREAM_CELL)));
+        if (nearby == null) return shelf;
+        double floor = shelf;
+        for (Outlet mouth : nearby) {
+            double dx = x - mouth.shore().x(), dz = z - mouth.shore().z();
+            double along = dx * mouth.dx() + dz * mouth.dz();
+            if (along < -18 || along >= MOUTH_REACH) continue;
+            double across = Math.abs(dx * mouth.dz() - dz * mouth.dx());
+            double width = mouth.width() + 36 * smooth(along / MOUTH_REACH);
+            if (across >= width) continue;
+            double alongWeight = smooth((along + 18) / 18) * (1 - smooth((along - 30) / (MOUTH_REACH - 30)));
+            double depth = MOUTH_DEPTH - 3 * smooth(along / MOUTH_REACH);
+            double bed = channelBed(across, width, depth, SEA);
+            // Cut a widening fan only where the shelf is shallower than the river mouth.
+            // When the shelf itself is deeper, it continues beneath the outlet.
+            double acrossWeight = 1 - smooth((across - width * .45) / (width * .55));
+            floor = Math.min(floor, shelf - Math.max(0, shelf - bed) * alongWeight * acrossWeight * shelfWeight);
+        }
+        return floor;
     }
 
-    private @Nullable Profile mainChannel(int x, int z) {
-        if (Math.abs(this.land.river(x, z)) > 232) return null;
-        double u = this.land.riverStation(x, z);
-        if (u < this.head && !this.hasMainSpring || u > this.outlet + 48) return null;
-        double station = Math.clamp(u, this.head, this.outlet);
-        double distance = Math.hypot(u - station, this.land.riverLateral(x, z) - this.land.channel(station));
-        return channel(distance, this.mainWidth(station), this.mainDepth(station),
-                this.land.localRelief.riverBankWidth(x, z), this.mainLevel(station));
-    }
-
-    private double mainWidth(double station) {
-        return 21 + 6 * Math.sin(station / 450 + this.land.phase) + 3 * Math.cos(station / 135);
-    }
-
-    private double mainDepth(double station) {
-        double depth = 6.5 + 1.6 * Math.sin(station / 300 - this.land.phase) + .9 * Math.cos(station / 82);
-        if (this.outletLevel != SEA) return depth;
-        return depth + (MOUTH_DEPTH - depth) * smooth(1 + (station - this.outlet) / MOUTH_APPROACH);
-    }
-
-    double estuaryFloor(int x, int z, double coast, double shelfWidth, double shelf) {
-        if (this.outletLevel != SEA) return shelf;
-        double station = this.land.riverStation(x, z);
-        double downstream = station - this.outlet;
-        if (downstream <= -MOUTH_APPROACH || downstream >= MOUTH_REACH) return shelf;
-        double distance = Math.abs(this.land.riverLateral(x, z) - this.land.channel(station));
-        // Keep the banks shallow beside the mouth before they descend to the offshore shelf.
-        double shoal = SEA - 2.5 - 11 * smooth(-coast / shelfWidth);
-        double apron = smooth((downstream + MOUTH_APPROACH) / MOUTH_APPROACH) * (1 - smooth((downstream - 112) / 144))
-                * (1 - smooth((distance - 72) / 72)) * smooth((coast + shelfWidth) / 40);
-        shelf += Math.max(0, shoal - shelf) * apron;
-        double mouth = smooth(downstream / 160);
-        double width = this.mainWidth(Math.min(station, this.outlet)) * (1 + .5 * mouth);
-        if (distance >= width) return shelf;
-        double depth = this.mainDepth(Math.min(station, this.outlet)) + mouth;
-        double bed = channelBed(distance, width, depth, SEA);
-        double blend = 1 - smooth((downstream - MOUTH_TAPER_START) / (MOUTH_REACH - MOUTH_TAPER_START));
-        return shelf - Math.max(0, shelf - bed) * blend;
-    }
-
-    private @Nullable Profile tributary(int x, int z, long cell) {
+    private @Nullable Profile channel(int x, int z, long cell) {
         List<Segment> nearby = this.streamIndex.get(cell);
         if (nearby == null) return null;
-        Profile best = null;
-        double nearest = Double.POSITIVE_INFINITY;
+        Segment best = null;
+        double nearest = Double.POSITIVE_INFINITY, at = 0, width = 0, distance = 0;
         for (Segment segment : nearby) {
             double t = segment.projection(x, z);
-            double square = segment.distanceSquared(x, z, t);
-            if (square >= nearest || square >= STREAM_MARGIN * STREAM_MARGIN) continue;
-            double progress = (segment.index + t) / segment.count;
-            Profile profile = channel(Math.sqrt(square), 11 - 6.5 * progress, 4.7 - 2.5 * progress, 24,
-                    segment.level(progress));
-            if (profile != null) {
-                best = profile;
-                nearest = square;
+            double d = segment.distance(x, z, t);
+            double w = segment.low().width + t * (segment.high().width - segment.low().width);
+            double relative = d / w;
+            if (relative < nearest && d < w + 96) {
+                best = segment;
+                nearest = relative;
+                at = t;
+                width = w;
+                distance = d;
             }
         }
-        return best;
-    }
-
-    private static @Nullable Profile channel(double distance, double width, double depth, double bank, int level) {
+        if (best == null) return null;
+        int low = best.low().level, high = best.high().level;
         double shore = distance - width;
+        boolean waterfall = best.waterfall();
+        double axial = (at - .5) * best.length();
+        // The central lip cuts back into the slope. The outside of the lip stays forward
+        // and keeps rock on both sides while the apron stays open downstream.
+        double fall = waterfall ? axial - Math.min(2.75, best.length() * .18) * (1 - smooth(distance / width)) : 0;
+        int level = waterfall ? (fall < 0 ? low : high) : (int) Math.round(low + at * (high - low));
+        if (waterfall && shore >= -1.15 && shore < 5 && Math.abs(fall) < 5.5 && Math.abs(axial) < best.length() * .45) {
+            double shoulder = (1 - smooth((Math.abs(fall) - 2.8) / 2.7)) * (1 - smooth(shore / 5));
+            int wall = low + Math.round((float) ((high - low) * shoulder));
+            if (wall >= low + 2) {
+                double ground = this.land.naturalFloor(x, z);
+                return new Profile(Math.max(ground, wall - 1), 0, wall, Kind.WATERFALL_WALL,
+                        false, true, 0, low - 3);
+            }
+        }
+        if (shore <= 0) {
+            double depth = 2.4 + .085 * width;
+            depth += (MOUTH_DEPTH - depth) * (1 - smooth((best.distanceFromSea() + at * best.length()) / MOUTH_APPROACH));
+            double bed = channelBed(distance, width, depth, level);
+            if (waterfall && fall < 0 && fall >= -3 && shore < -1.15)
+                return new Profile(bed, 0, high, Kind.RIVER, true, true, low, 0);
+            if (waterfall && fall >= 0 && fall < 4 && Math.abs(axial) < best.length() * .45)
+                return new Profile(bed, 0, high, Kind.RIVER, true, true, 0, low - 3);
+            return new Profile(bed, 0, level, Kind.RIVER, true, true);
+        }
+        double bank = 28 + 68 * smooth((this.land.naturalFloor(x, z) - level - 8) / 40);
         if (shore >= bank) return null;
-        if (shore <= 0)
-            return new Profile(channelBed(distance, width, depth, level), 0, level, Kind.RIVER, true, true);
-        return new Profile(level - 1 + 4 * smooth(shore / 18), smooth(shore / bank), level, Kind.RIVER, false, shore < 5);
+        return new Profile(level - 1 + 3 * smooth(shore / 16), smooth(shore / bank), level, Kind.RIVER, false, shore < 4);
     }
 
     private static double channelBed(double distance, double width, double depth, int level) {
@@ -391,7 +270,7 @@ final class CultivationWaters {
                 List<Segment> nearby = this.streamIndex.get(ChunkPos.pack(cellX, cellZ));
                 if (nearby != null)
                     for (Segment segment : nearby)
-                        if (segment.distanceSquared(x, z, segment.projection(x, z)) <= radius * radius) return true;
+                        if (segment.distance(x, z, segment.projection(x, z)) <= radius) return true;
             }
         return false;
     }
@@ -425,7 +304,7 @@ final class CultivationWaters {
         int z = cellZ * POND_CELL + random.nextInt(2 * POND_MARGIN, POND_CELL - 2 * POND_MARGIN);
         double major = random.nextDouble(48, 140), minor = major * random.nextDouble(.53, .90);
         double rimRadius = 1.62 * major;
-        if (this.land.coast(x, z) < 400 + major || Math.abs(this.land.river(x, z)) < 255 + rimRadius || this.land.ridge(x, z) > 25 || this.streamNear(x, z, rimRadius + STREAM_MARGIN))
+        if (this.land.coast(x, z) < 400 + major || this.land.ridge(x, z) > 25 || this.streamNear(x, z, rimRadius + 32))
             return null;
         double angle = random.nextDouble() * Math.TAU, phase = random.nextDouble() * Math.TAU;
         double cos = Math.cos(angle), sin = Math.sin(angle);

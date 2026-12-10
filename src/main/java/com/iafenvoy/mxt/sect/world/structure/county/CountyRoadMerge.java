@@ -46,7 +46,21 @@ public final class CountyRoadMerge {
     private record Branch(List<BlockPos> waypoints, SectStairway.Route road, int anchor) {
     }
 
-    private record Junction(int trunk, int follower, int bridgeSavings, double angle, double gain) {
+    private record Junction(int trunk, int follower, int bridgeSavings, double angle,
+                            double gain) implements Comparable<Junction> {
+        @Override
+        public int compareTo(Junction other) {
+            int order = Integer.compare(other.bridgeSavings, this.bridgeSavings);
+            if (order != 0) return order;
+            order = Boolean.compare(this.angle < TARGET_BRANCH_ANGLE, other.angle < TARGET_BRANCH_ANGLE);
+            if (order != 0) return order;
+            order = Double.compare(Math.abs(this.angle - TARGET_BRANCH_ANGLE), Math.abs(other.angle - TARGET_BRANCH_ANGLE));
+            if (order != 0) return order;
+            order = Double.compare(other.gain, this.gain);
+            if (order != 0) return order;
+            order = Integer.compare(this.trunk, other.trunk);
+            return order != 0 ? order : Integer.compare(this.follower, other.follower);
+        }
     }
 
     static Optional<Path> fromSections(List<CountyRoadFallbacks.Section> sections, BlockPos from, BlockPos to,
@@ -254,11 +268,7 @@ public final class CountyRoadMerge {
                     junctions.add(new Junction(anchor, row, bridge[row], angle, gain));
             }
         }
-        junctions.sort(Comparator.comparingInt(Junction::bridgeSavings).reversed()
-                .thenComparing(junction -> junction.angle() < TARGET_BRANCH_ANGLE)
-                .thenComparingDouble(junction -> Math.abs(junction.angle() - TARGET_BRANCH_ANGLE))
-                .thenComparing(Comparator.comparingDouble(Junction::gain).reversed())
-                .thenComparingInt(Junction::trunk).thenComparingInt(Junction::follower));
+        Collections.sort(junctions);
         return junctions;
     }
 

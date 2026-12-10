@@ -13,7 +13,7 @@ public final class NetworkManager {
 
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar("1");
+        PayloadRegistrar registrar = event.registrar("3");
         registrar.playToClient(PlateMapS2CPayload.TYPE, PlateMapS2CPayload.STREAM);
         registrar.playToClient(AtlasSheetS2CPayload.TYPE, AtlasSheetS2CPayload.STREAM);
         registrar.playToClient(AtlasMarksS2CPayload.TYPE, AtlasMarksS2CPayload.STREAM);

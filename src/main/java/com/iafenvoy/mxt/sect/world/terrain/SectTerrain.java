@@ -5,8 +5,11 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.QuartPos;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
@@ -18,6 +21,7 @@ import java.util.function.Predicate;
 public final class SectTerrain {
     public static final int PLAZA_RADIUS = 21;
     public static final int RETAINING_DEPTH = 22;
+    public static final int COUNTY_CUT_HEIGHT = 64;
     public static final int LOCAL_RADIUS = 63;
     public static final int MAX_ROAD_CUT = 5;
     public static final int BOAT_HEADROOM = 2;
@@ -31,6 +35,14 @@ public final class SectTerrain {
     private static final Direction[] DIRECTIONS = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
 
     private SectTerrain() {
+    }
+
+    public static boolean isNaturalTerrain(BlockState state) {
+        return !state.hasBlockEntity() && state.getFluidState().isEmpty()
+                && (state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES) || state.is(Blocks.SNOW_BLOCK)
+                || state.is(BlockTags.COAL_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)
+                || state.is(BlockTags.GOLD_ORES) || state.is(BlockTags.REDSTONE_ORES) || state.is(BlockTags.LAPIS_ORES)
+                || state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.EMERALD_ORES));
     }
 
     public static @Nullable BlockPos core(Structure.GenerationContext context, ChunkPos root, Ground ground, Predicate<BlockPos> allowedBiome) {
@@ -62,8 +74,7 @@ public final class SectTerrain {
     }
 
     public static boolean mayHoldDistrict(Structure.GenerationContext context, Ground ground) {
-        return SectTerraces.mayFit(platformBounds(context.chunkPos().getMiddleBlockPosition(0)),
-                context.heightAccessor().getMinY() + 2, context.heightAccessor().getMaxY() - 22, ground);
+        return SectTerraces.mayFit(platformBounds(context.chunkPos().getMiddleBlockPosition(0)), context.heightAccessor().getMinY() + 2, context.heightAccessor().getMaxY() - 22, ground);
     }
 
     public static Optional<Plan> survey(ChunkPos root, long seed, Ground ground, int minY, int maxY) {
@@ -117,14 +128,12 @@ public final class SectTerrain {
                                 BlockPos top = samplePlatform(platforms, topCenter, ground, minY, maxY);
                                 if (outer == null || inner == null || top == null) continue;
                                 if (entrance == null) {
-                                    entrance = entrances.computeIfAbsent(direction, heading -> Optional.ofNullable(
-                                            approach(base, heading.getOpposite(), ground, minY, maxY))).orElse(null);
+                                    entrance = entrances.computeIfAbsent(direction, heading -> Optional.ofNullable(approach(base, heading.getOpposite(), ground, minY, maxY))).orElse(null);
                                     if (entrance == null) continue directions;
                                 }
                                 List<BlockPos> plazas = List.of(base, outer, inner, top);
                                 boolean mountain = heightRange(plazas) > 12;
-                                Plan plan = buildPlan(root, direction, plazas, entrance, ground, mountain, minY, maxY, seed, iterations,
-                                        allowed, platforms, routes, steepFallback);
+                                Plan plan = buildPlan(root, direction, plazas, entrance, ground, mountain, minY, maxY, seed, iterations, allowed, platforms, routes, steepFallback);
                                 if (plan != null) {
                                     Plan corners = fillCorners(plan, seed ^ root.pack(), ground, minY, maxY, allowed, platforms, steepFallback);
                                     return Optional.of(SectLoops.close(corners, seed ^ root.pack(), ground, allowed));
@@ -151,9 +160,7 @@ public final class SectTerrain {
         return heights.getMax() - heights.getMin();
     }
 
-    private static Plan buildPlan(ChunkPos root, Direction direction, List<BlockPos> main, Road entrance, Ground ground,
-                                  boolean mountain, int minY, int maxY, long seed, int iterations, Predicate<Plan> allowed,
-                                  Map<BlockPos, Optional<BlockPos>> platforms, Map<Link, Optional<Road>> routes, boolean steepFallback) {
+    private static Plan buildPlan(ChunkPos root, Direction direction, List<BlockPos> main, Road entrance, Ground ground, boolean mountain, int minY, int maxY, long seed, int iterations, Predicate<Plan> allowed, Map<BlockPos, Optional<BlockPos>> platforms, Map<Link, Optional<Road>> routes, boolean steepFallback) {
         List<Road> roads = new ArrayList<>(main.size() + 1);
         for (int stage = 1; stage < main.size(); stage++) {
             BlockPos start = main.get(stage - 1);
@@ -233,10 +240,7 @@ public final class SectTerrain {
         return SectPlacement.MAIN_DISTRICT_COUNT + 4 * (iterations + 1);
     }
 
-    private static @Nullable Plan addBranch(Direction direction, Road entrance, List<BlockPos> plazas, List<Road> roads,
-                                            int junction, Direction branch, List<Integer> spans, int[] offsets, int reach,
-                                            List<BoundingBox> gate, Ground ground, boolean mountain, int minY, int maxY,
-                                            Predicate<Plan> allowed, Map<BlockPos, Optional<BlockPos>> platforms, Map<Link, Optional<Road>> routes, boolean steepFallback) {
+    private static @Nullable Plan addBranch(Direction direction, Road entrance, List<BlockPos> plazas, List<Road> roads, int junction, Direction branch, List<Integer> spans, int[] offsets, int reach, List<BoundingBox> gate, Ground ground, boolean mountain, int minY, int maxY, Predicate<Plan> allowed, Map<BlockPos, Optional<BlockPos>> platforms, Map<Link, Optional<Road>> routes, boolean steepFallback) {
         BlockPos start = plazas.get(junction);
         BlockPos root = plazas.getFirst();
         Direction across = branch.getClockWise();
@@ -284,8 +288,7 @@ public final class SectTerrain {
         };
     }
 
-    private static Plan fillCorners(Plan base, long seed, Ground ground, int minY, int maxY, Predicate<Plan> allowed,
-                                    Map<BlockPos, Optional<BlockPos>> platforms, boolean steepFallback) {
+    private static Plan fillCorners(Plan base, long seed, Ground ground, int minY, int maxY, Predicate<Plan> allowed, Map<BlockPos, Optional<BlockPos>> platforms, boolean steepFallback) {
         Map<BlockPos, List<Integer>> enclosed = enclosedSites(base.plazas());
         Map<BlockPos, Set<CornerNeighbors>> squares = squareCorners(base.plazas());
         Set<BlockPos> candidates = new LinkedHashSet<>(enclosed.keySet());
@@ -301,14 +304,13 @@ public final class SectTerrain {
                 continue;
             List<Integer> neighbors = enclosed.get(center);
             // Keep the original winning half, and accept one more quarter of the seed space.
-            if ((neighbors == null && RandomSupport.mixStafford13(seed ^ center.asLong() ^ CORNER_SALT) >>> 62 == 0)
-                    || !clearOfCenters(center, plazas)) continue;
+            if ((neighbors == null && RandomSupport.mixStafford13(seed ^ center.asLong() ^ CORNER_SALT) >>> 62 == 0) || !clearOfCenters(center, plazas))
+                continue;
             BlockPos end = samplePlatform(platforms, center, ground, minY, maxY);
             if (end == null) continue;
             int to = plazas.size();
             plazas.add(end);
-            List<List<Integer>> options = neighbors == null ? squares.get(center).stream()
-                    .map(pair -> List.of(pair.eastWest(), pair.northSouth())).toList() : List.of(neighbors);
+            List<List<Integer>> options = neighbors == null ? squares.get(center).stream().map(pair -> List.of(pair.eastWest(), pair.northSouth())).toList() : List.of(neighbors);
             for (List<Integer> directions : options) {
                 List<Road> connections = new ArrayList<>(directions.size());
                 for (int from : directions) {
@@ -370,8 +372,8 @@ public final class SectTerrain {
             for (int i = 0; i < plazas.size(); i++) {
                 BlockPos eastWest = plazas.get(i);
                 int span = Math.abs(eastWest.getX() - pivot.getX());
-                if (eastWest.getZ() != pivot.getZ() || span < SectPlacement.MIN_DISTRICT_SPACING * 16
-                        || span > SectPlacement.MAX_DISTRICT_SPACING * 16) continue;
+                if (eastWest.getZ() != pivot.getZ() || span < SectPlacement.MIN_DISTRICT_SPACING * 16 || span > SectPlacement.MAX_DISTRICT_SPACING * 16)
+                    continue;
                 for (int offset : new int[]{-span, span}) {
                     Integer northSouth = centers.get(pivot.offset(0, 0, offset));
                     BlockPos missing = eastWest.atY(0).offset(0, 0, offset);
@@ -385,8 +387,8 @@ public final class SectTerrain {
 
     private static boolean clearOfCenters(BlockPos center, List<BlockPos> plazas) {
         for (BlockPos plaza : plazas)
-            if (Math.max(Math.abs(plaza.getX() - center.getX()), Math.abs(plaza.getZ() - center.getZ()))
-                    < SectPlacement.MIN_DISTRICT_SPACING * 16) return false;
+            if (Math.max(Math.abs(plaza.getX() - center.getX()), Math.abs(plaza.getZ() - center.getZ())) < SectPlacement.MIN_DISTRICT_SPACING * 16)
+                return false;
         return true;
     }
 
@@ -402,17 +404,13 @@ public final class SectTerrain {
                 return true;
         for (int stage = 0; stage < plazas.size(); stage++) {
             BoundingBox platform = platformBounds(plazas.get(stage));
-            if (stage != link.from() && stage != link.to() && footprint.stream().anyMatch(box -> intersects(box, platform))) {
+            if (stage != link.from() && stage != link.to() && footprint.stream().anyMatch(box -> intersects(box, platform)))
                 return true;
-            }
         }
-        for (Road road : roads) {
-            for (BoundingBox occupied : road.footprint(SectStairway.HALF_WIDTH)) {
-                if (intersects(occupied, destination) || footprint.stream().anyMatch(box -> intersects(box, occupied))) {
+        for (Road road : roads)
+            for (BoundingBox occupied : road.footprint(SectStairway.HALF_WIDTH))
+                if (intersects(occupied, destination) || footprint.stream().anyMatch(box -> intersects(box, occupied)))
                     return true;
-                }
-            }
-        }
         return false;
     }
 
@@ -420,8 +418,7 @@ public final class SectTerrain {
         return a.intersects(b.minX(), b.minZ(), b.maxX(), b.maxZ());
     }
 
-    private static @Nullable Road cachedRoad(Map<Link, Optional<Road>> routes, int from, int to, BlockPos start, BlockPos end,
-                                             Direction heading, Direction destinationExit, Ground ground, int minY, int maxY, boolean steepFallback) {
+    private static @Nullable Road cachedRoad(Map<Link, Optional<Road>> routes, int from, int to, BlockPos start, BlockPos end, Direction heading, Direction destinationExit, Ground ground, int minY, int maxY, boolean steepFallback) {
         Link key = new Link(from, to, start, end, heading, destinationExit);
         return routes.computeIfAbsent(key, ignored -> {
             if (destinationExit != heading.getOpposite())

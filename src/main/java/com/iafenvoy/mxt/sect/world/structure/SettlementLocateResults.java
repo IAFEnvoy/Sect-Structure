@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure;
 
-import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.resources.Identifier;
@@ -33,8 +33,8 @@ public final class SettlementLocateResults extends SavedData {
         checks.forEach(check -> this.checks.put(check.root(), check.starts()));
     }
 
-    public static SavedDataType<SettlementLocateResults> type(int continentX, int continentZ, String suffix) {
-        return new SavedDataType<>(Sect.id("atlas/locate_v1_" + continentX + "_" + continentZ + suffix),
+    public static SavedDataType<SettlementLocateResults> type(ContinentId id, String suffix) {
+        return new SavedDataType<>(id.storageId("locate" + suffix + "_v1"),
                 () -> new SettlementLocateResults(List.of()), CODEC);
     }
 

@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#sect:cultivation_dripstone",
+  "features": "sect:cultivation_realm/dripstone_cluster",
+  "step": "underground_decoration"
+}

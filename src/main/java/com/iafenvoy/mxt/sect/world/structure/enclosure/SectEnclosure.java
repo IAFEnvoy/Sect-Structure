@@ -2,7 +2,6 @@ package com.iafenvoy.mxt.sect.world.structure.enclosure;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.iafenvoy.mxt.sect.mixin.structure.StructureTemplateAccessor;
 import com.iafenvoy.mxt.sect.world.road.SectStreetElement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -158,7 +157,7 @@ public final class SectEnclosure {
     }
 
     private static Profile profile(StructureTemplate template) {
-        List<StructureTemplate.Palette> palettes = ((StructureTemplateAccessor) template).sect$palettes();
+        List<StructureTemplate.Palette> palettes = template.palettes;
         // A randomized palette can change whether a wall is present at placement time.
         if (palettes.size() != 1) return Profile.EMPTY;
         StructureTemplate.Palette palette = palettes.getFirst();

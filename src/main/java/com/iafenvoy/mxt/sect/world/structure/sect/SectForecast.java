@@ -41,7 +41,14 @@ public final class SectForecast {
                         int spacing, Entry entry) {
     }
 
-    public record Candidate(Tier tier, ChunkPos root, BlockPos position) {
+    public record Candidate(Tier tier, ChunkPos root, BlockPos position) implements Comparable<Candidate> {
+        @Override
+        public int compareTo(Candidate other) {
+            int order = this.tier.compareTo(other.tier);
+            if (order != 0) return order;
+            order = Integer.compare(this.root.x(), other.root.x());
+            return order != 0 ? order : Integer.compare(this.root.z(), other.root.z());
+        }
     }
 
     private final ChunkGeneratorStructureState state;
@@ -121,7 +128,7 @@ public final class SectForecast {
 
     public List<Candidate> survey(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
         return this.clusters(plan, site).roots().values().stream()
-                .sorted(Comparator.comparing(Candidate::tier).thenComparingInt(c -> c.root.x()).thenComparingInt(c -> c.root.z())).toList();
+                .sorted().toList();
     }
 
     public SectClusters clusters(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
