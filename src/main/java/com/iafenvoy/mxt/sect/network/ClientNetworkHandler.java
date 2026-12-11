@@ -7,6 +7,7 @@ import com.iafenvoy.mxt.sect.screen.gui.atlas.AtlasClient;
 import com.iafenvoy.mxt.sect.screen.gui.atlas.AtlasSettingsScreen;
 import com.iafenvoy.mxt.sect.screen.gui.atlas.ContinentMapScreen;
 import com.iafenvoy.mxt.sect.screen.gui.atlas.PlateMapScreen;
+import com.iafenvoy.mxt.sect.screen.gui.atlas.SectMapScreen;
 import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,6 +24,11 @@ final class ClientNetworkHandler {
     static void handlePlateMap(PlateMapS2CPayload payload, IPayloadContext context) {
         if (payload.land().length == PlateCartography.SIZE * PlateCartography.SIZE && payload.reach() > 0)
             Minecraft.getInstance().setScreen(new PlateMapScreen(payload));
+    }
+
+    static void handleSectMap(SectMapS2CPayload payload, IPayloadContext context) {
+        if (payload.pixels().length == SectMapS2CPayload.SIDE * SectMapS2CPayload.SIDE && payload.unitsPerPixel() > 0)
+            Minecraft.getInstance().setScreen(new SectMapScreen(payload));
     }
 
     static void handleAtlasSheet(AtlasSheetS2CPayload payload, IPayloadContext context) {

@@ -60,7 +60,7 @@ public final class TemplateGameTests {
             }
         });
         Set<String> plazaBases = Set.of("small_plaza", "medium_plaza", "arrival");
-        helper.assertTrue(templates.size() == 48, "Missing template types: " + templates.keySet());
+        helper.assertTrue(templates.size() == 52, "Unexpected template families: " + templates.keySet());
         templates.forEach((type, choices) -> {
             boolean valid = plazaBases.contains(type) ? choices.size() == 1 : choices.size() >= 4;
             helper.assertTrue(valid, "Incorrect template count for " + type + ": " + choices);
@@ -73,6 +73,15 @@ public final class TemplateGameTests {
                 "spirit_pavilion", Blocks.ENCHANTING_TABLE, "sect_treasury", Blocks.CHEST);
         for (Identifier id : templates.values().stream().flatMap(Set::stream).toList()) {
             StructureTemplate model = manager.get(id).orElseThrow();
+            if (id.getPath().startsWith("mountain/")) {
+                Vec3i size = model.getSize();
+                var doors = model.getJigsaws(BlockPos.ZERO, Rotation.NONE);
+                var entrance = new BlockPos(size.getX() / 2, 2, size.getZ() - 1);
+                helper.assertTrue(doors.size() == 1 && doors.getFirst().info().pos().equals(entrance)
+                                && doors.getFirst().name().equals(Sect.id("entry"))
+                                && JigsawBlock.getFrontFacing(doors.getFirst().info().state()) == Direction.SOUTH,
+                        "Shared buildings must expose the same south entrance to both generators: " + id);
+            }
             HashSet<BlockPos> windows = new HashSet<>();
             model.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), tallWindow)
                     .forEach(window -> windows.add(window.pos()));

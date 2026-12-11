@@ -1,0 +1,9 @@
+{
+  "prefixes": [
+    "sect:torch", "sect:mist_lan", "sect:firmament", "sect:pine", "sect:brook", "sect:ivory",
+    "sect:azure_qing", "sect:black_xuan", "sect:crane", "sect:cloud", "sect:moon", "sect:shining",
+    "sect:soaring", "sect:stillwater", "sect:clearwater", "sect:frost", "sect:stone_shi", "sect:spring_quan",
+    "sect:farseeing", "sect:bright", "sect:star", "sect:veiled", "sect:cypress"
+  ],
+  "suffixes": [{"term": "sect:peak", "weight": 1}]
+}

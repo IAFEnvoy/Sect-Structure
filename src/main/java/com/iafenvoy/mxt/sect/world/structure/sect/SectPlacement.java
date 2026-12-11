@@ -107,7 +107,7 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
         ServerChunkCache chunks = level.getChunkSource();
         ChunkGenerator generator = chunks.getGenerator();
         Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(), chunks.randomState(), level.getStructureManager(), seed, root, level, _ -> true);
-        return LargeSectStructure.survey(context, root, this).map(plan -> plan.plazas().stream().skip(1).map(ChunkPos::containing).toList()).orElseGet(List::of);
+        return LargeSectStructure.districtStarts(context, root, this);
     }
 
     @Override

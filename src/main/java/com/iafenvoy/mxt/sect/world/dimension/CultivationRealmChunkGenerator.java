@@ -9,6 +9,7 @@ import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectLocate;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -267,6 +268,12 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     private static boolean isEndlessSea(RandomState random, ChunkPos chunk) {
         return CultivationRealmTerrain.plan(random.sampler()).isEndlessSea(chunk.getMiddleBlockX(), chunk.getMiddleBlockZ());
+    }
+
+    @Override
+    public void buildSurface(@NonNull WorldGenRegion region, @NonNull StructureManager structures, @NonNull RandomState random, @NonNull ChunkAccess chunk) {
+        MountainLandform.beforeSurface(chunk, structures);
+        super.buildSurface(region, structures, random, chunk);
     }
 
     @Override

@@ -1,9 +1,12 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
 import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
+import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters.Cluster;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import it.unimi.dsi.fastutil.HashCommon;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -34,7 +37,7 @@ final class CountyBelts {
         });
     }
 
-    static CountyBelts select(Map<Long, BlockPos> candidates, SectClusters clusters, int target) {
+    static CountyBelts select(Map<Long, BlockPos> candidates, SectClusters clusters, int target, CultivationRealmPlan geography, long seed) {
         Map<Sector, Integer> filled = new HashMap<>();
         Map<Long, BlockPos> selected = new HashMap<>();
         PriorityQueue<Site> ordered = new PriorityQueue<>(Comparator.comparingDouble((Site site) -> {
@@ -43,7 +46,7 @@ final class CountyBelts {
         }).thenComparingLong(Site::root));
         // Each sector queues only its next best site, so filling one sector cannot crowd out its neighbours.
         Map<Sector, ArrayDeque<Site>> sectors = new HashMap<>();
-        candidates.entrySet().stream().map(entry -> classify(entry.getKey(), entry.getValue(), clusters))
+        candidates.entrySet().stream().map(entry -> classify(entry.getKey(), entry.getValue(), clusters, geography, seed))
                 .filter(Objects::nonNull).sorted(Comparator.comparingDouble(Site::offset).thenComparingLong(Site::root))
                 .forEach(site -> sectors.computeIfAbsent(new Sector(site.cluster.center(), site.sector), _ -> new ArrayDeque<>()).add(site));
         sectors.values().forEach(sector -> ordered.add(sector.removeFirst()));
@@ -59,13 +62,19 @@ final class CountyBelts {
         return new CountyBelts(Map.copyOf(selected));
     }
 
-    private static @Nullable Site classify(long root, BlockPos pos, SectClusters clusters) {
+    private static @Nullable Site classify(long root, BlockPos pos, SectClusters clusters, CultivationRealmPlan geography, long seed) {
         Cluster cluster = clusters.belt(pos, BOUNDARY_CLEARANCE);
         if (cluster == null) return null;
         double angle = cluster.angle(pos);
         int sector = Math.floorMod((int) Math.floor(angle * SECTORS / Math.TAU), SECTORS);
         double distance = Math.hypot(pos.getX() - cluster.center().getX(), pos.getZ() - cluster.center().getZ());
-        return new Site(root, pos, cluster, sector, Math.abs(distance - cluster.beltRadius()));
+        var surface = geography.sample(pos.getX(), pos.getZ());
+        double mountain = Math.max(CultivationSiting.mountainWeight(surface), surface.zone().isHighland() ? .52 : 0);
+        double ruggedness = CultivationSiting.ruggedness(geography, pos.getX(), pos.getZ());
+        double roll = (HashCommon.murmurHash3(seed ^ root ^ 0x634062ae3af93714L) >>> 11) * 0x1.0p-53;
+        if (roll >= (1 - .65 * ruggedness) * (1 - .97 * mountain)) return null;
+        double terrainPenalty = 320 * ruggedness + 1350 * mountain;
+        return new Site(root, pos, cluster, sector, Math.abs(distance - cluster.beltRadius()) + terrainPenalty);
     }
 
     Map<Long, BlockPos> counties() {

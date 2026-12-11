@@ -35,14 +35,19 @@ public final class StructureSnow {
     }
 
     public static void gradeNaturalTerrain(WorldGenLevel level, Runnable grade) {
+        allowSnow(level, grade);
+    }
+
+    /** Temporarily allows snow on authored surfaces such as courtyards. */
+    public static void allowSnow(WorldGenLevel level, Runnable generate) {
         Placement placement = level instanceof WorldGenRegion region ? REGIONS.getIfPresent(region) : null;
         if (placement == null || !placement.recording) {
-            grade.run();
+            generate.run();
             return;
         }
         placement.recording = false;
         try {
-            grade.run();
+            generate.run();
         } finally {
             placement.recording = true;
         }
@@ -54,6 +59,15 @@ public final class StructureSnow {
         int index = blockIndex(region, pos);
         if (placement.recording && !state.isAir()) placement.blocks.set(index);
         else if (state.isAir() || previous != null && !state.is(previous.getBlock())) placement.blocks.clear(index);
+    }
+
+    public static void keepClear(WorldGenLevel level, BlockPos floor) {
+        if (level instanceof WorldGenRegion region && region.getCenter().equals(ChunkPos.containing(floor))
+                && !region.isOutsideBuildHeight(floor)) {
+            Placement placement = REGIONS.getIfPresent(region);
+            if (placement != null && placement.recording && !region.isEmptyBlock(floor))
+                placement.blocks.set(blockIndex(region, floor));
+        }
     }
 
     public static boolean preventsSnow(WorldGenRegion region, BlockPos snow) {

@@ -2,6 +2,8 @@ package com.iafenvoy.mxt.sect.atlas.naming;
 
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
@@ -21,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 
 public record AtlasTranslations(Map<String, Words> languages) {
+    private static final Cache<ResourceManager, AtlasTranslations> CACHE = CacheBuilder.newBuilder().weakKeys().build();
     private static final String DIRECTORY = "atlas_lang";
     private static final String DEFAULT_FORMAT = "{prefix} {root} {suffix}";
     private static final String DEFAULT_QUALIFIED = "{prefix} {root} {suffix} ({qualifier})";
@@ -74,6 +77,14 @@ public record AtlasTranslations(Map<String, Words> languages) {
     }
 
     static AtlasTranslations read(ResourceManager resources) {
+        return CACHE.asMap().computeIfAbsent(resources, AtlasTranslations::load);
+    }
+
+    public static String signText(ResourceManager resources, Name name) {
+        return read(resources).render(name, "zh_cn");
+    }
+
+    private static AtlasTranslations load(ResourceManager resources) {
         Map<String, Words> languages = new HashMap<>();
         Map<Identifier, List<Resource>> files = resources.listResourceStacks(DIRECTORY, id -> id.getPath().endsWith(".json"));
         for (Map.Entry<Identifier, List<Resource>> entry : files.entrySet().stream().sorted(Map.Entry.comparingByKey()).toList()) {

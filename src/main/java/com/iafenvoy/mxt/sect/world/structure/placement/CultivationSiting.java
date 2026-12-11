@@ -47,7 +47,7 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
     public boolean allows(long seed, ChunkPos root, CultivationRealmPlan plan) {
         // All districts and reservation checks roll for the same root, independent of chunk load order.
         double roll = roll(seed, root);
-        return (roll < this.edgeChance || roll < this.centerChance && roll < this.chance(root, plan)) && permitsNaturalStructure(seed, root, plan);
+        return roll < this.chance(root, plan) && permitsNaturalStructure(seed, root, plan);
     }
 
     public static boolean permitsNaturalStructure(Structure.GenerationContext context) {
@@ -80,7 +80,41 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
         return (HashCommon.murmurHash3(seed ^ root.pack() ^ 0x6ff521b73c89a41dL) >>> 11) * 0x1.0p-53;
     }
 
+    /** Local relief at settlement scale, independent of the orientation of a ridge. */
+    public static double ruggedness(CultivationRealmPlan plan, int x, int z) {
+        double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < 8; i++) {
+            double angle = i * Math.PI / 4;
+            double y = plan.sample(x + (int) Math.round(80 * Math.cos(angle)),
+                    z + (int) Math.round(80 * Math.sin(angle))).floor();
+            low = Math.min(low, y);
+            high = Math.max(high, y);
+        }
+        return Math.clamp((high - low - 6) / 38, 0, 1);
+    }
+
     public double chance(ChunkPos root, CultivationRealmPlan plan) {
+        return this.chance(root, plan, plan.sample(root.getMiddleBlockX(), root.getMiddleBlockZ()));
+    }
+
+    public double chance(ChunkPos root, CultivationRealmPlan plan, CultivationRealmPlan.Column surface) {
+        double chance = domainChance(root, plan);
+        if (chance == 0 || chance == 1) return chance;
+        double slope = ruggedness(plan, root.getMiddleBlockX(), root.getMiddleBlockZ());
+        double mountain = Math.max(mountainWeight(surface), surface.zone().isHighland() ? .34 : 0);
+        double upland = CultivationRealmPlan.smooth(Math.max(mountain * 3, slope * .9));
+        return Math.min(1, chance * (.13 + .55 * slope + 2.75 * mountain) * (.45 + .55 * upland));
+    }
+
+    public static double mountainWeight(CultivationRealmPlan.Column surface) {
+        return CultivationRealmPlan.smooth((surface.mountainRelief() - 8) / 52);
+    }
+
+    public static boolean mountainCampusTerrain(CultivationRealmPlan.Column surface) {
+        return surface.zone().isHighland() && !surface.island() && surface.waterLevel() == 0;
+    }
+
+    private double domainChance(ChunkPos root, CultivationRealmPlan plan) {
         if (this.centerChance == this.edgeChance) return this.centerChance;
         int x = root.getMiddleBlockX(), z = root.getMiddleBlockZ();
         CultivationRealmPlan.DomainCenter center = plan.domainCenterAt(x, z);

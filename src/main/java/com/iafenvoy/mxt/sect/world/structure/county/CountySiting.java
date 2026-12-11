@@ -150,7 +150,7 @@ public final class CountySiting {
                     this.at(key.county(), root).ifPresent(position -> found.put(root.pack(), position));
                 }
             }
-            return CountyBelts.select(found, clusters, target);
+            return CountyBelts.select(found, clusters, target, this.geography, seed);
         });
     }
 
@@ -166,7 +166,7 @@ public final class CountySiting {
             CultivationRealmPlan.Column center = this.geography.sample(x, z);
             if (!continent.equals(center.continent()) || !dry(center)
                     || !county.biomes().contains(this.biomes.biomeForZone(center.zone()))) continue;
-            BlockPos platform = this.platform(x, z, center.floor());
+            BlockPos platform = this.platform(x, z, center);
             if (platform != null && this.clear(platform))
                 return CultivationSiting.permitsNaturalStructure(this.state.getLevelSeed(), root, center.theme())
                         ? Optional.of(platform) : Optional.empty();
@@ -174,7 +174,11 @@ public final class CountySiting {
         return Optional.empty();
     }
 
-    private @Nullable BlockPos platform(int x, int z, double center) {
+    private @Nullable BlockPos platform(int x, int z, CultivationRealmPlan.Column site) {
+        double center = site.floor();
+        double mountain = CultivationSiting.mountainWeight(site);
+        int maxFootprintRelief = MAX_CUT + MAX_FILL - (int) Math.round(20 * mountain);
+        int lowest = (int) Math.floor(center), highest = lowest;
         int low = Math.max(CultivationRealmPlan.SEA + 1, (int) Math.floor(center) - MAX_CUT);
         int high = (int) Math.floor(center) + MAX_FILL;
         int shallow = 0;
@@ -184,6 +188,9 @@ public final class CountySiting {
                 if (dx == 0 && dz == 0) continue;
                 CultivationRealmPlan.Column column = this.geography.sample(x + dx, z + dz);
                 int floor = (int) Math.floor(column.floor());
+                lowest = Math.min(lowest, floor);
+                highest = Math.max(highest, floor);
+                if (highest - lowest > maxFootprintRelief) return null;
                 if (!dry(column)) {
                     if (!column.inlandLake() || floor < column.lakeLevel() - 3 || ++shallow > 2)
                         return null;

@@ -40,6 +40,8 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
         SMALL("small"), MEDIUM("medium"), LARGE("large"), ENORMOUS("enormous");
         public static final Codec<Tier> CODEC = StringRepresentable.fromValues(Tier::values);
 
+        public static final Identifier MOUNTAIN = Sect.id("mountain_sect");
+        public static final Identifier MOUNTAIN_ENORMOUS = Sect.id("mountain_sect_enormous");
         private final Identifier structure;
 
         Tier(String path) {
@@ -48,6 +50,15 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
 
         public Identifier structure() {
             return this.structure;
+        }
+
+        public Identifier structure(boolean mountain) {
+            if (!mountain) return this.structure;
+            return switch (this) {
+                case LARGE -> MOUNTAIN;
+                case ENORMOUS -> MOUNTAIN_ENORMOUS;
+                default -> this.structure;
+            };
         }
 
         @Override

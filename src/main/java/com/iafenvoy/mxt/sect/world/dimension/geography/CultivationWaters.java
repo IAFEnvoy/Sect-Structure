@@ -55,7 +55,7 @@ final class CultivationWaters {
             double phase = land.phase + p.x() / 121;
             Pond spring = new Pond((int) Math.round(p.x()), (int) Math.round(p.z()), 11, 10,
                     Math.cos(phase), Math.sin(phase), phase, source.level, 2.4, Kind.SPRING);
-            index(this.springIndex, spring, p, p, spring.reach() + 1);
+            index(this.springIndex, spring, p, p, 96);
             springs.add(spring);
         }
         this.springs = List.copyOf(springs);
@@ -151,6 +151,14 @@ final class CultivationWaters {
 
     private static double rim(double angle, double phase) {
         return 1 + .13 * Math.sin(3 * angle + phase) + .065 * Math.cos(5 * angle - phase);
+    }
+
+    double foothillWeight(int x, int z) {
+        var nearby = this.springIndex.get(ChunkPos.pack(Math.floorDiv(x, STREAM_CELL), Math.floorDiv(z, STREAM_CELL)));
+        if (nearby == null) return 1;
+        double distance = 96;
+        for (Pond spring : nearby) distance = Math.min(distance, Math.hypot(x - spring.x(), z - spring.z()));
+        return smooth((distance - 40) / 56);
     }
 
     @Nullable Profile riverProfile(int x, int z) {

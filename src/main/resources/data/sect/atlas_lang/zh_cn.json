@@ -2,6 +2,10 @@
   "format": "{prefix}{root}{suffix}",
   "qualified_format": "{prefix}{root}·{qualifier}{suffix}",
   "terms": {
+    "sect:torch": "炬",
+    "sect:chan": "禅",
+    "sect:sutra": "经",
+    "sect:herb_yao": "药",
     "sect:abyss": "渊",
     "sect:afterglow": "霞",
     "sect:amber": "琥珀",

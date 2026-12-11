@@ -58,6 +58,8 @@ public final class SectStairway extends StructurePiece {
     private static final int TIMBER_DOCK = 1 << 27;
     private static final int ROAD_LAMP = 1 << 28;
     private static final int DOCK_ENTRY_STEP = 1 << 29;
+    private static final int MOUNTAIN_ROAD = 1 << 30;
+    private static final int MOUNTAIN_STONE = 1 << 31;
     public static final int MAX_COUNTY_BRIDGE_LENGTH = 128;
     public static final int MAX_COUNTY_BRIDGE_DEPTH = 12;
     private static final int BRIDGE_CLEARANCE = 3, MAIN_BRIDGE_CLEARANCE = 4;
@@ -67,6 +69,7 @@ public final class SectStairway extends StructurePiece {
     private final boolean slabs;
     private final int clearance;
     private final @Nullable CountyRoute countyRoute;
+    private @Nullable CountyRoadMaterials mountainMaterials;
     private final List<CountyDock.Boat> boats;
     private final List<BlockPos> villageStreet;
 
@@ -159,6 +162,39 @@ public final class SectStairway extends StructurePiece {
         return this.treads.clone();
     }
 
+    public static boolean isTimber(int flags) {
+        return (flags & (BRIDGE | CLIFF_WALK)) != 0;
+    }
+
+    public static int mountainSurfaceHeight(int y, int flags) {
+        return 2 * y - ((flags & POLISHED_STAIRS) != 0 ? 1 : 0);
+    }
+
+    public static boolean hasRoadLamp(int flags) {
+        return (flags & ROAD_LAMP) != 0;
+    }
+
+    public static SectStairway mountainRoadPiece(List<Tread> paving, Set<BlockPos> lamps) {
+        return mountainRoadPiece(paving, lamps, pos -> false);
+    }
+
+    public static SectStairway mountainRoadPiece(List<Tread> paving, Set<BlockPos> lamps, Predicate<BlockPos> stone) {
+        return mountainRoadPiece(paving, lamps, stone, null);
+    }
+
+    public static SectStairway mountainRoadPiece(List<Tread> paving, Set<BlockPos> lamps, Predicate<BlockPos> stone,
+                                                 @Nullable CountyRoadMaterials materials) {
+        SectStairway piece = materials == null ? new SectStairway(paving, false)
+                : new SectStairway(paving, true, null, HEADROOM, Set.of());
+        piece.mountainMaterials = materials;
+        for (int i = 0; i < paving.size(); i++) {
+            piece.treads[i * 4 + 3] |= MOUNTAIN_ROAD;
+            if (stone.test(paving.get(i).position())) piece.treads[i * 4 + 3] |= MOUNTAIN_STONE;
+            if (lamps.contains(paving.get(i).position())) piece.treads[i * 4 + 3] |= ROAD_LAMP;
+        }
+        return piece;
+    }
+
     public static SectStairway plannedPiece(ChunkPos chunk, int[] treads, @Nullable CountyRoute route) {
         return plannedPiece(chunk, treads, route, List.of());
     }
@@ -212,6 +248,7 @@ public final class SectStairway extends StructurePiece {
             return new CountyRoute(tag.getLong("county_root").orElseThrow(), destination, List.copyOf(segments),
                     tag.read("county_materials", CountyRoadMaterials.CODEC).orElseThrow());
         }).orElse(null);
+        this.mountainMaterials = tag.read("mountain_materials", CountyRoadMaterials.CODEC).orElse(null);
     }
 
     @Override
@@ -233,6 +270,7 @@ public final class SectStairway extends StructurePiece {
             tag.putInt("clearance", this.clearance);
         if (!this.villageStreet.isEmpty())
             tag.putLongArray("village_street", this.villageStreet.stream().mapToLong(BlockPos::asLong).toArray());
+        if (this.mountainMaterials != null) tag.store("mountain_materials", CountyRoadMaterials.CODEC, this.mountainMaterials);
         if (this.countyRoute != null) {
             tag.putLong("county_root", this.countyRoute.county());
             tag.putLong("county_destination", this.countyRoute.destination());
@@ -256,6 +294,13 @@ public final class SectStairway extends StructurePiece {
         return this.countyRoute;
     }
 
+    private static boolean mountainGap(WorldGenLevel level, BlockPos.MutableBlockPos cursor, int x, int y, int z) {
+        // Older road pieces can infer a timber span from the sampled gap.
+        for (int depth = 1; depth <= 3; depth++)
+            if (level.getBlockState(cursor.set(x, y - depth, z)).isFaceSturdy(level, cursor, Direction.UP)) return false;
+        return true;
+    }
+
     public List<CountyDock.Boat> boats() {
         return this.boats;
     }
@@ -263,19 +308,22 @@ public final class SectStairway extends StructurePiece {
     @Override
     public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunk, @NonNull ChunkPos position, @NonNull BlockPos pivot) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        CountyRoadMaterials materials = this.countyRoute == null ? null : this.countyRoute.materials();
+        CountyRoadMaterials materials = this.countyRoute == null ? this.mountainMaterials : this.countyRoute.materials();
         RegistryAccess registryAccess = level.registryAccess();
         Map<Identifier, Optional<MaterialSet>> resolved = new HashMap<>();
         for (int i = 0; i < this.treads.length; i += 4) {
             int x = this.treads[i], y = this.treads[i + 1], z = this.treads[i + 2], flags = this.treads[i + 3];
             if (!chunk.intersects(x, z, x, z)) continue;
-            boolean bridge = (flags & BRIDGE) != 0;
             boolean cliffWalk = (flags & CLIFF_WALK) != 0;
+            boolean mountain = (flags & MOUNTAIN_ROAD) != 0;
+            boolean mountainSlabs = mountain && this.mountainMaterials != null;
+            boolean bridge = (flags & BRIDGE) != 0 || mountain && this.mountainMaterials == null
+                    && (flags & MOUNTAIN_STONE) == 0 && !cliffWalk && mountainGap(level, cursor, x, y, z);
             boolean village = (flags & VILLAGE_PATH) != 0;
             MaterialSet material = materialAt(materials, resolved, registryAccess, x, z, flags);
             int clear = this.treadClearance(flags);
-            if (this.countyRoute != null || village) clearCutStalks(level, cursor, x, y, z, clear);
-            SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y, y + clear, !bridge && !cliffWalk);
+            if (this.countyRoute != null || village || mountainSlabs && !bridge) clearCutStalks(level, cursor, x, y, z, clear);
+            SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y, y + clear, !bridge && !cliffWalk && !mountain);
             BlockPos.MutableBlockPos floor = cursor.set(x, y, z);
             int rise = flags & 7;
             if (bridge) {
@@ -295,7 +343,8 @@ public final class SectStairway extends StructurePiece {
                     level.setBlock(cursor.set(x, y, z), surface, SectGroundPiece.pavingUpdates(level));
                     continue;
                 }
-                BlockState deck = (flags & (PIER | ROAD_LAMP)) == (PIER | ROAD_LAMP) ? pillar.defaultBlockState()
+                BlockState deck = mountainSlabs ? mountainSlab(slab, flags)
+                        : (flags & (PIER | ROAD_LAMP)) == (PIER | ROAD_LAMP) ? pillar.defaultBlockState()
                         : rise != 0 ? stairFacing(stairs, rise)
                         : (material == null ? Blocks.SPRUCE_PLANKS : material.block()).defaultBlockState();
                 level.setBlock(cursor.set(x, y, z), deck, SectGroundPiece.pavingUpdates(level));
@@ -306,17 +355,26 @@ public final class SectStairway extends StructurePiece {
                         flags >>> CLIFF_BRACE_SHIFT & 7);
                 ledge.placeTimbers(level, floor.immutable(), flags >>> RAIL_DROP_SHIFT & SectRailings.ALL_SIDES,
                         material == null ? Blocks.SPRUCE_LOG : material.pillar());
-                BlockState deck = rise == 0 ? (material == null ? Blocks.SPRUCE_PLANKS : material.block()).defaultBlockState()
+                BlockState deck = mountainSlabs ? mountainSlab(material == null ? Blocks.SPRUCE_SLAB : material.slab(), flags)
+                        : rise == 0 ? (material == null ? Blocks.SPRUCE_PLANKS : material.block()).defaultBlockState()
                         : stairFacing(material == null ? Blocks.SPRUCE_STAIRS : material.stairs(), rise);
                 level.setBlock(floor, deck, SectGroundPiece.pavingUpdates(level));
                 continue;
             }
-            level.setBlock(floor.below(2), (village ? Blocks.DIRT : Blocks.ANDESITE).defaultBlockState(), SectGroundPiece.pavingUpdates(level));
             Block foundation = village ? Blocks.DIRT : material == null ? Blocks.STONE_BRICKS : material.block();
+            if (mountainSlabs) {
+                // Close shallow cave mouths in the roadbed. Always place the continuous, planned pavement.
+                BlockPos underside = floor.below(3);
+                if (level.getBlockState(underside).canBeReplaced())
+                    level.setBlock(underside, Blocks.ANDESITE.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+            }
+            level.setBlock(floor.below(2), (village ? Blocks.DIRT : Blocks.ANDESITE).defaultBlockState(), SectGroundPiece.pavingUpdates(level));
             level.setBlock(floor.below(), foundation.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
             BlockState surface = Blocks.POLISHED_ANDESITE.defaultBlockState();
             if (village) surface = Blocks.DIRT_PATH.defaultBlockState();
-            else if (material != null) {
+            else if (mountainSlabs && (rise != 0 || (flags & POLISHED_STAIRS) != 0)) {
+                surface = mountainSlab(material == null ? Blocks.POLISHED_ANDESITE_SLAB : material.slab(), flags);
+            } else if (material != null) {
                 if (rise == 0) surface = CountyRoadPalette.surface(material, level.getSeed(), floor);
                 else if ((flags & POLISHED_STAIRS) != 0) surface = stairFacing(material.stairs(), rise);
                 else surface = material.slab().defaultBlockState();
@@ -340,7 +398,8 @@ public final class SectStairway extends StructurePiece {
             int dropSides = flags >>> RAIL_DROP_SHIFT & SectRailings.ALL_SIDES;
             BlockPos.MutableBlockPos post = cursor.set(x, this.treads[i + 1] + 1, z);
             MaterialSet material = materialAt(materials, resolved, registryAccess, x, z, flags);
-            boolean cliff = (flags & RAIL) != 0 && ((flags & (BRIDGE | CLIFF_WALK)) != 0 ||
+            if (this.mountainMaterials != null && level.isEmptyBlock(post.below())) continue;
+            boolean cliff = (flags & RAIL) != 0 && (this.mountainMaterials != null || (flags & (BRIDGE | CLIFF_WALK)) != 0 ||
                     SectRailings.hasCliff(level, post.below(), dropSides));
             boolean upperRail = cliff && (flags & UPPER_RAIL) != 0;
             if (cliff && level.isEmptyBlock(post)) {
@@ -358,6 +417,10 @@ public final class SectStairway extends StructurePiece {
         }
         for (CountyDock.Boat boat : this.boats)
             if (chunk.isInside(boat.water())) boat.place(level);
+    }
+
+    private static BlockState mountainSlab(Block slab, int flags) {
+        return slab.defaultBlockState().setValue(SlabBlock.TYPE, (flags & POLISHED_STAIRS) == 0 ? SlabType.TOP : SlabType.BOTTOM);
     }
 
     private static BlockState stairFacing(Block stairs, int rise) {
@@ -536,6 +599,10 @@ public final class SectStairway extends StructurePiece {
         return connectCountyRoad(waypoints, terrain, allowed, COUNTY_ROAD_HALF_WIDTH, COUNTY_DETOUR_GRADING, true, maxBridge, true);
     }
 
+    public static Optional<Route> fitMountainSectSwitchback(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
+        return connectCountyRoad(waypoints, terrain, allowed, 1, COUNTY_DETOUR_GRADING, false, 0, true, COUNTY_SURFACE_CUT);
+    }
+
     public static Optional<Route> fitCountySurfaceRoad(List<BlockPos> waypoints, SectTerrain.Ground terrain, Predicate<BlockPos> allowed, int maxBridge, boolean switchback) {
         return connectCountyRoad(waypoints, terrain, allowed, COUNTY_ROAD_HALF_WIDTH, 0, true, maxBridge, switchback, COUNTY_SURFACE_CUT);
     }
@@ -563,18 +630,28 @@ public final class SectStairway extends StructurePiece {
 
     public static Optional<Route> fitCountyGapBridge(BlockPos from, BlockPos to, SectTerrain.Ground terrain,
                                                      Predicate<BlockPos> allowed, int maxBridge, boolean raisedGate) {
+        return fitGapBridge(from, to, terrain, allowed, maxBridge, raisedGate, false);
+    }
+
+    public static Optional<Route> fitMountainSectGapBridge(BlockPos from, BlockPos to, SectTerrain.Ground terrain,
+                                                           Predicate<BlockPos> allowed, int maxBridge) {
+        return fitGapBridge(from, to, terrain, allowed, maxBridge, false, true);
+    }
+
+    private static Optional<Route> fitGapBridge(BlockPos from, BlockPos to, SectTerrain.Ground terrain,
+                                                 Predicate<BlockPos> allowed, int maxBridge, boolean raisedGate, boolean hillside) {
         int dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ(), dy = to.getY() - from.getY();
         int length = Math.max(Math.abs(dx), Math.abs(dz));
         if (length < CountyBridgeSpans.MIN_DRY_SPAN || from.atY(0).distSqr(to.atY(0)) > maxBridge * maxBridge
                 || !CountyBridgeSpans.dryGrade(length, dy)) return Optional.empty();
-        int width = countyHalfWidth(dx, dz);
-        Optional<Route> bridge = fitCountyGapBridge(from, to, terrain, allowed, length, width, raisedGate);
-        return bridge.isPresent() || width == COUNTY_ROAD_HALF_WIDTH ? bridge
-                : fitCountyGapBridge(from, to, terrain, allowed, length, COUNTY_ROAD_HALF_WIDTH, raisedGate);
+        int width = hillside ? COUNTY_ROAD_HALF_WIDTH : countyHalfWidth(dx, dz);
+        Optional<Route> bridge = fitGapBridge(from, to, terrain, allowed, length, width, raisedGate, hillside);
+        return bridge.isPresent() || hillside || width == COUNTY_ROAD_HALF_WIDTH ? bridge
+                : fitGapBridge(from, to, terrain, allowed, length, COUNTY_ROAD_HALF_WIDTH, raisedGate, false);
     }
 
-    private static Optional<Route> fitCountyGapBridge(BlockPos from, BlockPos to, SectTerrain.Ground terrain, Predicate<BlockPos> allowed,
-                                                      int length, int halfWidth, boolean raisedGate) {
+    private static Optional<Route> fitGapBridge(BlockPos from, BlockPos to, SectTerrain.Ground terrain, Predicate<BlockPos> allowed,
+                                                int length, int halfWidth, boolean raisedGate, boolean hillside) {
         int dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ(), dy = to.getY() - from.getY();
         Direction heading = Math.abs(dx) >= Math.abs(dz)
                 ? (dx > 0 ? Direction.EAST : Direction.WEST) : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
@@ -582,30 +659,40 @@ public final class SectStairway extends StructurePiece {
         int[] heights = new int[length + 1];
         boolean[] bridge = new boolean[length + 1];
         CountyCliffWalks.Ledge[] ledges = new CountyCliffWalks.Ledge[length + 1];
-        int drop = 0;
+        int drop = 0, deepRows = 0, deepestRun = 0;
         for (int i = 0; i <= length; i++) {
             double fraction = (double) i / length;
             BlockPos center = from.atY(0).offset((int) Math.round(dx * fraction), 0, (int) Math.round(dz * fraction));
             int y = from.getY() + (int) Math.round(dy * Math.clamp((i - 1.0) / (length - 2), 0, 1));
-            int width = i == 0 || i == length ? COUNTY_ROAD_HALF_WIDTH : halfWidth;
+            int width = !hillside && (i == 0 || i == length) ? COUNTY_ROAD_HALF_WIDTH : halfWidth;
             List<BlockPos> floor = row(center, heading, false, false, width);
             Land land = sample(floor, terrain, allowed, true);
-            if (land == null || land.wet() || land.high() - y > COUNTY_SURFACE_CUT
-                    || y - land.bed() > SectGroundPiece.FOUNDATION_DEPTH - 2) return Optional.empty();
+            if (land == null || land.wet() && (!hillside || i == 0 || i == length || y - land.water() < MAIN_BRIDGE_CLEARANCE)
+                    || land.high() - y > COUNTY_SURFACE_CUT + (hillside ? 3 : 0)
+                    || !hillside && y - land.bed() > SectGroundPiece.FOUNDATION_DEPTH - 2) return Optional.empty();
             Row row = new Row(center, heading, floor, land, width);
             rows.add(row);
             heights[i] = y;
             if (i > 0 && i < length || i == 0 && raisedGate && y > land.low() + COUNTY_BANK_FILL) {
                 bridge[i] = true;
                 drop = Math.max(drop, y - land.mean());
+                deepRows = y - land.mean() >= 10 ? deepRows + 1 : 0;
+                deepestRun = Math.max(deepestRun, deepRows);
             } else {
                 CountyCliffWalks.Ledge ledge = CountyCliffWalks.candidate(row, terrain);
                 if (ledge != null && y >= ledge.lower() && y <= ledge.upper()) ledges[i] = ledge;
                 else if (y > land.low() + COUNTY_BANK_FILL) return Optional.empty();
             }
         }
-        return CountyBridgeSpans.steepDryGorge(drop, from.atY(0).distSqr(to.atY(0)))
-                ? rasterize(rows, heights, terrain, false, bridge, ledges) : Optional.empty();
+        if (hillside && deepestRun < 5 || !CountyBridgeSpans.steepDryGorge(drop, from.atY(0).distSqr(to.atY(0)))) return Optional.empty();
+        var fitted = rasterize(rows, heights, terrain, false, bridge, ledges);
+        return !hillside ? fitted : fitted.map(route -> new Route(route.line(), route.surface().stream().map(tread -> {
+            BlockPos pos = tread.position();
+            boolean pier = tread.pier() && pos.getY() - terrain.solidAt(pos.getX(), pos.getZ()) <= SectGroundPiece.FOUNDATION_DEPTH - 2;
+            return new Tread(pos, tread.rise(), tread.railConnections(), tread.cornerLamp(), tread.dropSides(), tread.bridge(),
+                    pier, tread.deepCut(), tread.dock(), tread.surfaceClearance(), tread.ledge(), tread.rise() == null ? 0 : 2,
+                    tread.dockEntryStep(), tread.upperRail());
+        }).toList()));
     }
 
     public static OptionalInt surveyedCliffDeck(BlockPos center, Direction heading, SectTerrain.Ground terrain, Predicate<BlockPos> allowed) {
@@ -870,7 +957,8 @@ public final class SectStairway extends StructurePiece {
         if (county) {
             List<CountyBridgeSpans.Span> spans = CountyBridgeSpans.crossings(rows, raisedBridges, maxBridge, terrain);
             if (spans == null) return null;
-            CountyCliffWalks.Ledge[] ledges = halfWidth == COUNTY_ROAD_HALF_WIDTH ? CountyCliffWalks.survey(rows, terrain) : null;
+            CountyCliffWalks.Ledge[] ledges = halfWidth == COUNTY_ROAD_HALF_WIDTH || switchback && halfWidth == 1
+                    ? CountyCliffWalks.survey(rows, terrain) : null;
             GradedPath result = gradeCrossings(rows, lower, upper, rise, startY, endY, cutLimit, terrainAllowance, spans,
                     raisedBridges, maxBridge, ledges, gate);
             if (result != null && maxBridge >= CountyBridgeSpans.MIN_DRY_SPAN)

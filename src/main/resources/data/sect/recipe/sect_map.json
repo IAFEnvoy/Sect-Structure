@@ -1,0 +1,6 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": ["minecraft:map", "minecraft:feather", "minecraft:ink_sac"],
+  "result": {"id": "sect:sect_map", "count": 1}
+}

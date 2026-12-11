@@ -70,6 +70,12 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
             return this.draw(key, "");
         }
 
+        public Name drawPeak(long key) {
+            Name name = this.draw(key);
+            return (HashCommon.murmurHash3(~key) & 1) == 0 ? name
+                    : new Name(name.root, name.prefix, name.suffix, "");
+        }
+
         private Name draw(long key, int qualifier) {
             return this.draw(key, Integer.toString(qualifier));
         }

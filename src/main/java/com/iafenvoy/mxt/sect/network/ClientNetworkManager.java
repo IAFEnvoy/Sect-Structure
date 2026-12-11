@@ -14,6 +14,7 @@ public final class ClientNetworkManager {
     @SubscribeEvent
     public static void register(RegisterClientPayloadHandlersEvent event) {
         event.register(PlateMapS2CPayload.TYPE, ClientNetworkHandler::handlePlateMap);
+        event.register(SectMapS2CPayload.TYPE, ClientNetworkHandler::handleSectMap);
         event.register(AtlasSheetS2CPayload.TYPE, ClientNetworkHandler::handleAtlasSheet);
         event.register(AtlasMarksS2CPayload.TYPE, ClientNetworkHandler::handleAtlasMarks);
         event.register(AtlasSurveyS2CPayload.TYPE, ClientNetworkHandler::handleAtlasSurvey);

@@ -11,7 +11,7 @@ import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPl
  */
 final class ContinentMountains {
     private final double scale, cos, sin, phase;
-    private final List<Range> ranges;
+    private final List<Range> ranges, spurs;
 
     ContinentMountains(CultivationRealmPlan.Continent land, Random random) {
         this.scale = land.size;
@@ -44,6 +44,34 @@ final class ContinentMountains {
                     random.nextDouble(600, 1000), random.nextDouble(90, 125), random.nextDouble() * Math.TAU));
         }
         this.ranges = List.copyOf(ranges);
+        List<Range> spurs = new ArrayList<>();
+        // Root each spur on the curved main divide, then taper it into the hinterland.
+        // All coordinates here are in the continent's rotated, reference-size frame.
+        int side = random.nextBoolean() ? 1 : -1;
+        for (int v = -16500; v <= 16500; v += random.nextInt(1800, 3000)) {
+            double u = 1550 * Math.sin(v / 2700.0 + this.phase) + 400 * Math.sin(v / 810.0);
+            double x = u * this.cos - v * this.sin, z = u * this.sin + v * this.cos;
+            if (land.coast(x * this.scale, z * this.scale) < 450 * this.scale) continue;
+            double angle = land.angle + (side > 0 ? 0 : Math.PI) + random.nextDouble(-.77, .77);
+            side = -side;
+            addSpur(spurs, random, x, z, angle);
+        }
+        for (Range range : ranges) {
+            double along = random.nextDouble(-.58, .58);
+            double across = range.bend(along);
+            double x = range.x + along * range.halfLength * range.cos - across * range.sin;
+            double z = range.z + along * range.halfLength * range.sin + across * range.cos;
+            double angle = Math.atan2(range.sin, range.cos) + (random.nextBoolean() ? 1 : -1) * Math.PI / 2
+                    + random.nextDouble(-.55, .55);
+            addSpur(spurs, random, x, z, angle);
+        }
+        this.spurs = List.copyOf(spurs);
+    }
+
+    private static void addSpur(List<Range> spurs, Random random, double x, double z, double angle) {
+        double dx = Math.cos(angle), dz = Math.sin(angle), length = random.nextDouble(2200, 3900);
+        spurs.add(new Range(x + dx * length * .67, z + dz * length * .67, dx, dz, length,
+                random.nextDouble(720, 1150), random.nextDouble(94, 138), random.nextDouble() * Math.TAU));
     }
 
     private double spineSide(double x, double z) {
@@ -52,11 +80,17 @@ final class ContinentMountains {
     }
 
     double height(double blockX, double blockZ) {
+        return height(blockX, blockZ, false);
+    }
+
+    double height(double blockX, double blockZ, boolean foothills) {
         double x = blockX / this.scale, z = blockZ / this.scale;
         double v = blockZ * this.cos - blockX * this.sin;
         double crest = 76 + 64 * smooth(Math.abs(Math.sin(v / 520 + this.phase)));
-        double height = crest * smooth(1 - Math.abs(this.spineSide(x, z)) / 1160);
-        for (Range range : this.ranges) height = Math.max(height, range.height(x, z));
+        double height = crest * smooth(1 - Math.abs(this.spineSide(x, z)) / (foothills ? 2250 : 1160));
+        for (Range range : this.ranges) height = Math.max(height, range.height(x, z, foothills ? 1.6 : 1));
+        if (foothills)
+            for (Range spur : this.spurs) height = Math.max(height, spur.height(x, z, 1));
         return height;
     }
 
@@ -72,7 +106,7 @@ final class ContinentMountains {
             height = 76 + 64 * smooth(Math.abs(Math.sin(v / 520 + this.phase)));
         }
         for (Range range : this.ranges) {
-            double crest = range.height(mx, mz);
+            double crest = range.height(mx, mz, 1);
             if (crest > height && (range.side(x, z) >= 0) != (range.side(xx, zz) >= 0)) height = crest;
         }
         return height;
@@ -90,12 +124,13 @@ final class ContinentMountains {
             return this.width * (.7 * Math.sin(3.8 * along + this.phase) + .25 * Math.sin(8 * along - this.phase));
         }
 
-        private double height(double x, double z) {
+        private double height(double x, double z, double widthScale) {
             double dx = x - this.x, dz = z - this.z;
             double along = (dx * this.cos + dz * this.sin) / this.halfLength;
             double across = dz * this.cos - dx * this.sin;
-            if (Math.abs(along) >= 1 || Math.abs(across) >= 2 * this.width) return 0;
-            double side = Math.abs(across - this.bend(along)) / this.width;
+            double sectionWidth = this.width * widthScale;
+            if (Math.abs(along) >= 1 || Math.abs(across) >= sectionWidth + this.width) return 0;
+            double side = Math.abs(across - this.bend(along)) / sectionWidth;
             if (side >= 1) return 0;
             double saddle = .64 + .36 * smooth(Math.abs(Math.sin(5 * along + this.phase)));
             return this.peak * saddle * smooth((1 - Math.abs(along)) / .38) * smooth(1 - side);

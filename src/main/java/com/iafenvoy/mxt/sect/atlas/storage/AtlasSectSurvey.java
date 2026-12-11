@@ -20,13 +20,18 @@ import java.util.Optional;
  */
 public final class AtlasSectSurvey extends SavedData {
     public record Start(Tier tier, BlockPos position, boolean district,
-                        Optional<AtlasFootprint> footprint, Optional<Long> campusRoot) {
+                        Optional<AtlasFootprint> footprint, Optional<Long> campusRoot, boolean mountain) {
+        public Start(Tier tier, BlockPos position, boolean district, Optional<AtlasFootprint> footprint, Optional<Long> campusRoot) {
+            this(tier, position, district, footprint, campusRoot, false);
+        }
+
         private static final Codec<Start> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Tier.CODEC.fieldOf("tier").forGetter(Start::tier),
                 BlockPos.CODEC.fieldOf("position").forGetter(Start::position),
                 Codec.BOOL.optionalFieldOf("district", false).forGetter(Start::district),
                 AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Start::footprint),
-                Codec.LONG.optionalFieldOf("campus_root").forGetter(Start::campusRoot)
+                Codec.LONG.optionalFieldOf("campus_root").forGetter(Start::campusRoot),
+                Codec.BOOL.optionalFieldOf("mountain", false).forGetter(Start::mountain)
         ).apply(i, Start::new));
     }
 
