@@ -52,6 +52,7 @@ public final class SectStructureSpacing {
     private final Registry<StructureSet> sets;
     private final Supplier<ChunkGeneratorStructureState> placementState;
     private final Map<HorizontalBounds, Boolean> clearAreas = new HashMap<>();
+    private final Map<HorizontalBounds, Boolean> clearOutpostAreas = new HashMap<>();
 
     public SectStructureSpacing(Structure.GenerationContext context) {
         this.context = context;
@@ -184,9 +185,18 @@ public final class SectStructureSpacing {
         for (BoundingBox box : footprint) {
             HorizontalBounds area = new HorizontalBounds(box.minX(), box.minZ(), box.maxX(), box.maxZ());
             if (!this.clearAreas.computeIfAbsent(area, ignored -> this.clear(box, BuiltinStructureSets.VILLAGES, VILLAGE_BUFFER)
-                    && this.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0))) return false;
+                    && this.clearOutposts(box))) return false;
         }
         return true;
+    }
+
+    public boolean clearOutposts(List<BoundingBox> footprint) {
+        return footprint.stream().allMatch(this::clearOutposts);
+    }
+
+    private boolean clearOutposts(BoundingBox box) {
+        var area = new HorizontalBounds(box.minX(), box.minZ(), box.maxX(), box.maxZ());
+        return this.clearOutpostAreas.computeIfAbsent(area, ignored -> this.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0));
     }
 
     private boolean clear(BoundingBox footprint, ResourceKey<StructureSet> key, int buffer) {

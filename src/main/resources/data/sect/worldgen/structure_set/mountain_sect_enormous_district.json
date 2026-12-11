@@ -1,0 +1,12 @@
+{
+  "structures": [
+    {
+      "structure": "sect:mountain_sect_enormous_district",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "sect:sect_distinct",
+    "max_expansion_iterations": 6
+  }
+}

@@ -4,6 +4,8 @@ import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadStructure;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -68,6 +70,9 @@ public final class SectPaving {
             case SectStairway stairs -> stairs.blocksVegetation(pos, footing, growth);
             case SectGroundPiece ground ->
                     vegetationAt(pos.getY(), growth, ground.deckY(), ground.getBoundingBox().maxY(), footing);
+            case MountainLandform mountain -> mountain.plazaAt(pos, PLANT_CLEARANCE + (footing ? 1 : 0),
+                    growth + (footing ? 2 : 0));
+            case MountainHall hall -> vegetationAt(pos.getY(), growth, hall.getBoundingBox().minY(), hall.getBoundingBox().maxY(), footing);
             case PoolElementStructurePiece template when template.getElement() instanceof SectStreetElement street ->
                     street.deckAt(template.getPosition(), pos).filter(deck ->
                             vegetationAt(pos.getY(), growth, deck.getY(), deck.getY() + PLANT_CLEARANCE, footing)).isPresent();
@@ -129,6 +134,7 @@ public final class SectPaving {
         return switch (piece) {
             case SectGroundPiece ground -> ground.deckY() == deck.getY();
             case SectStairway stairs -> stairs.covers(deck);
+            case MountainLandform mountain -> mountain.plazaAt(deck, 0, 0);
             case PoolElementStructurePiece template when template.getElement() instanceof SectStreetElement street ->
                     street.deckAt(template.getPosition(), deck).filter(deck::equals).isPresent();
             default -> false;

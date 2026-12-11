@@ -1,0 +1,26 @@
+{
+  "type": "sect:mountain_sect",
+  "max_peaks": 6,
+  "campus_scale": 1.0,
+  "mountain_peaks": [
+    "alchemy",
+    "sword",
+    "scripture",
+    "meditation",
+    "herbalism"
+  ],
+  "cultivation_siting": {
+    "center_chance": 0.24,
+    "edge_chance": 0.07,
+    "inner_radius": 0.4,
+    "outer_radius": 1.25
+  },
+  "biomes": "#sect:has_structure/mountain_sect",
+  "step": "surface_structures",
+  "spawn_overrides": {},
+  "terrain_adaptation": "none",
+  "district": false,
+  "scale": 1.0,
+  "reach": 576,
+  "halls_per_peak": 8
+}

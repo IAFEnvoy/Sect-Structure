@@ -34,7 +34,7 @@ import java.util.List;
 import java.util.Optional;
 
 public final class SectRetreats {
-    public static final int PLACEMENT_VERSION = 5;
+    public static final int PLACEMENT_VERSION = 13;
     private static final Identifier GATE = Sect.id("gate"), HALL = Sect.id("hall");
     private static final Identifier PLAZA_DETAIL = Sect.id("plaza_detail");
     private static final List<ChunkPos> OFFSETS = List.of(new ChunkPos(0, 0), new ChunkPos(-1, 0), new ChunkPos(1, 0),

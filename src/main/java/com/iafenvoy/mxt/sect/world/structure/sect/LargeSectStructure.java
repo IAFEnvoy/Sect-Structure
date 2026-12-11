@@ -13,6 +13,7 @@ import com.iafenvoy.mxt.sect.world.structure.SectJigsawStart;
 import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacementLinks.Link;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
@@ -47,7 +48,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.function.Supplier;
 
-public final class LargeSectStructure extends Structure {
+public class LargeSectStructure extends Structure {
     public static final MapCodec<LargeSectStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             settingsCodec(i),
             Codec.BOOL.fieldOf("district").forGetter(structure -> structure.district),
@@ -76,7 +77,7 @@ public final class LargeSectStructure extends Structure {
     private final boolean district;
     private final CultivationSiting siting;
 
-    private LargeSectStructure(StructureSettings settings, boolean district, CultivationSiting siting) {
+    LargeSectStructure(StructureSettings settings, boolean district, CultivationSiting siting) {
         super(settings);
         this.district = district;
         this.siting = siting;
@@ -101,11 +102,19 @@ public final class LargeSectStructure extends Structure {
         if (link == null) return Optional.empty();
         List<ChunkPos> roots = link.candidateRoots(context.seed(), context.chunkPos(), this.district);
         if (!this.district)
-            return roots.stream().findFirst().flatMap(root -> site(context, root, link)).flatMap(site -> primary(context, site));
+            return roots.stream().findFirst().flatMap(root -> site(context, root, link)).flatMap(site -> switch (site) {
+                case MountainSite mountain -> mountain.plan().start(context.chunkPos());
+                case JigsawSite jigsaw -> primary(context, jigsaw);
+            });
         for (ChunkPos root : roots) {
             Optional<PlannedSite> candidate = site(context, root, link, true);
             if (candidate.isEmpty()) continue;
-            PlannedSite site = candidate.get();
+            if (candidate.get() instanceof MountainSite mountain) {
+                var start = mountain.plan().start(context.chunkPos());
+                if (start.isPresent()) return start;
+                continue;
+            }
+            JigsawSite site = (JigsawSite) candidate.get();
             SectTerrain.Plan plan = site.plan();
             int stage = site.districts().get(context.chunkPos().pack());
             if (stage == 0) continue;
@@ -123,7 +132,7 @@ public final class LargeSectStructure extends Structure {
         return Optional.empty();
     }
 
-    private static Optional<GenerationStub> primary(GenerationContext context, PlannedSite site) {
+    private static Optional<GenerationStub> primary(GenerationContext context, JigsawSite site) {
         SectTerrain.Plan plan = site.plan();
         BlockPos center = plan.plazas().getFirst();
         return SectJigsawStart.capture(context, () -> districtAnchor(context, center, 0)).filter(anchor ->
@@ -138,12 +147,14 @@ public final class LargeSectStructure extends Structure {
     }
 
     public static Optional<SectTerrain.Plan> survey(GenerationContext context, ChunkPos root, ResourceKey<Structure> primary) {
-        return SectPlacementLinks.get(context).forPrimary(primary).flatMap(link -> site(context, root, link)).map(PlannedSite::plan);
+        return SectPlacementLinks.get(context).forPrimary(primary).flatMap(link -> site(context, root, link))
+                .filter(JigsawSite.class::isInstance).map(JigsawSite.class::cast).map(JigsawSite::plan);
     }
 
-    static Optional<SectTerrain.Plan> survey(GenerationContext context, ChunkPos root, SectPlacement placement) {
+    static List<ChunkPos> districtStarts(GenerationContext context, ChunkPos root, SectPlacement placement) {
         Link link = SectPlacementLinks.get(context).forPlacement(placement);
-        return link == null ? Optional.empty() : site(context, root, link).map(PlannedSite::plan);
+        if (link == null) return List.of();
+        return site(context, root, link).map(site -> site.districts(root)).orElseGet(List::of);
     }
 
     private static Optional<PlannedSite> site(GenerationContext context, ChunkPos root, Link link) {
@@ -163,20 +174,29 @@ public final class LargeSectStructure extends Structure {
             SITES.put(key, Optional::empty);
             return Optional.empty();
         }
-        SectTerrain.Ground districtGround = checkDistrict ? SectTerrain.ground(context) : null;
+        SectTerrain.Ground districtGround = checkDistrict && !link.mountain() ? SectTerrain.ground(context) : null;
         // A rejected district chunk says nothing about other districts belonging to this root.
         if (districtGround != null && !SectTerrain.mayHoldDistrict(context, districtGround)) return Optional.empty();
         return SITES.asMap().computeIfAbsent(key, ignored -> Suppliers.memoize(() -> {
+            SectStructureSpacing spacing = new SectStructureSpacing(context);
+            if (link.primary() instanceof MountainSectStructure mountain) {
+                List<BoundingBox> preferred = higherPriorityReservations(context, root.getMiddleBlockPosition(0), link);
+                boolean enormous = link.primaryKey().identifier().equals(SectInfo.Tier.MOUNTAIN_ENORMOUS);
+                return MountainSect.plan(context, root, enormous, mountain.scale(), mountain.campusReach(),
+                                mountain.hallsPerPeak(), mountain.peaks(), mountain.maxPeaks(), mountain.campusScale(),
+                                position -> permitsRoot(context, position, link.primary()),
+                                boxes -> !overlaps(preferred, boxes) && spacing.clearOutposts(boxes))
+                        .map(MountainSite::new);
+            }
             SectTerrain.Ground ground = districtGround == null ? SectTerrain.ground(context) : districtGround;
             BlockPos center = SectTerrain.core(context, root, ground, position -> permitsRoot(context, position, link.primary()));
             if (center == null) return Optional.empty();
-            SectStructureSpacing spacing = new SectStructureSpacing(context);
             List<BoundingBox> core = List.of(districtBounds(center));
             if (!spacing.clear(core)) return Optional.empty();
             List<BoundingBox> preferred = higherPriorityReservations(context, center, link);
             if (overlaps(preferred, core)) return Optional.empty();
             return SectTerrain.survey(context, root, center, ground, iterations, plan -> spacing.clear(footprint(plan)) && (preferred.isEmpty() || !overlaps(preferred, reservations(plan))))
-                    .map(plan -> new PlannedSite(plan, List.copyOf(reservations(plan)), Suppliers.memoize(() -> planFrontage(context, plan, SectTerrain.ground(context)))));
+                    .map(plan -> new JigsawSite(plan, List.copyOf(reservations(plan)), Suppliers.memoize(() -> planFrontage(context, plan, SectTerrain.ground(context)))));
         })).get();
     }
 
@@ -186,11 +206,11 @@ public final class LargeSectStructure extends Structure {
         if (tier == null || !(context.biomeSource() instanceof CultivationRealmBiomeSource biomes) || !(sampler.continentalness() instanceof CultivationRealmTerrain))
             return link.primary().siting.allows(context, root);
         SectForecast.Candidate candidate = SectPlacementLinks.get(context).domainSects.at(context.seed(), CultivationRealmTerrain.plan(sampler), biomes, root);
-        return candidate != null && candidate.tier() == tier;
+        return candidate != null && candidate.structure().equals(link.primaryKey().identifier());
     }
 
     private static List<BoundingBox> higherPriorityReservations(GenerationContext context, BlockPos center, Link current) {
-        int reach = current.district().districtReachBlocks();
+        int reach = current.reach();
         BoundingBox area = districtBounds(center).inflatedBy(reach, 0, reach);
         return SectPlacementLinks.get(context).all().stream()
                 .filter(link -> link.takesPriorityOver(current))
@@ -223,10 +243,19 @@ public final class LargeSectStructure extends Structure {
     }
 
     public static boolean clearOfDistricts(GenerationContext context, List<BoundingBox> footprint, int buffer) {
+        return clearOfDistricts(context, footprint, buffer, false);
+    }
+
+    public static boolean clearOfMountainDistricts(GenerationContext context, List<BoundingBox> footprint) {
+        return clearOfDistricts(context, footprint, 0, true);
+    }
+
+    private static boolean clearOfDistricts(GenerationContext context, List<BoundingBox> footprint, int buffer, boolean mountainOnly) {
         // Check the same layout the large sect would generate, even if its districts have not loaded yet.
         List<BoundingBox> reservations = footprint.stream().map(box -> box.inflatedBy(buffer, 0, buffer)).toList();
         BoundingBox search = BoundingBox.encapsulatingBoxes(reservations).orElseThrow();
         for (Link link : SectPlacementLinks.get(context).all()) {
+            if (mountainOnly && !link.mountain()) continue;
             for (ChunkPos root : link.rootsNear(context.seed(), search)) {
                 Optional<PlannedSite> site = site(context, root, link);
                 if (site.isPresent() && site.get().reservations().stream().anyMatch(box -> reservations.stream().anyMatch(reserved -> reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))))
@@ -340,13 +369,8 @@ public final class LargeSectStructure extends Structure {
         List<SectTerrain.Road> links = plan.roads().stream().filter(road -> road.from() == stage || road.to() == stage).toList();
         List<BoundingBox> reserved = new ArrayList<>(planned.reserved());
         Optional<SectFrontage.Lot> mainHall = planned.hall().filter(hall -> hall.stage() == stage).map(SectFrontage.MainHall::lot);
-        EnumSet<Direction> throughRoads = EnumSet.noneOf(Direction.class);
-        if (stage == 0) throughRoads.add(approach.direction());
-        mainHall.ifPresent(lot -> throughRoads.add(lot.facing()));
-        for (SectTerrain.Road road : links)
-            throughRoads.add(road.exit(stage));
         reserveNeighborLots(plan, stage, reserved);
-        return SectStreetLayout.fit(context, candidates, true, terrain, reserved, throughRoads)
+        return SectStreetLayout.fit(context, candidates, true, terrain, reserved)
                 .map(local -> new GenerationStub(center, pieces -> {
                     local.build().pieces().forEach(pieces::addPiece);
                     if (stage == 0) {
@@ -582,10 +606,33 @@ public final class LargeSectStructure extends Structure {
                           Link link) {
     }
 
-    private record PlannedSite(SectTerrain.Plan plan, List<BoundingBox> reservations, Supplier<FrontagePlan> frontage,
-                               Long2IntMap districts) {
-        private PlannedSite(SectTerrain.Plan plan, List<BoundingBox> reservations, Supplier<FrontagePlan> frontage) {
+    private sealed interface PlannedSite {
+        List<BoundingBox> reservations();
+
+        List<ChunkPos> districts(ChunkPos root);
+    }
+
+    private record MountainSite(MountainSect.Plan plan) implements PlannedSite {
+        @Override
+        public List<BoundingBox> reservations() {
+            return this.plan.reservations();
+        }
+
+        @Override
+        public List<ChunkPos> districts(ChunkPos root) {
+            return this.plan.districts(root);
+        }
+    }
+
+    private record JigsawSite(SectTerrain.Plan plan, List<BoundingBox> reservations, Supplier<FrontagePlan> frontage,
+                              Long2IntMap districts) implements PlannedSite {
+        private JigsawSite(SectTerrain.Plan plan, List<BoundingBox> reservations, Supplier<FrontagePlan> frontage) {
             this(plan, reservations, frontage, indexDistricts(plan));
+        }
+
+        @Override
+        public List<ChunkPos> districts(ChunkPos root) {
+            return this.plan.plazas().stream().skip(1).map(ChunkPos::containing).toList();
         }
 
         private static Long2IntMap indexDistricts(SectTerrain.Plan plan) {

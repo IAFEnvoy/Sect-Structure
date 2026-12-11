@@ -1,0 +1,311 @@
+package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** The terrain, plazas and roads share the same local heights and horizontal controls. */
+record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plazas, boolean naturalSlopes) {
+    MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plazas) {
+        this(terraces, spans, plazas, true);
+    }
+    static final int RIDGE_REACH = 30;
+    static final int TERRACE_REACH = 14;
+    static final int SHOULDER_WIDTH = 56;
+    static final int SUMMIT_WIDTH = 62;
+    static final int MAX_SHOULDER_RISE = 12;
+
+    static BoundingBox area(int x0, int z0, int x1, int z1) {
+        return new BoundingBox(x0, 0, z0, x1, 0, z1);
+    }
+
+    record Terrace(int x0, int z0, int x1, int z1, int deck) {
+        double distance(int x, int z) {
+            return Math.hypot(Math.max(0, Math.max(x0 - x, x - x1)), Math.max(0, Math.max(z0 - z, z - z1)));
+        }
+
+        boolean contains(int x, int z) {
+            return x >= x0 && x <= x1 && z >= z0 && z <= z1;
+        }
+
+        BoundingBox area(int margin) {
+            return MountainShape.area(x0 - margin, z0 - margin, x1 + margin, z1 + margin);
+        }
+    }
+
+    enum Paving {
+        NONE, SQUARE, LEGACY_ROUND, COURT, ARENA, JUNCTION, HERB_FIELD;
+
+        boolean lowInterest() {
+            return this == COURT || this == ARENA;
+        }
+    }
+
+    record Plaza(BlockPos center, int radius, int reach, Paving paving, int summitRise, int ridgeX, int ridgeZ,
+                 int liftWidth, int summitTop) {
+        Plaza(BlockPos center, int radius, int reach, Paving paving, int summitRise, int ridgeX, int ridgeZ, int liftWidth) {
+            this(center, radius, reach, paving, summitRise, ridgeX, ridgeZ, liftWidth, 0);
+        }
+
+        Plaza(BlockPos center, int radius, int reach, Paving paving) {
+            this(center, radius, reach, paving, 0, 0, 0, 0);
+        }
+
+        int reshape(int x, int z, int natural) {
+            int raised = natural + lift(x, z);
+            if (summitTop == 0 || Math.abs(x - center.getX()) >= liftWidth || Math.abs(z - center.getZ()) >= liftWidth)
+                return raised;
+            double distance = Math.sqrt(distanceSquared(x, z));
+            double blend = smooth((1.75 * summitTop - distance) / summitTop);
+            int maxLift = liftWidth == SHOULDER_WIDTH ? MAX_SHOULDER_RISE : liftWidth == 28 ? 6 : 21;
+            // Keep a level crown inside the first band, with two lower benches before the natural slope.
+            double edge = distance - summitTop;
+            int bench = formalPeak() ? edge <= 0 ? 0 : edge <= 8 ? 4 : 8 : 0;
+            int shelf = Math.clamp(center.getY() - bench, natural - 9, natural + maxLift);
+            return (int) Math.round(raised + blend * (shelf - raised));
+        }
+
+        boolean formalPeak() {
+            return liftWidth == SUMMIT_WIDTH || liftWidth == SHOULDER_WIDTH;
+        }
+
+        // The long axis follows the surveyed ridge between the two descending flanks.
+        int lift(int x, int z) {
+            if (summitRise == 0) return 0;
+            int dx = x - center.getX(), dz = z - center.getZ();
+            int longAxis = liftWidth == 0 ? 40 : liftWidth;
+            if (Math.abs(dx) >= longAxis || Math.abs(dz) >= longAxis) return 0;
+            double along = dx * ridgeX + dz * ridgeZ;
+            double alongSquared = along * along / Math.max(1, ridgeX * ridgeX + ridgeZ * ridgeZ);
+            double shortAxis = liftWidth == 0 ? 24 : longAxis * .68;
+            double radial = (dx * dx + dz * dz - alongSquared) / (shortAxis * shortAxis) + alongSquared / (longAxis * longAxis);
+            if (liftWidth != 0) radial *= .7 + .3 * Math.sqrt(Math.max(0, radial));
+            return (int) Math.round(summitRise * smooth(1 - radial));
+        }
+        boolean paved(int dx, int dz) {
+            return switch (paving) {
+                case NONE -> false;
+                case SQUARE, COURT, ARENA, JUNCTION, HERB_FIELD -> Math.max(Math.abs(dx), Math.abs(dz)) <= radius;
+                case LEGACY_ROUND -> dx * dx + dz * dz <= radius * radius;
+            };
+        }
+
+        int distanceSquared(int x, int z) {
+            int dx = x - center.getX(), dz = z - center.getZ();
+            return dx * dx + dz * dz;
+        }
+
+        BoundingBox area() {
+            int extent = Math.max(radius + reach + 10, summitRise > 0 || summitTop > 0 ? liftWidth == 0 ? 40 : liftWidth : 0);
+            return MountainShape.area(center.getX() - extent, center.getZ() - extent, center.getX() + extent, center.getZ() + extent);
+        }
+    }
+
+    enum RoadWidth {
+        MAIN(2.8, 5), FOOTPATH(1.05, 3), SWITCHBACK(1.55, 4), GATE(2.8, 5);
+
+        final double radius;
+        final int gradingReach;
+
+        RoadWidth(double radius, int gradingReach) {
+            this.radius = radius;
+            this.gradingReach = gradingReach;
+        }
+    }
+
+    static final class Span {
+        final BlockPos from, to;
+        final int dx, dz;
+        final double invLengthSquared;
+        final RoadWidth width;
+
+        Span(BlockPos from, BlockPos to) {
+            this(from, to, RoadWidth.MAIN);
+        }
+
+        Span(BlockPos from, BlockPos to, RoadWidth width) {
+            this.from = from;
+            this.to = to;
+            this.width = width;
+            this.dx = to.getX() - from.getX();
+            this.dz = to.getZ() - from.getZ();
+            this.invLengthSquared = 1.0 / Math.max(1, dx * dx + dz * dz);
+        }
+
+        boolean footpath() {
+            return width == RoadWidth.FOOTPATH;
+        }
+
+        double fraction(int x, int z) {
+            return Math.clamp(((x - from.getX()) * dx + (z - from.getZ()) * dz) * invLengthSquared, 0, 1);
+        }
+
+        double distanceSquared(int x, int z, double t) {
+            double u = x - from.getX() - dx * t, v = z - from.getZ() - dz * t;
+            return u * u + v * v;
+        }
+
+        double deck(double t) {
+            return from.getY() + (to.getY() - from.getY()) * t;
+        }
+
+        BoundingBox area(int radius) {
+            return MountainShape.area(Math.min(from.getX(), to.getX()) - radius, Math.min(from.getZ(), to.getZ()) - radius,
+                    Math.max(from.getX(), to.getX()) + radius, Math.max(from.getZ(), to.getZ()) + radius);
+        }
+
+        boolean near(int x, int z, int radius) {
+            return x >= Math.min(from.getX(), to.getX()) - radius && x <= Math.max(from.getX(), to.getX()) + radius
+                    && z >= Math.min(from.getZ(), to.getZ()) - radius && z <= Math.max(from.getZ(), to.getZ()) + radius;
+        }
+    }
+
+    List<BoundingBox> areas() {
+        List<BoundingBox> areas = new ArrayList<>();
+        terraces.forEach(pad -> areas.add(pad.area(naturalSlopes ? 8 : TERRACE_REACH)));
+        spans.forEach(span -> areas.add(span.area(naturalSlopes ? 5 : RIDGE_REACH)));
+        plazas.forEach(plaza -> areas.add(plaza.area()));
+        return areas;
+    }
+
+    boolean shelteredRoad(int x, int z) {
+        for (Plaza plaza : plazas)
+            if ((plaza.summitTop() > 0 || plaza.paving() != Paving.NONE)
+                    && plaza.distanceSquared(x, z) <= Math.pow(Math.max(plaza.radius() * Math.sqrt(2), plaza.summitTop()) + 5, 2))
+                return true;
+        for (Terrace pad : terraces)
+            if (pad.distance(x, z) <= 8) return true;
+        return false;
+    }
+
+    boolean gateRoad(int x, int z) {
+        for (Span span : spans)
+            if (span.width == RoadWidth.GATE && span.near(x, z, 4) && span.distanceSquared(x, z, span.fraction(x, z)) <= 12) return true;
+        return false;
+    }
+
+    MountainShape in(BoundingBox area) {
+        return new MountainShape(terraces.stream().filter(pad -> intersects(area, pad.area(naturalSlopes ? 8 : TERRACE_REACH))).toList(),
+                spans.stream().filter(span -> intersects(area, span.area(naturalSlopes ? 5 : RIDGE_REACH))).toList(),
+                plazas.stream().filter(plaza -> intersects(area, plaza.area())).toList(), naturalSlopes);
+    }
+
+    private static boolean intersects(BoundingBox a, BoundingBox b) {
+        return a.intersects(b.minX(), b.minZ(), b.maxX(), b.maxZ());
+    }
+
+    /** Feather the stone into the surrounding terrain while keeping the fixed grades at doors and roads. */
+    int height(int x, int z, int natural) {
+        if (naturalSlopes) return localGrade(x, z, natural);
+        double ground = natural, nearest = Double.MAX_VALUE, trail = natural;
+        double padDistance = Double.MAX_VALUE, padHeight = natural;
+        double plazaEdge = Double.MAX_VALUE, plazaHeight = natural;
+        for (Plaza plaza : plazas) {
+            int d = plaza.distanceSquared(x, z);
+            int dx = x - plaza.center().getX(), dz = z - plaza.center().getZ();
+            if (d <= plaza.radius() * plaza.radius() || plaza.paved(dx, dz)) return plaza.center().getY() - 1;
+            int limit = plaza.radius() + plaza.reach() + 10;
+            if (d >= limit * limit) continue;
+            double edge = Math.sqrt(d) - plaza.radius();
+            if (plaza.paving() == Paving.SQUARE)
+                edge = Math.hypot(Math.max(0, Math.abs(dx) - plaza.radius()), Math.max(0, Math.abs(dz) - plaza.radius()));
+            if (edge < plazaEdge) {
+                plazaEdge = edge;
+                plazaHeight = plaza.center().getY() - 1;
+            }
+            // Warp the outer slope in the direction of the local ridge.
+            double reach = plaza.reach();
+            if (reach >= 36 && edge > 8) {
+                BlockPos center = plaza.center();
+                double phase = Math.atan2(z - center.getZ(), x - center.getX()) - Math.atan2(center.getZ(), center.getX());
+                reach += 7 * Math.sin(3 * phase + .4) + 3 * Math.sin(5 * phase);
+            }
+            double slope = edge / reach;
+            if (plaza.reach() >= 60) slope *= .65 + .35 * slope;
+            ground = Math.max(ground, natural + (plaza.center().getY() - 1 - natural) * smooth(1 - slope));
+        }
+        for (Terrace pad : terraces) {
+            if (pad.contains(x, z)) return pad.deck() - 2;
+            double distance = pad.distance(x, z);
+            if (distance < padDistance) {
+                padDistance = distance;
+                padHeight = pad.deck() - 2;
+            }
+            ground = Math.max(ground, natural + (pad.deck() - 2 - natural) * smooth(1 - distance / TERRACE_REACH));
+        }
+        for (Span span : spans) {
+            if (!span.near(x, z, RIDGE_REACH)) continue;
+            double t = span.fraction(x, z), distance = span.distanceSquared(x, z, t);
+            if (distance > RIDGE_REACH * RIDGE_REACH) continue;
+            double deck = span.deck(t) - 1;
+            ground = Math.max(ground, natural + (deck - natural) * smooth(1 - Math.sqrt(distance) / RIDGE_REACH));
+            if (distance < nearest) {
+                nearest = distance;
+                trail = deck;
+            }
+        }
+        ground += (padHeight - ground) * smooth((9 - padDistance) / 8);
+        ground += (plazaHeight - ground) * smooth((7 - plazaEdge) / 7);
+        ground += (trail - ground) * smooth((10 - Math.sqrt(nearest)) / 7);
+        return (int) Math.round(ground);
+    }
+
+    private int localGrade(int x, int z, int natural) {
+        natural = summitSurface(plazas, x, z, natural + 1) - 1;
+        double weight = 0, target = natural;
+        for (Terrace pad : terraces) {
+            double distance = pad.distance(x, z);
+            if (distance == 0) return pad.deck() - 2;
+            double blend = smooth(1 - distance / 8);
+            if (blend > weight) {
+                weight = blend;
+                target = Math.clamp(pad.deck() - 1, natural - 6, natural + 5);
+            }
+        }
+        for (Plaza plaza : plazas) {
+            if (plaza.paving() == Paving.NONE) continue;
+            int dx = Math.abs(x - plaza.center().getX()), dz = Math.abs(z - plaza.center().getZ());
+            double edge = Math.hypot(Math.max(0, dx - plaza.radius()), Math.max(0, dz - plaza.radius()));
+            if (edge == 0) return plaza.center().getY() - 1;
+            double blend = smooth(1 - edge / 4);
+            if (blend > weight) {
+                weight = blend;
+                target = plaza.center().getY() - 1;
+            }
+        }
+        double nearest = 25;
+        for (Span span : spans) {
+            int reach = span.width.gradingReach;
+            if (!span.near(x, z, reach)) continue;
+            double t = span.fraction(x, z), distance = span.distanceSquared(x, z, t);
+            if (distance < Math.min(nearest, reach * reach)) {
+                double deck = span.deck(t);
+                // A deep gap stays open for a bridge deck and its independent supports.
+                if (span.width != RoadWidth.GATE && (deck - natural > MountainSect.MAX_ROAD_FILL || natural - deck > 4)) continue;
+                nearest = distance;
+                double blend = smooth((reach - Math.sqrt(distance)) / 2);
+                if (blend >= weight) {
+                    weight = blend;
+                    target = deck - 1;
+                }
+            }
+        }
+        return (int) Math.round(natural + weight * (target - natural));
+    }
+
+    static int summitSurface(List<Plaza> plazas, int x, int z, int natural) {
+        int change = 0;
+        for (Plaza plaza : plazas) {
+            int delta = plaza.reshape(x, z, natural) - natural;
+            if (Math.abs(delta) > Math.abs(change)) change = delta;
+        }
+        return natural + change;
+    }
+
+    private static double smooth(double t) {
+        t = Math.clamp(t, 0, 1);
+        return t * t * (3 - 2 * t);
+    }
+}

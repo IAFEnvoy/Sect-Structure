@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -497,9 +498,23 @@ public final class CountyRoadFallbacks {
     }
 
     private static Optional<Section> switchback(BlockPos from, BlockPos to, Ground terrain, Predicate<BlockPos> clear, boolean surface) {
+        Predicate<BlockPos> dry = point -> clear.test(point) && terrain.waterDepth(point.getX(), point.getZ()) == 0;
+        return switchback(from, to, dry, points -> fitSwitchback(points, terrain, dry, surface));
+    }
+
+    public static Optional<SectStairway.Route> mountainSectSwitchback(BlockPos from, BlockPos to, Ground terrain,
+                                                                    Predicate<BlockPos> clear) {
+        Predicate<BlockPos> dry = point -> clear.test(point) && terrain.waterDepth(point.getX(), point.getZ()) == 0;
+        return switchback(from, to, dry, points -> {
+            var controls = CountyRoadCurves.openCorners(points);
+            return controls.isEmpty() ? Optional.empty() : SectStairway.fitMountainSectSwitchback(CountyRoadCurves.round(controls), terrain, dry);
+        });
+    }
+
+    private static <T> Optional<T> switchback(BlockPos from, BlockPos to, Predicate<BlockPos> dry,
+                                              Function<List<BlockPos>, Optional<T>> fit) {
         if (CountyRoadCurves.distance(from, to) < 12) return Optional.empty();
         Direction forward = CountyRoads.heading(from, to), side = forward.getClockWise();
-        Predicate<BlockPos> dry = point -> clear.test(point) && terrain.waterDepth(point.getX(), point.getZ()) == 0;
         int axial = (to.getX() - from.getX()) * forward.getStepX() + (to.getZ() - from.getZ()) * forward.getStepZ();
         for (int width : new int[]{16, -16, 28, -28}) {
             if (axial >= 32) {
@@ -509,7 +524,7 @@ public final class CountyRoadFallbacks {
                 BlockPos middle = from.relative(forward, axial / 2);
                 List<BlockPos> traverses = List.of(from, lower, lower.relative(side, width), middle.relative(side, width), middle.relative(side, lateral - width), upper.relative(side, -width), upper, to);
                 if (Math.abs(lateral - 2 * width) >= 8 && surveySwitchback(traverses, dry)) {
-                    Optional<Section> fitted = fitSwitchback(traverses, terrain, dry, surface);
+                    var fitted = fit.apply(traverses);
                     if (fitted.isPresent()) return fitted;
                 }
             }
@@ -523,7 +538,7 @@ public final class CountyRoadFallbacks {
                 }
                 points.add(to);
                 if (!surveySwitchback(points, dry)) continue;
-                Optional<Section> switchback = fitSwitchback(points, terrain, dry, surface);
+                var switchback = fit.apply(points);
                 if (switchback.isPresent()) return switchback;
             }
         }

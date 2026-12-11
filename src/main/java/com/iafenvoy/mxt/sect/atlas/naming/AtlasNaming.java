@@ -57,7 +57,7 @@ public final class AtlasNaming {
         return new AtlasNameRules(continent, domains, readPool(pools, "sects"), readPool(pools, "counties"), readPool(pools, "villages"), AtlasTranslations.read(resources));
     }
 
-    private static Pool readPool(Registry<Pool> registry, String name) {
+    public static Pool readPool(Registry<Pool> registry, String name) {
         TagKey<Pool> tag = TagKey.create(Pool.REGISTRY, Sect.id(name));
         Set<Identifier> prefixes = new LinkedHashSet<>(), roots = new LinkedHashSet<>();
         Map<Identifier, Title> suffixes = new LinkedHashMap<>();

@@ -5,6 +5,10 @@
     "sect:large",
     "sect:large_district",
     "sect:enormous",
-    "sect:enormous_district"
+    "sect:enormous_district",
+    "sect:mountain_sect",
+    "sect:mountain_sect_district",
+    "sect:mountain_sect_enormous",
+    "sect:mountain_sect_enormous_district"
   ]
 }

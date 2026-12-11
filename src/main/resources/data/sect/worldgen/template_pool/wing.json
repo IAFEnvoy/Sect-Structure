@@ -104,7 +104,7 @@
       "weight": 3,
       "element": {
         "element_type": "minecraft:single_pool_element",
-        "location": "sect:courtyards/training_yard_4",
+        "location": "sect:mountain/training_yard_4",
         "projection": "rigid",
         "processors": "sect:weathered_paving"
       }
@@ -140,7 +140,7 @@
       "weight": 3,
       "element": {
         "element_type": "minecraft:single_pool_element",
-        "location": "sect:gardens/herb_garden_4",
+        "location": "sect:mountain/herb_garden_4",
         "projection": "rigid",
         "processors": "sect:weathered_paving"
       }

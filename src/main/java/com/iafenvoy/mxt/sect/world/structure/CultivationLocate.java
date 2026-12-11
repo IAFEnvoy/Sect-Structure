@@ -50,8 +50,7 @@ import java.util.concurrent.CompletionException;
 public final class CultivationLocate {
     private static final Identifier COUNTY = Sect.id("county");
     private static final int LOCATE_MARGIN = 32;
-    private static final Map<Identifier, Tier> TIERS = Map.of(Tier.SMALL.structure(), Tier.SMALL, Tier.MEDIUM.structure(), Tier.MEDIUM,
-            Tier.LARGE.structure(), Tier.LARGE, Tier.ENORMOUS.structure(), Tier.ENORMOUS);
+    private static final Set<Identifier> CAMPUSES = Set.of(Tier.LARGE.structure(), Tier.ENORMOUS.structure(), Tier.MOUNTAIN, Tier.MOUNTAIN_ENORMOUS);
 
     private record Target(Holder<Structure> structure, Identifier id, RandomSpreadStructurePlacement placement,
                           int spacing) {
@@ -74,7 +73,7 @@ public final class CultivationLocate {
     private final CultivationSettlements settlements;
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmPlan geography;
-    private final Cache<Site, Map<Tier, List<ChunkPos>>> sects = CacheBuilder.newBuilder().maximumSize(24).build();
+    private final Cache<Site, Map<Identifier, List<ChunkPos>>> sects = CacheBuilder.newBuilder().maximumSize(24).build();
     private final Cache<ChunkPos, Set<Identifier>> checked = CacheBuilder.newBuilder().maximumSize(4096).expireAfterWrite(Duration.ofMinutes(5)).build();
 
     CultivationLocate(CultivationSettlements settlements, ChunkGeneratorStructureState state) {
@@ -91,7 +90,7 @@ public final class CultivationLocate {
             case CityStructure ignored -> COUNTY.equals(id);
             case SectJigsawStructure ignored -> id.equals(Tier.SMALL.structure()) || id.equals(Tier.MEDIUM.structure());
             case LargeSectStructure large ->
-                    large.isPrimary() && (id.equals(Tier.LARGE.structure()) || id.equals(Tier.ENORMOUS.structure()));
+                    large.isPrimary() && CAMPUSES.contains(id);
             default -> false;
         };
         if (!supported) return false;
@@ -122,7 +121,7 @@ public final class CultivationLocate {
         for (Site site : sites) {
             if (best != null && siteDistance(origin, site) > best.distanceSqr()) break;
             Set<ChunkPos> surveyed = ContinentMapService.surveyedStructureRoots(level, site, sects, counties);
-            Map<Tier, List<ChunkPos>> planned = natural && sects ? this.sects.asMap().computeIfAbsent(site, this::planSects) : Map.of();
+            Map<Identifier, List<ChunkPos>> planned = natural && sects ? this.sects.asMap().computeIfAbsent(site, this::planSects) : Map.of();
             List<Candidate> candidates = new ArrayList<>();
             for (Target target : targets) {
                 Set<ChunkPos> roots = new HashSet<>(surveyed);
@@ -132,7 +131,7 @@ public final class CultivationLocate {
                     // Failed layouts of any tier may generate a full small sect at the same registered start.
                     planned.values().forEach(roots::addAll);
                 else
-                    roots.addAll(planned.getOrDefault(TIERS.get(target.id()), List.of()));
+                    roots.addAll(planned.getOrDefault(target.id(), List.of()));
                 for (ChunkPos root : roots) {
                     Candidate candidate = candidate(target, root, origin, originChunk, radius);
                     if (candidate != null && (best == null || candidate.distanceSqr() <= best.distanceSqr()))
@@ -152,10 +151,10 @@ public final class CultivationLocate {
         return best == null ? null : Pair.of(best.position(), best.target().structure());
     }
 
-    private Map<Tier, List<ChunkPos>> planSects(Site site) {
-        Map<Tier, List<ChunkPos>> roots = new EnumMap<>(Tier.class);
+    private Map<Identifier, List<ChunkPos>> planSects(Site site) {
+        Map<Identifier, List<ChunkPos>> roots = new HashMap<>();
         for (SectForecast.Candidate candidate : this.settlements.forecast().survey(this.geography, site))
-            roots.computeIfAbsent(candidate.tier(), _ -> new ArrayList<>()).add(candidate.root());
+            roots.computeIfAbsent(candidate.structure(), _ -> new ArrayList<>()).add(candidate.root());
         return roots;
     }
 

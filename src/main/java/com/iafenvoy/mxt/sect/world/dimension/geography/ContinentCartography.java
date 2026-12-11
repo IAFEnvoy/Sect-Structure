@@ -45,7 +45,7 @@ public final class ContinentCartography {
                 } else {
                     DomainGrid.Sample domain = land.domainAt(dx, dz, d);
                     pixels[at] = (byte) (FIRST_DOMAIN + domain.id());
-                    int relief = land.ridge(dx, dz) > 70 ? RIDGE : 0;
+                    int relief = land.mountains.height(dx, dz, true) > 70 ? RIDGE : 0;
                     pixels[at + 1] = (byte) (domain.theme().ordinal() | relief);
                 }
             }

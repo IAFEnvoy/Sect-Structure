@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.function.Predicate;
 
-final class SectRailings {
+public final class SectRailings {
     static final int DROP_FOR_FENCE = 3, ALL_SIDES = 15;
     private static final int EAST_WEST = connection(Direction.EAST) | connection(Direction.WEST), NORTH_SOUTH = connection(Direction.NORTH) | connection(Direction.SOUTH);
 
@@ -29,7 +29,7 @@ final class SectRailings {
         return 1 << direction.get2DDataValue();
     }
 
-    static int connections(BlockPos column, Predicate<BlockPos> hasDeck, Predicate<BlockPos> hasRail) {
+    public static int connections(BlockPos column, Predicate<BlockPos> hasDeck, Predicate<BlockPos> hasRail) {
         int connections = 0;
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             BlockPos neighbor = column.relative(direction);

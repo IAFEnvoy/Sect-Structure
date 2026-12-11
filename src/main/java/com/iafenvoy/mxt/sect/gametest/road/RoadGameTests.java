@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.gametest.road;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.road.SectShortcuts;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.road.SectStreetElement;
@@ -258,7 +259,79 @@ public final class RoadGameTests {
         helper.succeed();
     }
 
-    public static void sealedSideExits(GameTestHelper helper) {
+    public static void mountainRoadFillLimit(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos start = helper.absolutePos(BlockPos.ZERO).offset(240, 64, 240);
+        var treads = new ArrayList<SectStairway.Tread>();
+        for (int gap = 1; gap <= 6; gap++) {
+            BlockPos deck = start.east(gap);
+            level.setBlockAndUpdate(deck.below(gap), Blocks.STONE.defaultBlockState());
+            treads.add(new SectStairway.Tread(deck, null, -1));
+        }
+        BlockPos summit = start.south(4);
+        level.setBlockAndUpdate(summit.below(4), Blocks.STONE.defaultBlockState());
+        treads.add(new SectStairway.Tread(summit, null, -1));
+        BlockPos lower = start.south(7), upper = lower.above(6);
+        level.setBlockAndUpdate(lower.below(), Blocks.STONE.defaultBlockState());
+        treads.add(new SectStairway.Tread(lower, null, -1));
+        treads.add(new SectStairway.Tread(upper, null, -1, false, 0, true, false, false));
+        var road = SectStairway.mountainRoadPiece(treads, Set.of(), summit::equals);
+        var reloaded = new SectStairway(road.createTag(StructurePieceSerializationContext.fromLevel(level)));
+        placeTestPieces(level, List.of(reloaded), start);
+        for (int gap = 1; gap <= 6; gap++) {
+            BlockPos deck = start.east(gap);
+            helper.assertTrue(level.getBlockState(deck).is(gap <= 3 ? Blocks.POLISHED_ANDESITE : Blocks.SPRUCE_PLANKS),
+                    "Mountain tread at a " + gap + "-block drop has the wrong material");
+            if (gap > 3)
+                for (int depth = 1; depth < gap; depth++)
+                    helper.assertTrue(level.isEmptyBlock(deck.below(depth)), "A bridge must preserve open space below its deck");
+        }
+        helper.assertTrue(level.getBlockState(summit).is(Blocks.POLISHED_ANDESITE),
+                "A summit tread should keep its stone surface after a foundation cavity and a save/load");
+        helper.assertTrue(level.getBlockState(lower).is(Blocks.POLISHED_ANDESITE)
+                        && level.getBlockState(upper).is(Blocks.SPRUCE_PLANKS)
+                        && level.isEmptyBlock(lower.above()) && level.isEmptyBlock(lower.above(2)),
+                "A high bridge should preserve the stone path and headroom below");
+
+        BlockPos shore = start.offset(2, 8, 12);
+        BlockPos end = shore.east(24).above(3);
+        SectTerrain.Ground gorge = (x, z) -> x <= shore.getX() ? shore.getY()
+                : x >= end.getX() ? end.getY() : shore.getY() - 14;
+        var crossing = SectStairway.fitMountainSectGapBridge(shore, end, gorge, pos -> true, 72).orElseThrow();
+        var material = new CountyRoadMaterials(Sect.id("weathered_stone"), Sect.id("acacia"), List.of());
+        SectTerrain.Ground shallow = (x, z) -> x <= shore.getX() ? shore.getY()
+                : x >= end.getX() ? end.getY() : shore.getY() - 3;
+        helper.assertTrue(SectStairway.fitMountainSectGapBridge(shore, end, shallow, pos -> true, 72).isEmpty(),
+                "A shallow hollow should be handled by the ground route");
+        BlockPos gapTread = shore.south(8);
+        for (int depth = 1; depth <= 4; depth++)
+            level.setBlockAndUpdate(gapTread.below(depth), Blocks.AIR.defaultBlockState());
+        var mountainLane = SectStairway.mountainRoadPiece(
+                List.of(new SectStairway.Tread(gapTread, null, -1, false, 0, false, false, false,
+                        false, false, null, 2)), Set.of(), pos -> false, material);
+        placeTestPieces(level, List.of(mountainLane), gapTread);
+        helper.assertTrue(level.getBlockState(gapTread).getOptionalValue(BlockStateProperties.SLAB_TYPE).orElseThrow() == SlabType.BOTTOM
+                        && level.getBlockState(gapTread.below(3)).is(Blocks.ANDESITE)
+                        && level.isEmptyBlock(gapTread.below(4)),
+                "A carved cavity must keep its half-brick tread and a shallow solid roadbed");
+        var bridge = SectStairway.mountainRoadPiece(crossing.surface(), Set.of(), pos -> false, material);
+        placeTestPieces(level, List.of(new SectStairway(bridge.createTag(StructurePieceSerializationContext.fromLevel(level)))), shore);
+        int halfSteps = 0;
+        for (var tread : crossing.surface()) {
+            BlockPos pos = tread.position();
+            if (!tread.bridge()) continue;
+            helper.assertTrue(level.getBlockState(pos).is(Blocks.ACACIA_SLAB), "Bridge decks must use the material set's slab");
+            if (tread.rail()) {
+                helper.assertTrue(level.getBlockState(pos.above()).is(Blocks.ACACIA_FENCE), "A bridge edge lost its material set railing");
+            } else if (tread.rise() != null && level.getBlockState(pos).getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM) halfSteps++;
+            if (Math.abs(pos.getZ() - shore.getZ()) == 2 && pos.getX() > shore.getX() + 2 && pos.getX() < end.getX() - 2)
+                helper.assertTrue(tread.rail(), "Both margins of the straight bridge must be closed between its mouths");
+        }
+        helper.assertTrue(halfSteps > 0, "The test bridge must exercise inclined half-block paving");
+        helper.succeed();
+    }
+
+    public static void openSideExits(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(208, 32, 208);
         int height = LargeSectStructure.DECK_HEIGHT;
@@ -271,21 +344,15 @@ public final class RoadGameTests {
         List<StructurePiece> layout = SectStreetLayout.fit(context(level, ChunkPos.containing(origin), level.getSeed()),
                 List.of(plaza, walk, lot), false, ground).orElseThrow().build().pieces();
         helper.assertTrue(!templates(layout).contains("library"), "The lot on the ridge should be omitted");
-        StructurePieceSerializationContext serialization = StructurePieceSerializationContext.fromLevel(level);
-        List<StructurePiece> reloaded = new ArrayList<>();
-        for (StructurePiece piece : layout) {
-            reloaded.add(piece instanceof SectWallPiece wall ? new SectWallPiece(wall.createTag(serialization)) : piece);
-        }
-        placeTestPieces(level, reloaded, origin);
+        helper.assertTrue(layout.stream().noneMatch(SectWallPiece.class::isInstance), "New plazas must not generate enclosure pieces");
+        placeTestPieces(level, layout, origin);
 
         BlockPos unusedPlazaExit = origin.offset(-15, height, 30);
         BlockPos unusedWalkExit = origin.offset(-15, height, -13);
         for (int across = -3; across <= 3; across++) {
-            BlockPos enclosed = unusedPlazaExit.east(across);
-            helper.assertTrue(level.getBlockState(enclosed.above()).is(Blocks.STONE_BRICKS)
-                            && level.getBlockState(enclosed.above(2)).is(Blocks.CALCITE)
-                            && level.getBlockState(enclosed.above(3)).is(Blocks.POLISHED_DEEPSLATE_SLAB),
-                    "The saved wall should span the complete plaza opening at " + enclosed);
+            BlockPos exit = unusedPlazaExit.east(across);
+            helper.assertTrue(level.isEmptyBlock(exit.above()) && level.isEmptyBlock(exit.above(2)) && level.isEmptyBlock(exit.above(3)),
+                    "Unused plaza exits must remain open at " + exit);
             BlockPos open = unusedWalkExit.east(across);
             helper.assertTrue(level.isEmptyBlock(open.above()) && level.isEmptyBlock(open.above(2)),
                     "The open street end must remain clear when its courtyard is omitted at " + open);
@@ -302,22 +369,15 @@ public final class RoadGameTests {
         List<StructurePiece> joined = SectStreetLayout.fit(context(level, ChunkPos.containing(mediumOrigin), level.getSeed()),
                 List.of(medium, court), true, (x, z) -> deck).orElseThrow().build().pieces();
         helper.assertTrue(joined.contains(court), "The outer courtyard should connect to the plaza directly");
-        List<StructurePiece> joinedReloaded = joined.stream()
-                .map(piece -> piece instanceof SectWallPiece wall ? new SectWallPiece(wall.createTag(serialization)) : piece).toList();
-        placeTestPieces(level, joinedReloaded, mediumOrigin);
+        placeTestPieces(level, joined, mediumOrigin);
         for (int x = 2; x <= 40; x++) {
             BlockPos wall = mediumOrigin.offset(x, height, 42);
             BlockPos shared = wall.south();
             helper.assertTrue(level.isEmptyBlock(shared.above()) && level.isEmptyBlock(shared.above(2))
                             && level.isEmptyBlock(shared.above(3)),
                     "The inner row, including windows and doorway stubs, should be removed at " + shared);
-            if (x < 17 || x > 25) {
-                helper.assertTrue(level.getBlockState(wall.above(3)).is(Blocks.POLISHED_DEEPSLATE_SLAB),
-                        "One continuous capped wall must remain at " + wall);
-            } else {
-                helper.assertTrue(level.isEmptyBlock(wall.above()) && level.isEmptyBlock(wall.above(2)),
-                        "The shared entrance should remain open at " + wall);
-            }
+            helper.assertTrue(level.isEmptyBlock(wall.above()) && level.isEmptyBlock(wall.above(2)) && level.isEmptyBlock(wall.above(3)),
+                    "The plaza and courtyard edges must be open at " + wall);
         }
         helper.succeed();
     }

@@ -41,7 +41,15 @@ public final class SectForecast {
                         int spacing, Entry entry) {
     }
 
-    public record Candidate(Tier tier, ChunkPos root, BlockPos position) implements Comparable<Candidate> {
+    public record Candidate(Tier tier, ChunkPos root, BlockPos position, boolean mountain) implements Comparable<Candidate> {
+        public Candidate(Tier tier, ChunkPos root, BlockPos position) {
+            this(tier, root, position, false);
+        }
+
+        public Identifier structure() {
+            return tier.structure(mountain);
+        }
+
         @Override
         public int compareTo(Candidate other) {
             int order = this.tier.compareTo(other.tier);
@@ -69,7 +77,7 @@ public final class SectForecast {
                         if (link.primary().siting().allows(seed, root, geography)) return false;
                     } else {
                         Candidate selected = links.domainSects.at(seed, geography, biomes, root);
-                        if (selected != null && selected.tier() == tier) return false;
+                        if (selected != null && selected.structure().equals(link.primaryKey().identifier())) return false;
                     }
                 }
             }
@@ -83,6 +91,8 @@ public final class SectForecast {
         this.domainSects = SectPlacementLinks.get(registries, state.randomState()).domainSects;
         HashMap<Identifier, Tier> tiers = new HashMap<>();
         for (Tier tier : Tier.values()) tiers.put(tier.structure(), tier);
+        tiers.put(Tier.MOUNTAIN, Tier.LARGE);
+        tiers.put(Tier.MOUNTAIN_ENORMOUS, Tier.ENORMOUS);
         ArrayList<Grid> grids = new ArrayList<>();
         for (Holder<StructureSet> holder : state.possibleStructureSets()) {
             StructureSet set = holder.value();
@@ -177,7 +187,7 @@ public final class SectForecast {
                 || !entry.structure.biomes().contains(this.biomes.biomeForZone(surface.zone()))
                 || !CultivationSiting.permitsNaturalStructure(this.state.getLevelSeed(), root, surface.theme()))
             return null;
-        double chance = entry.siting.chance(root, plan);
+        double chance = entry.siting.chance(root, plan, surface);
         if (chance <= 0 || !plausibleTerrain(plan, x, z, surface.floor())) return null;
         Candidate candidate = new Candidate(entry.tier, root, new BlockPos(x, (int) Math.ceil(surface.floor()), z));
         return new SectClusters.Proposal(candidate, chance, CultivationSiting.roll(this.state.getLevelSeed(), root) < chance);

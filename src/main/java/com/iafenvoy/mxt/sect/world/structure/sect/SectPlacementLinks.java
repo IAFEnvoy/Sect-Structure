@@ -3,6 +3,7 @@ package com.iafenvoy.mxt.sect.world.structure.sect;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -70,6 +71,9 @@ final class SectPlacementLinks {
             if (district == null) continue;
             if (this.structures.containsKey(core.structure()) || this.structures.containsKey(district.structure()) || this.placements.containsKey(core.placement()) || this.placements.containsKey(district.placement()))
                 continue;
+            boolean mountain = core.structure() instanceof MountainSectStructure;
+            if (mountain && !cultivation) continue;
+            if (mountain != (district.structure() instanceof MountainSectStructure)) continue;
             Link link = new Link(core.key(), core.structure(), core.placement(), district.placement(),
                     cultivation ? core.placement().cultivationGrid : core.placement());
             this.structures.put(core.structure(), link);
@@ -100,14 +104,30 @@ final class SectPlacementLinks {
     }
 
     record Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core,
-                SectPlacement district, RandomSpreadStructurePlacement grid, int gridStride) {
-        Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core, SectPlacement district, RandomSpreadStructurePlacement grid) {
-            this(primaryKey, primary, core, district, grid, gridStride(grid, district));
+                SectPlacement district, RandomSpreadStructurePlacement grid,
+                int gridStride) {
+        Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core, SectPlacement district,
+             RandomSpreadStructurePlacement grid) {
+            this(primaryKey, primary, core, district, grid, gridStride(grid,
+                    primary instanceof MountainSectStructure mountain ? mountain.reach() : reach(district)));
         }
 
-        private static int gridStride(RandomSpreadStructurePlacement core, SectPlacement district) {
+        private static int reach(SectPlacement district) {
+            return district.districtReachBlocks() + SectTerrain.LOCAL_RADIUS;
+        }
+
+        boolean mountain() {
+            return this.primary instanceof MountainSectStructure;
+        }
+
+        int reach() {
+            if (this.primary instanceof MountainSectStructure structure) return structure.campusReach();
+            return reach(this.district);
+        }
+
+        private static int gridStride(RandomSpreadStructurePlacement core, int reach) {
             // Even the closest pair of jittered roots must leave room for both campuses.
-            int minimumGap = 2 * (district.districtReachBlocks() + SectTerrain.LOCAL_RADIUS + 5) + 1;
+            int minimumGap = 2 * (reach + 5) + 1;
             int jitter = SectionPos.sectionToBlockCoord(core.spacing() - core.separation() - 1);
             return Math.ceilDiv(minimumGap + jitter, SectionPos.sectionToBlockCoord(core.spacing()));
         }
@@ -134,13 +154,21 @@ final class SectPlacementLinks {
 
         List<ChunkPos> candidateRoots(long seed, ChunkPos position, boolean district) {
             if (!district) return this.isCandidateRoot(seed, position) ? List.of(position) : List.of();
-            int reach = SectionPos.blockToSectionCoord(this.district.districtReachBlocks());
+            int reach = SectionPos.blockToSectionCoord(this.mountain() ? this.reach() : this.district.districtReachBlocks());
             return this.rootsIn(seed, position.x() - reach, position.z() - reach, position.x() + reach, position.z() + reach,
-                    root -> this.district.canReach(Math.abs(root.x() - position.x()), Math.abs(root.z() - position.z())));
+                    root -> {
+                        int dx = Math.abs(root.x() - position.x()), dz = Math.abs(root.z() - position.z());
+                        return this.mountain() ? (dx != 0 || dz != 0) && dx <= reach && dz <= reach
+                                && dx % MountainSect.SECTOR_CHUNKS == 0 && dz % MountainSect.SECTOR_CHUNKS == 0
+                                : this.district.canReach(dx, dz);
+                    });
         }
 
         List<ChunkPos> rootsNear(long seed, BoundingBox footprint) {
-            int reach = this.district.districtReachBlocks() + SectTerrain.LOCAL_RADIUS;
+            return this.rootsNear(seed, footprint, this.reach());
+        }
+
+        private List<ChunkPos> rootsNear(long seed, BoundingBox footprint, int reach) {
             return this.rootsIn(seed, SectionPos.blockToSectionCoord(footprint.minX() - reach),
                     SectionPos.blockToSectionCoord(footprint.minZ() - reach), SectionPos.blockToSectionCoord(footprint.maxX() + reach),
                     SectionPos.blockToSectionCoord(footprint.maxZ() + reach), root -> {

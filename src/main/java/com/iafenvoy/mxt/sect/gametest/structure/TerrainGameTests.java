@@ -248,7 +248,8 @@ public final class TerrainGameTests {
 
     public static void buildingTerraceEdges(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
-        BlockPos area = helper.absolutePos(BlockPos.ZERO).offset(448, 80, 512);
+        // Keep the building's full grading area clear of the district test's registered terrace pieces.
+        BlockPos area = helper.absolutePos(BlockPos.ZERO).offset(1024, 80, 1024);
         ChunkPos west = ChunkPos.containing(area);
         BlockPos edge = new BlockPos(west.getMaxBlockX(), area.getY(), west.getMiddleBlockZ());
         BlockPos mound = edge.east(), hollow = edge.west(4).south(2), water = edge.east(2).south(2);

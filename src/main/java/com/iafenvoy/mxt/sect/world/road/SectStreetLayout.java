@@ -1,7 +1,6 @@
 package com.iafenvoy.mxt.sect.world.road;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.world.structure.enclosure.SectEnclosure;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
@@ -36,18 +35,18 @@ public final class SectStreetLayout {
     }
 
     public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain) {
-        return fit(context, layout, district, terrain, List.of(), Set.of());
+        return fit(context, layout, district, terrain, List.of());
     }
 
-    public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved, Set<Direction> throughRoads) {
-        return fit(context, layout, district, terrain, reserved, throughRoads, false);
+    public static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved) {
+        return fit(context, layout, district, terrain, reserved, false);
     }
 
     public static Optional<StructurePiecesBuilder> fitRetreat(Structure.GenerationContext context, List<StructurePiece> core, SectTerrain.Ground terrain) {
-        return fit(context, core, false, terrain, List.of(), Set.of(), true);
+        return fit(context, core, false, terrain, List.of(), true);
     }
 
-    private static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved, Set<Direction> throughRoads, boolean retreat) {
+    private static Optional<StructurePiecesBuilder> fit(Structure.GenerationContext context, List<StructurePiece> layout, boolean district, SectTerrain.Ground terrain, List<BoundingBox> reserved, boolean retreat) {
         if (layout.isEmpty() || !(layout.getFirst() instanceof PoolElementStructurePiece root)) return Optional.empty();
         Map<PoolElementStructurePiece, List<Port>> ports = new LinkedHashMap<>();
         Map<BlockPos, Port> byPosition = new HashMap<>();
@@ -112,8 +111,6 @@ public final class SectStreetLayout {
             return Optional.empty();
 
         StructurePiecesBuilder result = new StructurePiecesBuilder();
-        List<StructurePiece> placed = new ArrayList<>();
-        List<SectEnclosure.Opening> openings = new ArrayList<>();
         for (StructurePiece piece : layout) {
             if (!(piece instanceof PoolElementStructurePiece template) || omitted.contains(template)) continue;
             int originalY = template.getPosition().getY();
@@ -122,7 +119,6 @@ public final class SectStreetLayout {
                 if (!(street instanceof PoolElementStructurePiece graded)) {
                     // A switchback has its own landings instead of the replaced template's side outlets.
                     result.addPiece(street);
-                    placed.add(street);
                     continue;
                 }
                 template = joinBridgeRailings(context, graded, ports.get(piece), byPosition, fittedStreets);
@@ -143,19 +139,7 @@ public final class SectStreetLayout {
                 else
                     result.addPiece(SectTerraceEdge.building(bounds, originalY + shift + LargeSectStructure.DECK_HEIGHT));
             }
-            placed.add(template);
-            if (template.getElement() instanceof SectStreetElement) continue;
-            for (Port port : ports.get(piece)) {
-                if (piece == root && throughRoads.contains(port.facing())) {
-                    continue;
-                }
-                if (port.isOptionalExit() && port.neighbor(byPosition).filter(peer -> !omitted.contains(peer.owner())).isEmpty()) {
-                    BlockPos opening = port.position().above(template.getPosition().getY() - originalY);
-                    openings.add(new SectEnclosure.Opening(template, opening, port.facing()));
-                }
-            }
         }
-        SectEnclosure.fit(context.structureTemplateManager(), placed, openings, reserved).forEach(result::addPiece);
         return Optional.of(result);
     }
 

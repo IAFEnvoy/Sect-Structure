@@ -25,7 +25,7 @@ public final class AtlasSheetStore {
 
     public static Raster loadOrDraw(Path dataDirectory, ContinentId id, String geographySuffix, CultivationRealmPlan plan,
                                     CultivationRealmPlan.Site site) throws IOException {
-        Path path = id.storageId("raster" + geographySuffix + "_v6").withSuffix(".dat").resolveAgainst(dataDirectory);
+        Path path = id.storageId("raster" + geographySuffix + "_v8").withSuffix(".dat").resolveAgainst(dataDirectory);
         if (Files.isRegularFile(path)) {
             try {
                 if (Files.size(path) > 600000) throw new IOException("Oversized atlas");

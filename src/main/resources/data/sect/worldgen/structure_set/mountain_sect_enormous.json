@@ -1,0 +1,18 @@
+{
+  "structures": [
+    {
+      "structure": "sect:mountain_sect_enormous",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "sect:sect_placement",
+    "distinct": "sect:mountain_sect_enormous_district",
+    "spacing": 320,
+    "cultivation_spacing": 256,
+    "separation": 224,
+    "salt": 8493712,
+    "spread_type": "linear",
+    "priority": 3
+  }
+}

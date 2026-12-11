@@ -217,6 +217,10 @@ public final class CultivationRealmPlan {
             return FORBIDDEN_ZONES.contains(this);
         }
 
+        public boolean isHighland() {
+            return this == CLOUD_PINE_HIGHLANDS || this == FROSTSTONE_PEAKS || this == SUNBAKED_MESA;
+        }
+
         public boolean isOcean() {
             return this.isCoastalSea() || this == FAR_SEA || this == ENDLESS_SEA;
         }
@@ -245,9 +249,14 @@ public final class CultivationRealmPlan {
      * Solid surface Y. Islands have a continent of origin but no mainland domain.
      */
     public record Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
-                         boolean island, int lakeLevel, int riverLevel) {
+                         boolean island, int lakeLevel, int riverLevel, double mountainRelief) {
         public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme, boolean island) {
-            this(floor, zone, continent, domain, theme, island, 0, 0);
+            this(floor, zone, continent, domain, theme, island, 0, 0, 0);
+        }
+
+        public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
+                      boolean island, int lakeLevel, int riverLevel) {
+            this(floor, zone, continent, domain, theme, island, lakeLevel, riverLevel, 0);
         }
 
         public boolean inlandLake() {
@@ -710,7 +719,13 @@ public final class CultivationRealmPlan {
         }
 
         double naturalFloor(int dx, int dz, double coast, DomainGrid.Sample domain) {
-            double upland = this.localRelief.land(dx, dz, this.ridge(dx, dz), domain.relief(), domain.desertWeight());
+            return floor(dx, dz, coast, domain, this.mountains.height(dx, dz), false);
+        }
+
+        // Watersheds use the continental divides. Local foothills and cuts are resolved against
+        // that drainage profile so tributaries and spring elevations stay continuous at their banks.
+        private double floor(int dx, int dz, double coast, DomainGrid.Sample domain, double ridge, boolean foothills) {
+            double upland = this.localRelief.land(dx, dz, ridge, domain.relief(), domain.desertWeight(), foothills);
             double floor = (SEA - .5) + smooth(coast / 115) * upland;
             if (coast < LAKE_BANK_WIDTH && this.mainland.nearLake(dx, dz)) {
                 double bank = 1 - smooth((coast - LAKE_BANK_EDGE) / (LAKE_BANK_WIDTH - LAKE_BANK_EDGE));
@@ -721,8 +736,15 @@ public final class CultivationRealmPlan {
 
         Column column(int dx, int dz, double coast) {
             DomainGrid.Sample domain = this.domainAt(dx, dz, coast);
-            double relief = this.naturalFloor(dx, dz, coast, domain);
-            CultivationWaters.Profile water = this.waters.get().at(dx, dz, coast);
+            CultivationWaters waters = this.waters.get();
+            double weight = waters.foothillWeight(dx, dz);
+            double ridge = this.mountains.height(dx, dz, weight != 0);
+            double relief = this.floor(dx, dz, coast, domain, ridge, weight != 0);
+            if (weight > 0 && weight < 1) {
+                double bank = this.naturalFloor(dx, dz, coast, domain);
+                relief = bank + weight * (relief - bank);
+            }
+            CultivationWaters.Profile water = waters.at(dx, dz, coast);
             double floor = water == null ? relief : water.floor(relief);
             boolean wet = water != null && water.wet();
             int lakeLevel = wet && water.pool() ? water.level() : 0;
@@ -735,14 +757,18 @@ public final class CultivationRealmPlan {
             else {
                 double climateHeight = floor + this.localRelief.climateEdge(dx, dz);
                 if (domain.theme() == Theme.DESERT) zone = climateHeight > 112 ? Zone.SUNBAKED_MESA : Zone.OCHRE_DUNES;
-                else if (domain.theme() == Theme.FROZEN)
-                    zone = climateHeight > 135 ? Zone.FROSTSTONE_PEAKS : Zone.FROSTPINE_VALLEY;
-                else if (climateHeight > 160) zone = Zone.FROSTSTONE_PEAKS;
-                else if (climateHeight > 90) zone = Zone.CLOUD_PINE_HIGHLANDS;
-                else if (this.localRelief.bambooPatch(dx, dz)) zone = Zone.BAMBOO_VALLEY;
-                else zone = this.localRelief.forestPatch(dx, dz) ? Zone.TEMPERATE_FOREST : Zone.TEMPERATE_LOWLANDS;
+                else {
+                    // Terrain and vegetation blend across the cold frontier while domain ownership stays fixed.
+                    double frost = this.localRelief.frostEdge(dx, dz, climateHeight, domain.frostWeight());
+                    double snowline = 160 - 25 * smooth((frost - .20) / .60);
+                    if (climateHeight > snowline) zone = Zone.FROSTSTONE_PEAKS;
+                    else if (frost > .53) zone = Zone.FROSTPINE_VALLEY;
+                    else if (climateHeight > 90) zone = Zone.CLOUD_PINE_HIGHLANDS;
+                    else if (this.localRelief.bambooPatch(dx, dz)) zone = Zone.BAMBOO_VALLEY;
+                    else zone = this.localRelief.forestPatch(dx, dz) ? Zone.TEMPERATE_FOREST : Zone.TEMPERATE_LOWLANDS;
+                }
             }
-            return new Column(floor, zone, this.site, domain.id(), domain.theme(), false, lakeLevel, riverLevel);
+            return new Column(floor, zone, this.site, domain.id(), domain.theme(), false, lakeLevel, riverLevel, ridge);
         }
     }
 }

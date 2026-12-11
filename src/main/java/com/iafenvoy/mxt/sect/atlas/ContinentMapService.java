@@ -130,7 +130,8 @@ public final class ContinentMapService {
                 .append('/').append(plan.sectClusterMaxSize());
         if (!generator.countyRoadForks().equals(ForkSettings.DEFAULT))
             rules.append('/').append(generator.countyRoadForks());
-        for (String layout : List.of("county", "small", "medium", "large", "large_district", "enormous", "enormous_district"))
+        for (String layout : List.of("county", "small", "medium", "large", "large_district", "enormous", "enormous_district",
+                "mountain_sect", "mountain_sect_district", "mountain_sect_enormous", "mountain_sect_enormous_district"))
             sets.get(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id(layout))).flatMap(set -> StructureSet.DIRECT_CODEC.encodeStart(registryOps, set.value()).result()).ifPresent(json -> rules.append('/').append(json));
         this.settlementSuffix = geographySuffix + "_" + Hashing.sha256().hashString(rules, StandardCharsets.UTF_8).toString().substring(0, 16);
         this.sectDirectory = new SectDirectory(level, plan, generator.forRoadPlanning().sectForecast(level.registryAccess(), level.getChunkSource().getGeneratorState()), this.worker, geographySuffix, this.seedSuffix);
@@ -547,7 +548,7 @@ public final class ContinentMapService {
                 boolean county = ready.infrastructure.counties().containsKey(root);
                 if (planned != null)
                     planned.check(root, sect && reading.sects().isEmpty(), county && reading.county().isEmpty(),
-                            reading.sects().stream().map(value -> new SectForecast.Candidate(value.tier(), reading.root(), value.position())).toList());
+                            reading.sects().stream().map(value -> new SectForecast.Candidate(value.tier(), reading.root(), value.position(), value.mountain())).toList());
                 this.addVerified(view.id(), survey, reading, entries);
                 if (county && reading.county().isEmpty()) this.updateCountyRoads(level, view.id(), root);
             });

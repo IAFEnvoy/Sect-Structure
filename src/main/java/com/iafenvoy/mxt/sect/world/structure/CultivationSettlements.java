@@ -124,7 +124,10 @@ public final class CultivationSettlements {
         });
     }
 
-    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
+    public record PlannedSect(SectInfo.Tier tier, BlockPos position, boolean mountain) {
+        public PlannedSect(SectInfo.Tier tier, BlockPos position) {
+            this(tier, position, false);
+        }
     }
 
     public List<PlannedSect> sectsAt(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
@@ -134,10 +137,11 @@ public final class CultivationSettlements {
             if (priority(set) != 1 || set.value().structures().stream().noneMatch(entry -> this.isPrimary(entry.structure().value())))
                 continue;
             this.at(set, root, height, templates).filter(choice -> this.isPrimary(choice.structure())).ifPresent(choice -> {
+                boolean mountain = choice.structure() instanceof MountainSectStructure;
                 for (SectInfo.Tier tier : SectInfo.Tier.values())
-                    if (Objects.equals(tier.structure(), registry.getKey(choice.structure()))) {
+                    if (Objects.equals(tier.structure(mountain), registry.getKey(choice.structure()))) {
                         BlockPos position = choice.pieces().pieces().getFirst().getLocatorPosition().immutable();
-                        found.add(new PlannedSect(tier, position));
+                        found.add(new PlannedSect(tier, position, mountain));
                     }
             });
         }
@@ -190,7 +194,11 @@ public final class CultivationSettlements {
                     .flatMap(site -> city.fitCounty(context, site, this.state))
                     : localSect && structure instanceof SectJigsawStructure sect ? sect.findLayout(context)
                     : structure.findValidGenerationPoint(context);
-            return choice(structure, stub);
+            var selected = choice(structure, stub);
+            if (set.is(BuiltinStructureSets.VILLAGES))
+                return selected.filter(village -> LargeSectStructure.clearOfMountainDistricts(context,
+                        village.pieces().pieces().stream().map(StructurePiece::getBoundingBox).toList()));
+            return selected;
         }));
     }
 

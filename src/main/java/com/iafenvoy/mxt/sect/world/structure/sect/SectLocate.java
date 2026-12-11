@@ -126,7 +126,7 @@ public final class SectLocate {
             ChunkPos chunk = ring.link() == null ? ring.placement().getPotentialStructureChunk(this.seed, x, z) : ring.link().rootInActiveCell(this.seed, x, z);
             BlockPos position = ring.placement().getLocatePos(chunk);
             if (ring.placement() instanceof SectPlacement sect && sect.isDistrict()) {
-                int reach = sect.districtReachBlocks();
+                int reach = ring.link() == null ? sect.districtReachBlocks() : ring.link().reach();
                 double dx = Math.max(0, Math.abs((long) this.origin.getX() - position.getX()) - reach);
                 double dz = Math.max(0, Math.abs((long) this.origin.getZ() - position.getZ()) - reach);
                 this.pending.add(new DistrictRoot(sect, ring.structures(), chunk, dx * dx + dz * dz));
@@ -144,7 +144,8 @@ public final class SectLocate {
             double fromZ = (long) this.origin.getZ() - offset.getZ() - z;
             long inner = (radius - 1L) * width;
             long outer = radius * width;
-            int reach = ring.placement() instanceof SectPlacement sect && sect.isDistrict() ? sect.districtReachBlocks() : 0;
+            int reach = ring.placement() instanceof SectPlacement sect && sect.isDistrict()
+                    ? ring.link() == null ? sect.districtReachBlocks() : ring.link().reach() : 0;
             double nearest = Math.max(0, Math.min(Math.min(fromX + inner + 1, outer - fromX), Math.min(fromZ + inner + 1, outer - fromZ)) - reach);
             return nearest * nearest;
         }

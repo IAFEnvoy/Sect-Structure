@@ -21,9 +21,13 @@ public final class CountyCliffWalks {
         Tile tile(SectStairway.Row row, BlockPos tile) {
             int along = this.wall.getAxis() == Direction.Axis.X ? row.center().getZ() : row.center().getX();
             int across = (tile.getX() - row.center().getX()) * this.wall.getStepX() + (tile.getZ() - row.center().getZ()) * this.wall.getStepZ();
-            int braceDepth = Math.floorMod(along, BRACE_SPACING) == 0 ? 1 + row.halfWidth() + across : 0;
-            return new Tile(this.wall, braceDepth);
+            return CountyCliffWalks.tile(this.wall, along, across, row.halfWidth());
         }
+    }
+
+    public static Tile tile(Direction wall, int along, int across, int halfWidth) {
+        int braceDepth = Math.floorMod(along, BRACE_SPACING) == 0 ? Math.clamp(1 + halfWidth + across, 0, 7) : 0;
+        return new Tile(wall, braceDepth);
     }
 
     public record Tile(Direction wall, int braceDepth) {
@@ -82,5 +86,20 @@ public final class CountyCliffWalks {
         if (terrain.waterDepth(backing.getX(), backing.getZ()) > 0) upper = lower - 1;
         // An empty interval rules out this alignment unless a bridge spans the row.
         return new Ledge(wall, lower, upper, Math.min(upper, Math.max(lower, innerHeight)));
+    }
+
+    public static @Nullable Direction wallAt(BlockPos road, Direction heading, int halfWidth, SectTerrain.Ground terrain) {
+        Direction side = heading.getClockWise();
+        int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
+        for (int lane = -halfWidth; lane <= halfWidth; lane++) {
+            var point = road.relative(side, lane);
+            if (terrain.waterDepth(point.getX(), point.getZ()) > 0) return null;
+            int y = terrain.solidAt(point.getX(), point.getZ());
+            low = Math.min(low, y);
+            high = Math.max(high, y);
+        }
+        var row = new SectStairway.Row(road, heading, List.of(), new SectStairway.Land(low, high, (low + high) / 2, Integer.MIN_VALUE, low), halfWidth);
+        var ledge = candidate(row, terrain);
+        return ledge != null && road.getY() >= ledge.lower() && road.getY() <= ledge.upper() ? ledge.wall() : null;
     }
 }

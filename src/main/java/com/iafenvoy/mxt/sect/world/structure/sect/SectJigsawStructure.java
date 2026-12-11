@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
+import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.road.SectStreetLayout;
@@ -11,6 +12,9 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.levelgen.structure.*;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
@@ -23,6 +27,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 public final class SectJigsawStructure extends Structure {
+    private static final TagKey<Biome> CULTIVATION_HIGHLANDS = TagKey.create(Registries.BIOME, Sect.id("has_structure/local_sect_highlands"));
     public static final MapCodec<SectJigsawStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             JigsawStructure.CODEC.forGetter(s -> s.jigsaw), CultivationSiting.FIELD.forGetter(s -> s.siting)
     ).apply(i, SectJigsawStructure::new));
@@ -51,7 +56,7 @@ public final class SectJigsawStructure extends Structure {
                 : new GenerationContext(context.registryAccess(), context.chunkGenerator(), context.biomeSource(),
                 context.randomState(), context.structureTemplateManager(), context.random(), context.seed(),
                 context.chunkPos(), context.heightAccessor(),
-                biome -> context.validBiome().test(biome) && !biome.is(Biomes.FOREST)
+                biome -> context.validBiome().test(biome) && !biome.is(Biomes.FOREST) && !biome.is(CULTIVATION_HIGHLANDS)
                         && CultivationSiting.permitsPrimaryBiome(context, biome));
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         SectStructureSpacing spacing = new SectStructureSpacing(context);

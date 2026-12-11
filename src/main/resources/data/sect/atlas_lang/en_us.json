@@ -2,6 +2,10 @@
   "format": "{prefix} {root} {suffix}",
   "qualified_format": "{prefix} {root} {suffix} ({qualifier})",
   "terms": {
+    "sect:torch": "Torch",
+    "sect:chan": "Zen",
+    "sect:sutra": "Sutra",
+    "sect:herb_yao": "Herb",
     "sect:abyss": "Abyss",
     "sect:afterglow": "Afterglow",
     "sect:amber": "Amber",

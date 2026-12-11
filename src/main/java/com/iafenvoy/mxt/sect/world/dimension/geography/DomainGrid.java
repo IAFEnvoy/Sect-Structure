@@ -355,7 +355,7 @@ final class DomainGrid {
         return (cell / WIDTH - HALF) * this.step;
     }
 
-    record Sample(int id, CultivationRealmPlan.Theme theme, double relief, double desertWeight) {
+    record Sample(int id, CultivationRealmPlan.Theme theme, double relief, double desertWeight, double frostWeight) {
     }
 
     double distanceToChannel(int x, int z) {
@@ -374,7 +374,8 @@ final class DomainGrid {
         double wa = 1 - Math.max(tx, tz), wb = Math.abs(tx - tz), wc = Math.min(tx, tz);
         double relief = this.relief[a] * wa + this.relief[b] * wb + this.relief[c] * wc;
         int oa = this.owner[a], ob = this.owner[b], oc = this.owner[c];
-        double desert = this.desertWeight(oa, wa) + this.desertWeight(ob, wb) + this.desertWeight(oc, wc);
+        double desert = this.themeWeight(CultivationRealmPlan.Theme.DESERT, oa, wa, ob, wb, oc, wc);
+        double frost = this.themeWeight(CultivationRealmPlan.Theme.FROZEN, oa, wa, ob, wb, oc, wc);
         // When the two banks have competing owners, vote using the corners on this bank.
         // Interior domains still span ordinary waterways when both sides have the same owner.
         List<RiverDrainage.Segment> nearby = this.boundaryRivers.get(cell);
@@ -423,7 +424,7 @@ final class DomainGrid {
                 }
             }
         }
-        return new Sample(id, this.themes[id], relief, desert);
+        return new Sample(id, this.themes[id], relief, desert, frost);
     }
 
     // A cubic B-spline convolves each domain's occupancy over the surrounding 4x4 nodes.
@@ -477,7 +478,9 @@ final class DomainGrid {
         return wa >= wb && wa >= wc ? a : wb >= wc ? b : c;
     }
 
-    private double desertWeight(int id, double weight) {
-        return id >= 0 && this.themes[id] == CultivationRealmPlan.Theme.DESERT ? weight : 0;
+    private double themeWeight(CultivationRealmPlan.Theme theme, int a, double wa, int b, double wb, int c, double wc) {
+        return (a >= 0 && this.themes[a] == theme ? wa : 0)
+                + (b >= 0 && this.themes[b] == theme ? wb : 0)
+                + (c >= 0 && this.themes[c] == theme ? wc : 0);
     }
 }

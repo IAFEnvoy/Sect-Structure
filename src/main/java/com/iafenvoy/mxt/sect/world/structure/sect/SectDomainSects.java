@@ -22,10 +22,12 @@ import java.util.concurrent.CancellationException;
  * Allocates campus starts from the placement grid before any chunks are generated.
  */
 final class SectDomainSects {
+    private static final int CAMPUS_GAP = 64;
+
     private record Key(long seed, CultivationRealmPlan.Site site, CultivationRealmBiomeSource biomes) {
     }
 
-    private record Ranked(Candidate candidate, double score) implements Comparable<Ranked> {
+    private record Ranked(Candidate candidate, double score, int reach) implements Comparable<Ranked> {
         @Override
         public int compareTo(Ranked other) {
             int order = Double.compare(this.score, other.score);
@@ -33,6 +35,22 @@ final class SectDomainSects {
             ChunkPos root = this.candidate.root(), otherRoot = other.candidate.root();
             order = Integer.compare(root.x(), otherRoot.x());
             return order != 0 ? order : Integer.compare(root.z(), otherRoot.z());
+        }
+    }
+
+    private record DomainOptions(List<Ranked> mountainLarge, List<Ranked> plainsLarge,
+                                 List<Ranked> mountainEnormous, List<Ranked> plainsEnormous) {
+        DomainOptions() {
+            this(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        }
+
+        void add(Ranked option) {
+            boolean mountain = option.candidate.mountain();
+            if (option.candidate.tier() == Tier.ENORMOUS) {
+                (mountain ? this.mountainEnormous : this.plainsEnormous).add(option);
+            } else {
+                (mountain ? this.mountainLarge : this.plainsLarge).add(option);
+            }
         }
     }
 
@@ -44,9 +62,13 @@ final class SectDomainSects {
     }
 
     static @Nullable Tier tier(Identifier id) {
-        if (id.equals(Tier.LARGE.structure())) return Tier.LARGE;
-        if (id.equals(Tier.ENORMOUS.structure())) return Tier.ENORMOUS;
+        if (id.equals(Tier.LARGE.structure()) || id.equals(Tier.MOUNTAIN)) return Tier.LARGE;
+        if (id.equals(Tier.ENORMOUS.structure()) || id.equals(Tier.MOUNTAIN_ENORMOUS)) return Tier.ENORMOUS;
         return null;
+    }
+
+    private static int conventionalReach(Tier tier) {
+        return tier == Tier.ENORMOUS ? 1024 : 576;
     }
 
     @Nullable Candidate at(long seed, CultivationRealmPlan plan, CultivationRealmBiomeSource biomes, ChunkPos root) {
@@ -61,8 +83,7 @@ final class SectDomainSects {
 
     private Map<ChunkPos, Candidate> allocate(long seed, CultivationRealmPlan plan, CultivationRealmBiomeSource biomes,
                                               CultivationRealmPlan.Site site) {
-        Map<Integer, List<Ranked>> large = new HashMap<>();
-        Map<Integer, Ranked> enormous = new HashMap<>();
+        Map<Integer, DomainOptions> domains = new TreeMap<>();
         int minX = SectionPos.blockToSectionCoord((int) site.centerX() - site.reach());
         int minZ = SectionPos.blockToSectionCoord((int) site.centerZ() - site.reach());
         int maxX = SectionPos.blockToSectionCoord((int) site.centerX() + site.reach());
@@ -70,6 +91,7 @@ final class SectDomainSects {
         for (SectPlacementLinks.Link link : this.grids) {
             Tier tier = tier(link.primaryKey().identifier());
             CultivationSiting siting = link.primary().siting();
+            boolean mountain = link.mountain();
             for (ChunkPos root : link.rootsIn(seed, minX, minZ, maxX, maxZ, _ -> true)) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                 int x = root.getMiddleBlockX(), z = root.getMiddleBlockZ();
@@ -78,32 +100,80 @@ final class SectDomainSects {
                 CultivationRealmPlan.Column column = plan.sample(x, z);
                 if (column.domain() < 0 || !site.equals(column.continent()) || column.waterLevel() > 0 || column.floor() < CultivationRealmPlan.SEA
                         || !link.primary().biomes().contains(biomes.biomeForZone(column.zone()))) continue;
-                double chance = siting.chance(root, plan);
+                if (mountain && !CultivationSiting.mountainCampusTerrain(column)) continue;
+                double chance = siting.chance(root, plan, column);
                 double roll = CultivationSiting.roll(seed, root);
                 if (chance <= 0 || tier == Tier.ENORMOUS && roll >= chance
-                        || !SectForecast.plausibleTerrain(plan, x, z, column.floor())) continue;
+                        || tier == Tier.LARGE && !mountain && !column.zone().isHighland() && roll >= Math.max(chance, .18)
+                        || !SectForecast.plausibleTerrain(plan, x, z, column.floor())
+                        || !CultivationSiting.permitsNaturalStructure(seed, root, column.theme())) continue;
 
-                // A score below one passed the original roll. Use other suitable large sites to fill the quota.
-                Ranked ranked = new Ranked(new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z)), roll / chance);
-                if (tier == Tier.ENORMOUS)
-                    enormous.merge(column.domain(), ranked, (first, next) -> first.compareTo(next) <= 0 ? first : next);
-                else large.computeIfAbsent(column.domain(), ignored -> new ArrayList<>()).add(ranked);
+                double terrainWeight = mountain ? mountainWeight(plan, x, z, column, tier) : column.zone().isHighland() ? .7 : 1;
+                if (terrainWeight == 0) continue;
+                int reach = mountain ? link.reach() : conventionalReach(tier);
+                var candidate = new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z), mountain);
+                domains.computeIfAbsent(column.domain(), _ -> new DomainOptions()).add(new Ranked(candidate,
+                        roll / (chance * terrainWeight), reach));
             }
         }
 
-        Map<ChunkPos, Candidate> selected = new HashMap<>();
-        for (Ranked entry : enormous.values()) selected.put(entry.candidate.root(), entry.candidate);
         long continentSeed = seed ^ HashCommon.murmurHash3(ChunkPos.pack(site.gridX(), site.gridZ()));
-        large.forEach((domain, options) -> {
-            if (enormous.containsKey(domain) || options.size() < 2) return;
-            int quota = 2 + Math.floorMod(HashCommon.murmurHash3(continentSeed ^ domain ^ 0x482338602d76903bL), 3);
-            Collections.sort(options);
-            for (int i = 0; i < Math.min(quota, options.size()); i++) {
-                Candidate candidate = options.get(i).candidate;
-                selected.put(candidate.root(), candidate);
+        var ordered = domains.entrySet().stream()
+                .sorted(Comparator.comparingLong(entry -> HashCommon.murmurHash3(continentSeed ^ entry.getKey())))
+                .toList();
+        Map<ChunkPos, Ranked> selected = new HashMap<>();
+        Set<Integer> flagships = new HashSet<>();
+        for (var entry : ordered) {
+            var options = entry.getValue();
+            if (reserve(selected, options.mountainEnormous, options.plainsEnormous, 1)) flagships.add(entry.getKey());
+        }
+        for (var entry : ordered) {
+            int domain = entry.getKey();
+            var options = entry.getValue();
+            if (flagships.contains(domain)) {
+                reserve(selected, options.mountainLarge, List.of(), 1);
+            } else {
+                int quota = 2 + Math.floorMod(HashCommon.murmurHash3(continentSeed ^ domain ^ 0x482338602d76903bL), 3);
+                reserve(selected, options.mountainLarge, options.plainsLarge, quota);
             }
-        });
-        selected.keySet().removeIf(root -> !CultivationSiting.permitsNaturalStructure(seed, root, plan));
-        return Map.copyOf(selected);
+        }
+        Map<ChunkPos, Candidate> roots = new HashMap<>();
+        selected.forEach((root, ranked) -> roots.put(root, ranked.candidate));
+        return Map.copyOf(roots);
+    }
+
+    private static boolean reserve(Map<ChunkPos, Ranked> selected, List<Ranked> mountain, List<Ranked> plains, int limit) {
+        var options = new ArrayList<>(mountain);
+        options.addAll(plains);
+        Collections.sort(options);
+        int remaining = limit;
+        for (Ranked option : options) {
+            BlockPos center = option.candidate.position().atY(0);
+            boolean overlaps = selected.values().stream().anyMatch(other -> {
+                if (!option.candidate.mountain() && !other.candidate.mountain()) return false;
+                double gap = option.reach + other.reach + CAMPUS_GAP;
+                return other.candidate.position().atY(0).distSqr(center) < gap * gap;
+            });
+            if (overlaps || selected.putIfAbsent(option.candidate.root(), option) != null) continue;
+            if (--remaining == 0) break;
+        }
+        return remaining < limit;
+    }
+
+    private static double mountainWeight(CultivationRealmPlan plan, int x, int z, CultivationRealmPlan.Column gate, Tier tier) {
+        double rise = 0;
+        int highlands = 0;
+        int radius = tier == Tier.ENORMOUS ? 520 : 320;
+        for (int i = 0; i < 12; i++) {
+            double angle = i * Math.TAU / 12;
+            var column = plan.sample(x + (int) Math.round(radius * Math.cos(angle)),
+                    z + (int) Math.round(radius * Math.sin(angle)));
+            if (!Objects.equals(gate.continent(), column.continent()) || column.waterLevel() > 0) continue;
+            rise = Math.max(rise, column.floor() - gate.floor());
+            if (CultivationSiting.mountainCampusTerrain(column)) highlands++;
+        }
+        // Keep a dry uphill approach while favoring sites surrounded by a continuous range.
+        double ascent = Math.clamp((rise - 9) / 55, 0, 1);
+        return ascent > 0 ? 3 + 5 * ascent + highlands / 6.0 : 0;
     }
 }

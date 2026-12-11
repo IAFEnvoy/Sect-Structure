@@ -1,0 +1,11 @@
+{
+  "type": "sect:mountain_sect",
+  "biomes": "#sect:has_structure/district",
+  "step": "surface_structures",
+  "spawn_overrides": {},
+  "terrain_adaptation": "none",
+  "district": true,
+  "scale": 1.0,
+  "reach": 576,
+  "halls_per_peak": 8
+}
