@@ -580,6 +580,7 @@ public final class MountainRoutes {
                     if (k == first) break;
                 }
                 Collections.reverse(path);
+                straighten(grid, path);
                 int n = path.size() - 1, dy = goal.getY() - start.getY();
                 if (n > limit || Math.abs(dy) > n) return null;
                 int previous = start.getY();
@@ -629,6 +630,46 @@ public final class MountainRoutes {
             }
         }
         return null;
+    }
+
+    // Rasterize visible chords as face-adjacent steps. Keep the same number of treads
+    // for the height profile, and leave existing junctions and entrances in place.
+    private static void straighten(Grid grid, ArrayList<Point> path) {
+        int first = 0;
+        while (first + 2 < path.size()) {
+            BlockPos a = path.get(first).pos;
+            int last = first + 1;
+            while (last + 1 < path.size() && last - first < 96) {
+                BlockPos p = path.get(last).pos;
+                Tile tile = grid.tile(grid.index(p.getX(), p.getZ()));
+                if (tile.pad != null || tile.claims.length != 0) break;
+                BlockPos next = path.get(last + 1).pos;
+                if (a.distManhattan(next) != last + 1 - first) break;
+                last++;
+            }
+            while (last > first + 1 && !chord(grid, path, first, last)) last = first + (last - first) / 2;
+            first = last;
+        }
+    }
+
+    private static boolean chord(Grid grid, ArrayList<Point> path, int first, int last) {
+        BlockPos a = path.get(first).pos, b = path.get(last).pos;
+        int dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ(), n = last - first;
+        if (dx == 0 || dz == 0) return true;
+        for (int step = 1; step < n; step++) {
+            int alongX = (step * Math.abs(dx) + n / 2) / n;
+            int x = a.getX() + Integer.signum(dx) * alongX;
+            int z = a.getZ() + Integer.signum(dz) * (step - alongX);
+            int index = grid.index(x, z);
+            Tile tile = index < 0 ? null : grid.tile(index);
+            if (tile == null || tile.pad != null || tile.claims.length != 0 || tile.water >= tile.ground) return false;
+        }
+        for (int step = 1; step < n; step++) {
+            int alongX = (step * Math.abs(dx) + n / 2) / n;
+            BlockPos p = a.offset(Integer.signum(dx) * alongX, 0, Integer.signum(dz) * (step - alongX));
+            path.set(first + step, new Point(p, Layer.GROUND, grid.edge.grade()));
+        }
+        return true;
     }
 
     private static Attempt hunt(Grid grid, BlockPos start, BlockPos goal, Layer goalLayer, int maxLength,
