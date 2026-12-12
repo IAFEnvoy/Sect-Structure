@@ -46,7 +46,9 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerator {
     public static final int DEFAULT_COUNTY_ROAD_MAX_DISTANCE = 2048, DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT = 3, DEFAULT_COUNTY_BRIDGE_MAX_LENGTH = 128;
@@ -66,6 +68,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     private final long salt;
     private final int countyRoadMaxDistance, countyRoadCandidateLimit, countyBridgeMaxLength;
     private final ForkSettings countyRoadForks;
+    private final WorldgenPriority priority = new WorldgenPriority();
     private volatile Settlements settlements;
     private volatile VanillaStructureState vanillaStructureState;
 
@@ -82,6 +85,10 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     public static boolean supports(@Nullable ServerLevel level) {
         return level != null && level.getChunkSource().getGenerator() instanceof CultivationRealmChunkGenerator;
+    }
+
+    public WorldgenPriority priority() {
+        return this.priority;
     }
 
     public long salt() {
@@ -205,10 +212,12 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void createStructures(@NonNull RegistryAccess registries, @NonNull ChunkGeneratorStructureState state, @NonNull StructureManager structures, @NonNull ChunkAccess chunk, @NonNull StructureTemplateManager templates, @NonNull ResourceKey<Level> dimension) {
-        if (isEndlessSea(state.randomState(), chunk.getPos())) return;
-        this.createStarts(registries, state, structures, chunk, templates, dimension);
-        if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures() && this.countyRoadMaxDistance != 0)
-            CountyRoadPlans.generate(this, state, chunk, registries, templates);
+        try (var ignored = this.priority.generating(chunk.getPos())) {
+            if (isEndlessSea(state.randomState(), chunk.getPos())) return;
+            this.createStarts(registries, state, structures, chunk, templates, dimension);
+            if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures() && this.countyRoadMaxDistance != 0)
+                CountyRoadPlans.generate(this, state, chunk, registries, templates);
+        }
     }
 
     private void createStarts(RegistryAccess registries, ChunkGeneratorStructureState state, StructureManager structures, ChunkAccess chunk, StructureTemplateManager templates, ResourceKey<Level> dimension) {
@@ -262,8 +271,10 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void createReferences(@NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
-        if (!isEndlessSea(level.getLevel().getChunkSource().randomState(), chunk.getPos()))
-            super.createReferences(level, structures, chunk);
+        try (var ignored = this.priority.generating(chunk.getPos())) {
+            if (!isEndlessSea(level.getLevel().getChunkSource().randomState(), chunk.getPos()))
+                super.createReferences(level, structures, chunk);
+        }
     }
 
     private static boolean isEndlessSea(RandomState random, ChunkPos chunk) {
@@ -272,8 +283,41 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void buildSurface(@NonNull WorldGenRegion region, @NonNull StructureManager structures, @NonNull RandomState random, @NonNull ChunkAccess chunk) {
-        MountainLandform.beforeSurface(chunk, structures);
-        super.buildSurface(region, structures, random, chunk);
+        try (var ignored = this.priority.generating(chunk.getPos())) {
+            MountainLandform.beforeSurface(chunk, structures);
+            super.buildSurface(region, structures, random, chunk);
+        }
+    }
+
+    @Override
+    public @NonNull CompletableFuture<ChunkAccess> fillFromNoise(@NonNull Blender blender, @NonNull RandomState random,
+                                                                 @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
+        return this.generatingAsync(chunk, () -> super.fillFromNoise(blender, random, structures, chunk));
+    }
+
+    @Override
+    public @NonNull CompletableFuture<ChunkAccess> createBiomes(@NonNull RandomState random, @NonNull Blender blender,
+                                                                @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
+        return this.generatingAsync(chunk, () -> super.createBiomes(random, blender, structures, chunk));
+    }
+
+    private CompletableFuture<ChunkAccess> generatingAsync(ChunkAccess chunk, Supplier<CompletableFuture<ChunkAccess>> generate) {
+        var work = this.priority.generating(chunk.getPos());
+        try {
+            var result = generate.get();
+            result.whenComplete((_, _) -> work.close());
+            return result;
+        } catch (RuntimeException | Error failure) {
+            work.close();
+            throw failure;
+        }
+    }
+
+    @Override
+    public void applyBiomeDecoration(@NonNull WorldGenLevel level, @NonNull ChunkAccess chunk, @NonNull StructureManager structures) {
+        try (var ignored = this.priority.generating(chunk.getPos())) {
+            super.applyBiomeDecoration(level, chunk, structures);
+        }
     }
 
     @Override
@@ -285,6 +329,29 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     public NoiseChunk terrainSampler(int cells, RandomState random, int x, int z, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, Blender blender) {
         return new CultivationNoiseChunk(cells, random, x, z, noise, beardifier, this.generatorSettings().value(), this.globalFluidPicker.get(), blender);
+    }
+
+    @FunctionalInterface
+    public interface PlanningColumn {
+        void accept(int x, int z, int surface, int water, float erosion);
+    }
+
+    /** Two-dimensional seeded terrain and planned water. No density-column scan, aquifer, or level access. */
+    public void samplePlanningGrid(RandomState random, int originX, int originZ, int countX, int countZ, int step,
+                                   PlanningColumn output) {
+        var terrain = CultivationRealmTerrain.plan(random.sampler());
+        var columns = terrain.columnSurvey(terrain.siteAt(originX + countX / 2 * step, originZ + countZ / 2 * step));
+        var erosionNoise = random.sampler().erosion();
+        var noise = this.generatorSettings().value().noiseSettings();
+        int min = noise.minY(), max = min + noise.height() - 1;
+        for (int iz = 0; iz < countZ; iz++) for (int ix = 0; ix < countX; ix++) {
+            int x = originX + ix * step, z = originZ + iz * step;
+            var column = columns.sample(x, z);
+            int surface = Math.clamp((int) Math.round(column.floor()), min, max);
+            int water = column.waterLevel() == 0 ? min - 1 : Math.clamp(column.waterLevel() - 1, min - 1, max);
+            float erosion = (float) erosionNoise.compute(new DensityFunction.SinglePointContext(x, surface, z));
+            output.accept(x, z, surface, water, erosion);
+        }
     }
 
     @Override
@@ -327,6 +394,12 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void applyCarvers(@NonNull WorldGenRegion region, long seed, @NonNull RandomState random, @NonNull BiomeManager biomes, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
+        try (var ignored = this.priority.generating(chunk.getPos())) {
+            this.carve(region, seed, random, biomes, structures, chunk);
+        }
+    }
+
+    private void carve(WorldGenRegion region, long seed, RandomState random, BiomeManager biomes, StructureManager structures, ChunkAccess chunk) {
         if (SharedConstants.DEBUG_DISABLE_FLUID_GENERATION || SharedConstants.DEBUG_DISABLE_CARVERS || !(random.sampler().continentalness() instanceof CultivationRealmTerrain)) {
             super.applyCarvers(region, seed, random, biomes, structures, chunk);
             return;

@@ -8,6 +8,7 @@ import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.road.SectRailings;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.world.road.CountyCliffWalks;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadFallbacks;
@@ -184,7 +185,8 @@ public final class MountainSect {
         }
     }
 
-    public static Optional<Plan> plan(Structure.GenerationContext context, ChunkPos root, boolean enormous, double scale, int reach,
+    /** Historical geometry fixture for MountainLandform/SectStairway save compatibility. */
+    public static Optional<Plan> legacyPlan(Structure.GenerationContext context, ChunkPos root, boolean enormous, double scale, int reach,
                                       int hallsPerPeak, List<Peak> peaks, int maxPeaks, double campusScale, Predicate<BlockPos> validGate, Predicate<List<BoundingBox>> clear) {
         var sampler = context.randomState().sampler();
         if (!(sampler.continentalness() instanceof CultivationRealmTerrain)) return Optional.empty();
@@ -948,7 +950,7 @@ public final class MountainSect {
             distance[i] = distance[i - 1] + Math.hypot(b.getX() - a.getX(), b.getZ() - a.getZ());
         }
         double start = points.getFirst().getY(), end = points.getLast().getY();
-        double grade = Math.max(TRAIL_GRADE, Math.abs(end - start) / Math.max(1, distance[last]));
+        double grade = Math.min(.5, Math.max(TRAIL_GRADE, Math.abs(end - start) / Math.max(1, distance[last])));
         height[0] = start;
         for (int i = 1; i < last; i++) {
             BlockPos point = points.get(i);
@@ -1100,7 +1102,7 @@ public final class MountainSect {
         var market = valleys.stream().filter(MountainSurvey.Valley::market).filter(valley -> valley.center().getY() <= preferredHub.getY() + 5)
                 .filter(valley -> dryValleyShelf(valley.center(), enormous ? 15 : 12, natural, dryLand)).findFirst();
         var hub = new MountainShape.Plaza(market.map(MountainSurvey.Valley::center).orElse(preferredHub),
-                enormous ? 15 : 12, 4, MountainShape.Paving.SQUARE);
+                enormous ? 15 : 12, 4, MountainShape.Paving.OUTER_COURT);
         var gate = findGate(templates, templateId(random, "gate"), hub.center(), angle, natural, recovery, dryLand, gateSite);
         if (gate == null) return null;
         buildings.add(gate);
@@ -1211,6 +1213,25 @@ public final class MountainSect {
             if (best == null) return null;
             best.place(buildings, spans);
         }
+        int outerStart = buildings.size();
+        fillNeighborhood(templates, random, buildings, plazas, spans, hub, surface,
+                List.of("lodging", "lodging", "training_yard", "pavilion", "lodging"), angle, wind);
+        int housing = (int) buildings.subList(outerStart, buildings.size()).stream()
+                .filter(hall -> hall.id().getPath().contains("/lodging_")).count();
+        // Use the lower approach for the rest of the district when the valley has only a small shelf.
+        for (int i = gateRoad.size() - 3; i >= 1 && housing < (enormous ? 5 : 3); i -= 2) {
+            var stop = new MountainShape.Plaza(gateRoad.get(i).to, 2, 0, MountainShape.Paving.NONE);
+            double heading = Math.atan2(gateRoad.get(i).dz, gateRoad.get(i).dx);
+            for (int side : new int[]{-1, 1})
+                if (addHall(templates, random, buildings, plazas, spans, stop, surface, "lodging", heading + side * Math.PI / 2, 24)) housing++;
+        }
+        if (housing < 2) {
+            fillNeighborhood(templates, random, buildings, plazas, spans, hub, surface, List.of("lodging", "lodging"),
+                    angle + Math.PI / 8, wind);
+            housing = (int) buildings.subList(outerStart, buildings.size()).stream()
+                    .filter(hall -> hall.id().getPath().contains("/lodging_")).count();
+        }
+        if (housing == 0) return null;
         Map<Building, PeakIdentity> peakNames = new HashMap<>();
         for (int i = 0; i < peakCount; i++) {
             int hallLimit = Math.max(1, (int) Math.round(hallsPerPeak * campusScale));
@@ -1222,20 +1243,8 @@ public final class MountainSect {
         for (int i = 0; i < neighborhoods.size(); i++) {
             var stop = neighborhoods.get(i);
             var school = schools.get(i % peakCount);
-            fillNeighborhood(templates, random, buildings, plazas, spans, stop, surface, school, angle + i * Math.PI / 4, wind);
-        }
-        if (market.isPresent())
-            fillNeighborhood(templates, random, buildings, plazas, spans, hub, surface, schools.get(mainPeak), angle, wind);
-        // Frontages along the existing gate road give the lower settlement its own occupied street.
-        int housing = 0;
-        for (int i = 1; i < gateRoad.size() - 2 && housing < (enormous ? 10 : 6); i += 2) {
-            var stop = new MountainShape.Plaza(gateRoad.get(i).to, 2, 0, MountainShape.Paving.NONE);
-            for (int side : new int[]{-1, 1})
-                if (addHall(templates, random, buildings, plazas, spans, stop, surface, "lodging", angle + side * Math.PI / 2, 26)) housing++;
-        }
-        if (housing < 2 && buildings.stream().filter(hall -> hall.id().getPath().contains("/lodging_"))
-                .filter(hall -> hall.pad().deck() < main.center().getY() - 12).count() < 2) {
-            return null;
+            fillNeighborhood(templates, random, buildings, plazas, spans, stop, surface,
+                    List.of("lodging", school.auxiliary, "lodging", "pavilion"), angle + i * Math.PI / 4, wind);
         }
         var shape = new MountainShape(buildings.stream().map(Building::pad).toList(), List.copyOf(spans), List.copyOf(plazas));
         var occupied = new Layout(buildings, shape, outsideDoor, crossings, ascentCuts, Map.of());
@@ -1528,8 +1537,19 @@ public final class MountainSect {
         BlockPos center = site.center();
         Ridge ridge = ridgeProfile(center, natural, phase);
         int rise = site.shoulder() ? Math.clamp(8 - ridge.drop(), 7, MountainShape.MAX_SHOULDER_RISE)
-                : Math.clamp(5 + (ridge.relief() + ridge.drop()) / 4, 7, 21);
-        return new MountainShape.Plaza(center.above(rise), court ? 9 : 5, 4,
+                : Math.clamp(5 + (ridge.relief() + ridge.drop()) / 6, 7, 14);
+        int deck = center.getY() + rise;
+        if (!site.shoulder()) {
+            int[] crown = new int[8];
+            for (int i = 0; i < crown.length; i++) {
+                double direction = phase + i * Math.TAU / crown.length;
+                crown[i] = natural.at(center.getX() + (int) Math.round(12 * Math.cos(direction)),
+                        center.getZ() + (int) Math.round(12 * Math.sin(direction)));
+            }
+            Arrays.sort(crown);
+            deck = Math.clamp((crown[3] + crown[4]) / 2, center.getY() - 8, center.getY() + 2);
+        }
+        return new MountainShape.Plaza(center.atY(deck), court ? 9 : 5, 4,
                 court ? MountainShape.Paving.SQUARE : MountainShape.Paving.NONE, rise, ridge.dx, ridge.dz,
                 site.shoulder() ? MountainShape.SHOULDER_WIDTH : MountainShape.SUMMIT_WIDTH,
                 (int) Math.round(24 * campusScale));
@@ -1705,12 +1725,12 @@ public final class MountainSect {
     // Collapse the module with the fewest remaining frontages, then propagate its footprint and access lane.
     private static void fillNeighborhood(StructureTemplateManager templates, RandomSource random, List<Building> buildings,
                                          List<MountainShape.Plaza> plazas, List<MountainShape.Span> spans, MountainShape.Plaza stop,
-                                         SectTerrain.Ground surface, Peak school, double phase, BlockPos wind) {
+                                         SectTerrain.Ground surface, List<String> modules, double phase, BlockPos wind) {
         List<List<Plot>> domains = new ArrayList<>();
-        for (String type : List.of("lodging", school.auxiliary, "lodging", "pavilion")) {
+        for (String type : modules) {
             Identifier id = templateId(random, type);
             List<Plot> options = new ArrayList<>();
-            boolean market = stop.paving() == MountainShape.Paving.SQUARE;
+            boolean market = stop.paving() == MountainShape.Paving.OUTER_COURT;
             double bearingBase = market ? Math.round(phase / (Math.PI / 4)) * Math.PI / 4 : phase;
             for (int i = 0; i < 16; i++) {
                 double bearing = bearingBase + (i % 8 + (i >= 8 && !market ? .5 : 0)) * Math.PI / 4;
@@ -1990,11 +2010,13 @@ public final class MountainSect {
 
     private static double padEarthwork(MountainShape.Terrace pad, SectTerrain.Ground surface) {
         int sum = 0;
+        int width = Math.min(pad.x1() - pad.x0(), pad.z1() - pad.z0());
+        int fillLimit = width > 24 ? MAX_PAD_CHANGE : 8;
         for (int x : new int[]{pad.x0(), (pad.x0() + pad.x1()) / 2, pad.x1()}) {
             for (int z : new int[]{pad.z0(), (pad.z0() + pad.z1()) / 2, pad.z1()}) {
-                int delta = Math.abs(pad.deck() - 2 - surface.at(x, z));
-                if (delta > MAX_PAD_CHANGE) return Double.POSITIVE_INFINITY;
-                sum += delta;
+                int change = pad.deck() - 2 - surface.at(x, z);
+                if (change > fillLimit || change < -MAX_PAD_CHANGE) return Double.POSITIVE_INFINITY;
+                sum += change > 0 ? change * 2 : -change;
             }
         }
         return sum / 9.0;
@@ -2095,9 +2117,18 @@ public final class MountainSect {
                     if (distance > radius * radius || insidePad(shape, x, z)) continue;
                     BlockPos key = new BlockPos(x, 0, z);
                     Tile old = tiles.get(key);
-                    if (old == null || distance < old.distanceSquared()) tiles.put(key, new Tile(distance, (int) Math.round(span.deck(t)), null));
+                    int deck = (int) Math.round(span.deck(t));
+                    if (old == null || distance < old.distanceSquared()) tiles.put(key, new Tile(distance, deck, null));
                 }
             }
+        }
+        for (var plaza : shape.plazas()) {
+            if (!plaza.paving().stoneCourt()) continue;
+            int radius = plaza.radius();
+            for (int x = -radius; x <= radius; x++)
+                for (int z = -radius; z <= radius; z++)
+                    if (plaza.paved(x, z)) tiles.put(plaza.center().atY(0).offset(x, 0, z),
+                            new Tile(0, plaza.center().getY(), null));
         }
         return tiles;
     }
@@ -2145,7 +2176,7 @@ public final class MountainSect {
         tiles.replaceAll((pos, original) -> {
             Tile tile = original;
             int floor = ground.at(pos.getX(), pos.getZ());
-            int min = 2 * (floor - 4), max = 2 * (floor + MAX_ROAD_FILL);
+            int min = 2 * (floor - 3), max = 2 * (floor + MAX_ROAD_FILL);
             if (gateShape.gateRoad(pos.getX(), pos.getZ())) {
                 // Match the gate's earthwork near its two thresholds, then stay within the usual hillside budget.
                 int threshold = Math.min(layout.buildings().getFirst().door().distManhattan(pos.atY(tile.y())),
@@ -2161,7 +2192,7 @@ public final class MountainSect {
                 if (wall >= tile.y() - 1 && tile.y() - floor <= 6) max = Math.max(max, 2 * Math.min(wall + 1, floor + 6));
                 else tile = new Tile(tile.distanceSquared(), tile.y(), null);
             }
-            if (fixed.containsKey(pos)) min = max = Math.clamp(2 * fixed.get(pos), min, max);
+            if (fixed.containsKey(pos)) min = max = 2 * fixed.get(pos);
             lower.put(pos, min);
             upper.put(pos, max);
             return tile.atHeight(Math.clamp(tile.height(), min, max));
@@ -2434,6 +2465,8 @@ public final class MountainSect {
         // One anchor per 12-by-12 group keeps each terrain column within the vanilla eight-chunk reference range.
         Map<ChunkPos, BoundingBox> areas = new LinkedHashMap<>();
         var footprints = terrain.areas();
+        var shoulders = shoulderLights(terrain, tiles, lamps, geography, origin, seed);
+        for (BlockPos p : shoulders) footprints.add(BoundingBox.fromCorners(p.atY(0), p.atY(0)));
         Map<ChunkPos, BoundingBox> pavingBounds = new LinkedHashMap<>();
         for (BlockPos pos : tiles.keySet()) {
             var column = pos.atY(0);
@@ -2463,6 +2496,8 @@ public final class MountainSect {
         }
         Map<ChunkPos, List<SectStairway.Tread>> paving = new LinkedHashMap<>();
         tiles.forEach((pos, tile) -> {
+            // The terrain piece owns the court floor even when a route passes through it.
+            if (terrain.courtFloor(pos)) return;
             BlockPos deck = origin.offset(pos.atY(tile.y()));
             Direction rise = rises.get(pos);
             var t = tile.timber();
@@ -2479,6 +2514,8 @@ public final class MountainSect {
             paving.computeIfAbsent(ChunkPos.containing(deck), ignored -> new ArrayList<>()).add(tread);
         });
         Map<ChunkPos, List<StructurePiece>> local = new HashMap<>();
+        for (BlockPos p : shoulders)
+            local.computeIfAbsent(owner(root, p), ignored -> new ArrayList<>()).add(SectRoadLamp.onShoulder(origin.offset(p)));
         Set<BlockPos> worldLamps = new HashSet<>();
         lamps.forEach(lamp -> worldLamps.add(origin.offset(lamp)));
         var materials = CountyRoadMaterials.forPaving(context.registryAccess(), geography, root, List.of(), seed);
@@ -2513,6 +2550,46 @@ public final class MountainSect {
             reservations.add(landform.getBoundingBox());
         });
         return new Plan(sectors, reservations);
+    }
+
+    private static List<BlockPos> shoulderLights(MountainShape terrain, Map<BlockPos, Tile> tiles, Set<BlockPos> lamps,
+                                                 CultivationRealmPlan geography, BlockPos origin, long seed) {
+        var columns = new HashSet<BlockPos>();
+        tiles.keySet().forEach(p -> columns.add(p.atY(0)));
+        var candidates = new HashMap<ChunkPos, BlockPos>();
+        for (var entry : tiles.entrySet()) {
+            BlockPos road = entry.getKey();
+            if (entry.getValue().timber() != null || terrain.courtFloor(road)) continue;
+            if (Direction.Plane.HORIZONTAL.stream().allMatch(side -> columns.contains(road.relative(side).atY(0)))) continue;
+            var cell = new ChunkPos(Math.floorDiv(road.getX(), 8), Math.floorDiv(road.getZ(), 8));
+            candidates.merge(cell, road, (a, b) -> HashCommon.murmurHash3(seed ^ a.asLong()) < HashCommon.murmurHash3(seed ^ b.asLong()) ? a : b);
+        }
+        var lit = new HashMap<ChunkPos, List<BlockPos>>();
+        lamps.forEach(p -> lit.computeIfAbsent(ChunkPos.containing(p), ignored -> new ArrayList<>()).add(p));
+        var result = new ArrayList<BlockPos>();
+        for (BlockPos road : candidates.values().stream().sorted().toList()) {
+            var chunk = ChunkPos.containing(road);
+            boolean nearby = false;
+            for (int dx = -1; dx <= 1 && !nearby; dx++)
+                for (int dz = -1; dz <= 1 && !nearby; dz++)
+                    nearby = lit.getOrDefault(new ChunkPos(chunk.x() + dx, chunk.z() + dz), List.of()).stream()
+                            .anyMatch(p -> p.distSqr(road) < 13 * 13);
+            if (nearby) continue;
+            var local = terrain.in(MountainShape.area(road.getX() - 2, road.getZ() - 2, road.getX() + 2, road.getZ() + 2));
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos column = road.relative(side).atY(0);
+                if (columns.contains(column) || insidePad(local, column.getX(), column.getZ())) continue;
+                var site = geography.sample(origin.getX() + column.getX(), origin.getZ() + column.getZ());
+                if (site.waterLevel() != 0) continue;
+                int ground = local.height(column.getX(), column.getZ(), (int) Math.round(site.floor()) - origin.getY());
+                BlockPos foot = column.atY(ground);
+                if (Math.abs(ground - road.getY()) > 1 || local.courtFloor(foot)) continue;
+                result.add(foot);
+                lit.computeIfAbsent(ChunkPos.containing(foot), ignored -> new ArrayList<>()).add(foot);
+                break;
+            }
+        }
+        return result;
     }
 
     private static boolean hasHigherRail(BlockPos pos, Map<BlockPos, Tile> tiles, Direction side) {

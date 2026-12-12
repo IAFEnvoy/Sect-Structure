@@ -13,6 +13,7 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
     }
     static final int RIDGE_REACH = 30;
     static final int TERRACE_REACH = 14;
+    private static final int BUILDING_BLEND = 11;
     static final int SHOULDER_WIDTH = 56;
     static final int SUMMIT_WIDTH = 62;
     static final int MAX_SHOULDER_RISE = 12;
@@ -36,10 +37,14 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
     }
 
     enum Paving {
-        NONE, SQUARE, LEGACY_ROUND, COURT, ARENA, JUNCTION, HERB_FIELD;
+        NONE, SQUARE, LEGACY_ROUND, COURT, ARENA, JUNCTION, HERB_FIELD, OUTER_COURT;
 
         boolean lowInterest() {
             return this == COURT || this == ARENA;
+        }
+
+        boolean stoneCourt() {
+            return this != NONE && this != HERB_FIELD;
         }
     }
 
@@ -58,12 +63,12 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
             if (summitTop == 0 || Math.abs(x - center.getX()) >= liftWidth || Math.abs(z - center.getZ()) >= liftWidth)
                 return raised;
             double distance = Math.sqrt(distanceSquared(x, z));
-            double blend = smooth((1.75 * summitTop - distance) / summitTop);
             int maxLift = liftWidth == SHOULDER_WIDTH ? MAX_SHOULDER_RISE : liftWidth == 28 ? 6 : 21;
-            // Keep a level crown inside the first band, with two lower benches before the natural slope.
             double edge = distance - summitTop;
-            int bench = formalPeak() ? edge <= 0 ? 0 : edge <= 8 ? 4 : 8 : 0;
-            int shelf = Math.clamp(center.getY() - bench, natural - 9, natural + maxLift);
+            double bench = formalPeak() ? 4 * smooth(edge / 4) + 4 * smooth((edge - 9) / 4) : 0;
+            double blend = formalPeak() ? smooth(1 - Math.max(0, edge - 13) / 14)
+                    : smooth((1.75 * summitTop - distance) / summitTop);
+            double shelf = Math.clamp(center.getY() - bench, natural - (formalPeak() ? 18 : 9), natural + maxLift);
             return (int) Math.round(raised + blend * (shelf - raised));
         }
 
@@ -87,7 +92,7 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
         boolean paved(int dx, int dz) {
             return switch (paving) {
                 case NONE -> false;
-                case SQUARE, COURT, ARENA, JUNCTION, HERB_FIELD -> Math.max(Math.abs(dx), Math.abs(dz)) <= radius;
+                case SQUARE, COURT, ARENA, JUNCTION, HERB_FIELD, OUTER_COURT -> Math.max(Math.abs(dx), Math.abs(dz)) <= radius;
                 case LEGACY_ROUND -> dx * dx + dz * dz <= radius * radius;
             };
         }
@@ -164,7 +169,7 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
 
     List<BoundingBox> areas() {
         List<BoundingBox> areas = new ArrayList<>();
-        terraces.forEach(pad -> areas.add(pad.area(naturalSlopes ? 8 : TERRACE_REACH)));
+        terraces.forEach(pad -> areas.add(pad.area(naturalSlopes ? BUILDING_BLEND : TERRACE_REACH)));
         spans.forEach(span -> areas.add(span.area(naturalSlopes ? 5 : RIDGE_REACH)));
         plazas.forEach(plaza -> areas.add(plaza.area()));
         return areas;
@@ -180,6 +185,13 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
         return false;
     }
 
+    boolean courtFloor(BlockPos pos) {
+        for (Plaza plaza : plazas)
+            if (plaza.paving().stoneCourt() && pos.getY() == plaza.center().getY()
+                    && plaza.paved(pos.getX() - plaza.center().getX(), pos.getZ() - plaza.center().getZ())) return true;
+        return false;
+    }
+
     boolean gateRoad(int x, int z) {
         for (Span span : spans)
             if (span.width == RoadWidth.GATE && span.near(x, z, 4) && span.distanceSquared(x, z, span.fraction(x, z)) <= 12) return true;
@@ -187,7 +199,7 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
     }
 
     MountainShape in(BoundingBox area) {
-        return new MountainShape(terraces.stream().filter(pad -> intersects(area, pad.area(naturalSlopes ? 8 : TERRACE_REACH))).toList(),
+        return new MountainShape(terraces.stream().filter(pad -> intersects(area, pad.area(naturalSlopes ? BUILDING_BLEND : TERRACE_REACH))).toList(),
                 spans.stream().filter(span -> intersects(area, span.area(naturalSlopes ? 5 : RIDGE_REACH))).toList(),
                 plazas.stream().filter(plaza -> intersects(area, plaza.area())).toList(), naturalSlopes);
     }
@@ -258,10 +270,10 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
         for (Terrace pad : terraces) {
             double distance = pad.distance(x, z);
             if (distance == 0) return pad.deck() - 2;
-            double blend = smooth(1 - distance / 8);
+            double blend = smooth(1 - distance / BUILDING_BLEND);
             if (blend > weight) {
                 weight = blend;
-                target = Math.clamp(pad.deck() - 1, natural - 6, natural + 5);
+                target = Math.clamp(pad.deck() - 2, natural - 8, natural + 7);
             }
         }
         for (Plaza plaza : plazas) {
@@ -283,7 +295,7 @@ record MountainShape(List<Terrace> terraces, List<Span> spans, List<Plaza> plaza
             if (distance < Math.min(nearest, reach * reach)) {
                 double deck = span.deck(t);
                 // A deep gap stays open for a bridge deck and its independent supports.
-                if (span.width != RoadWidth.GATE && (deck - natural > MountainSect.MAX_ROAD_FILL || natural - deck > 4)) continue;
+                if (span.width != RoadWidth.GATE && (deck - natural > MountainSect.MAX_ROAD_FILL || natural - deck > 3)) continue;
                 nearest = distance;
                 double blend = smooth((reach - Math.sqrt(distance)) / 2);
                 if (blend >= weight) {

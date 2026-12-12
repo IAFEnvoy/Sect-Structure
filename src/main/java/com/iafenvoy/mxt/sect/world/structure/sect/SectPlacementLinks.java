@@ -4,7 +4,6 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
-import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
@@ -71,9 +70,6 @@ final class SectPlacementLinks {
             if (district == null) continue;
             if (this.structures.containsKey(core.structure()) || this.structures.containsKey(district.structure()) || this.placements.containsKey(core.placement()) || this.placements.containsKey(district.placement()))
                 continue;
-            boolean mountain = core.structure() instanceof MountainSectStructure;
-            if (mountain && !cultivation) continue;
-            if (mountain != (district.structure() instanceof MountainSectStructure)) continue;
             Link link = new Link(core.key(), core.structure(), core.placement(), district.placement(),
                     cultivation ? core.placement().cultivationGrid : core.placement());
             this.structures.put(core.structure(), link);
@@ -108,21 +104,11 @@ final class SectPlacementLinks {
                 int gridStride) {
         Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core, SectPlacement district,
              RandomSpreadStructurePlacement grid) {
-            this(primaryKey, primary, core, district, grid, gridStride(grid,
-                    primary instanceof MountainSectStructure mountain ? mountain.reach() : reach(district)));
-        }
-
-        private static int reach(SectPlacement district) {
-            return district.districtReachBlocks() + SectTerrain.LOCAL_RADIUS;
-        }
-
-        boolean mountain() {
-            return this.primary instanceof MountainSectStructure;
+            this(primaryKey, primary, core, district, grid, gridStride(grid, primary.campusReach()));
         }
 
         int reach() {
-            if (this.primary instanceof MountainSectStructure structure) return structure.campusReach();
-            return reach(this.district);
+            return this.primary.campusReach();
         }
 
         private static int gridStride(RandomSpreadStructurePlacement core, int reach) {
@@ -154,13 +140,12 @@ final class SectPlacementLinks {
 
         List<ChunkPos> candidateRoots(long seed, ChunkPos position, boolean district) {
             if (!district) return this.isCandidateRoot(seed, position) ? List.of(position) : List.of();
-            int reach = SectionPos.blockToSectionCoord(this.mountain() ? this.reach() : this.district.districtReachBlocks());
+            int reach = SectionPos.blockToSectionCoord(this.reach());
             return this.rootsIn(seed, position.x() - reach, position.z() - reach, position.x() + reach, position.z() + reach,
                     root -> {
                         int dx = Math.abs(root.x() - position.x()), dz = Math.abs(root.z() - position.z());
-                        return this.mountain() ? (dx != 0 || dz != 0) && dx <= reach && dz <= reach
-                                && dx % MountainSect.SECTOR_CHUNKS == 0 && dz % MountainSect.SECTOR_CHUNKS == 0
-                                : this.district.canReach(dx, dz);
+                        return (dx != 0 || dz != 0) && dx <= reach && dz <= reach
+                                && dx % MountainSect.SECTOR_CHUNKS == 0 && dz % MountainSect.SECTOR_CHUNKS == 0;
                     });
         }
 

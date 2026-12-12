@@ -35,14 +35,14 @@ final class CultivationRealmRelief {
                 + (ravines ? 25 * (1 - CultivationRealmPlan.smooth(folds / .21)) : 0);
         double lowland = 19 + 11 * broad + 4 * rolling + (1 + 2 * upland) * fine + .35 * grain;
         double mountainDetail = mountain * (28 * spur + (ravines ? 13 : 7) * fine + (ravines ? 3.5 : 1.5) * grain - incision);
-        double dunes = Math.max(0, 4.5 + 2.6 * at(this.hills, x + 16 * fine, z, 112) + .8 * grain);
+        double dunes = desertWeight == 0 ? 0 : Math.max(0, 4.5 + 2.6 * at(this.hills, x + 16 * fine, z, 112) + .8 * grain);
         double rugged = lowland + foothills + ridge + boundary + mountainDetail + desertWeight * dunes;
-        double open = CultivationRealmPlan.smooth((at(this.shoulders, x - 340, z + 780, 1180) + .48) / .58);
-        double basin = open * (1 - CultivationRealmPlan.smooth((ridge + boundary * .5 - 34) / 46));
-        double plain = 20 + 4 * at(this.hills, x, z, 1600) + 1.5 * rolling + .7 * fine + .33 * ridge + .55 * boundary + desertWeight * (.8 + .55 * grain);
+        double basin = 1 - CultivationRealmPlan.smooth((ridge + boundary * .5 - 34) / 46);
+        if (basin != 0) basin *= CultivationRealmPlan.smooth((at(this.shoulders, x - 340, z + 780, 1180) + .48) / .58);
+        double plain = basin == 0 ? rugged : 20 + 4 * at(this.hills, x, z, 1600) + 1.5 * rolling + .7 * fine + .33 * ridge + .55 * boundary + desertWeight * (.8 + .55 * grain);
         // Scattered low hills have round shoulders and fade into the foot of each range.
         double hillPatch = CultivationRealmPlan.smooth((broad - .2) / .52) * (1 - mountain);
-        double knoll = hillPatch * 34 * CultivationRealmPlan.smooth((at(this.hills, x + warpX, z + warpZ, 340) - .08) / .7);
+        double knoll = hillPatch == 0 ? 0 : hillPatch * 34 * CultivationRealmPlan.smooth((at(this.hills, x + warpX, z + warpZ, 340) - .08) / .7);
         return Math.max(5, rugged + (plain - rugged) * basin + knoll);
     }
 

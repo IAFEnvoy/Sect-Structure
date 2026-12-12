@@ -12,6 +12,7 @@ import com.iafenvoy.mxt.sect.world.road.CountyDock;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
+import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -30,6 +31,7 @@ import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 import java.util.*;
+import java.util.function.Supplier;
 
 /**
  * The atlas shares coarse routes with world generation. Only world generation fits road sections.
@@ -42,7 +44,12 @@ public final class CountyRoadPlans {
     }
 
     public static CountyRoads.Preview forecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, Site site) {
-        return world(state).forecasts.asMap().computeIfAbsent(site, _ -> CountyRoads.roadForecast(generator, registries, state, site));
+        return forecast(generator, registries, state, site, () -> CountyRoads.planningSites(generator, registries, state));
+    }
+
+    private static CountyRoads.Preview forecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, Site site,
+                                                 Supplier<CountySiting> sites) {
+        return world(state).forecasts.computeIfAbsent(site, _ -> CountyRoads.roadForecast(generator, registries, sites.get(), site));
     }
 
     public static void close(ChunkGeneratorStructureState state) {
@@ -54,9 +61,9 @@ public final class CountyRoadPlans {
     }
 
     private static Layout gateLayout(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, Site site) {
-        return world(state).layouts.asMap().computeIfAbsent(site, _ -> {
-            CultivationRealmPlan survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
-            return layout(CountyRoads.atGates(generator, registries, state, height, templates, survey, site, forecast(generator, registries, state, site)));
+        return world(state).layouts.computeIfAbsent(site, _ -> {
+            CountySiting sites = CountyRoads.planningSites(generator, registries, state);
+            return layout(CountyRoads.atGates(generator, registries, state, height, templates, sites, site, forecast(generator, registries, state, site, () -> sites)));
         });
     }
 
@@ -147,8 +154,8 @@ public final class CountyRoadPlans {
     }
 
     private static final class World {
-        private final Cache<Site, CountyRoads.Preview> forecasts = CacheBuilder.newBuilder().maximumSize(32).build();
-        private final Cache<Site, Layout> layouts = CacheBuilder.newBuilder().maximumSize(32).build();
+        private final PlanningCache<Site, CountyRoads.Preview> forecasts = new PlanningCache<>(32);
+        private final PlanningCache<Site, Layout> layouts = new PlanningCache<>(32);
         private final Cache<CountyRoads.Link, List<CountyRoadSections.Section>> divisions = CacheBuilder.newBuilder().maximumSize(512).build();
         private final Cache<CountyRoadSections.Section, Built> sections = CacheBuilder.newBuilder().maximumWeight(400_000).weigher((CountyRoadSections.Section _, Built built) -> built.weight()).build();
         private final Cache<ChunkPos, Map<Long, List<SectStairway.Tread>>> paths = CacheBuilder.newBuilder().maximumSize(512).build();

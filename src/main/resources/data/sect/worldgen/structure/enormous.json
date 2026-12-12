@@ -1,8 +1,21 @@
 {
   "type": "sect:large_sect",
+  "max_peaks": 10,
+  "campus_scale": 1,
+  "road_materials": {
+    "road": "sect:weathered_stone",
+    "bridge": "sect:spruce"
+  },
+  "mountain_peaks": [
+    "alchemy",
+    "sword",
+    "scripture",
+    "meditation",
+    "herbalism"
+  ],
   "cultivation_siting": {
     "center_chance": 0.65,
-    "edge_chance": 0,
+    "edge_chance": 0.025,
     "inner_radius": 0.25,
     "outer_radius": 0.85
   },
@@ -10,5 +23,8 @@
   "step": "surface_structures",
   "spawn_overrides": {},
   "terrain_adaptation": "none",
-  "district": false
+  "district": false,
+  "scale": 1.7,
+  "reach": 1216,
+  "halls_per_peak": 10
 }

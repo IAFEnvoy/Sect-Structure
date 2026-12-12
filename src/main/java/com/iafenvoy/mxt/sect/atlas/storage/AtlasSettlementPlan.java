@@ -19,8 +19,7 @@ public final class AtlasSettlementPlan extends SavedData {
     private static final Codec<Candidate> SECT = RecordCodecBuilder.create(i -> i.group(
             Tier.CODEC.fieldOf("tier").forGetter(Candidate::tier),
             ChunkPos.CODEC.fieldOf("root").forGetter(Candidate::root),
-            BlockPos.CODEC.fieldOf("position").forGetter(Candidate::position),
-            Codec.BOOL.optionalFieldOf("mountain", false).forGetter(Candidate::mountain)
+            BlockPos.CODEC.fieldOf("position").forGetter(Candidate::position)
     ).apply(i, Candidate::new));
 
     private record County(long root, BlockPos center) {

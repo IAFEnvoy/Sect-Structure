@@ -311,6 +311,14 @@ public final class SectStairway extends StructurePiece {
         CountyRoadMaterials materials = this.countyRoute == null ? this.mountainMaterials : this.countyRoute.materials();
         RegistryAccess registryAccess = level.registryAccess();
         Map<Identifier, Optional<MaterialSet>> resolved = new HashMap<>();
+        Map<BlockPos, Integer> upperDecks = new HashMap<>();
+        if (this.mountainMaterials != null) {
+            for (int i = 0; i < this.treads.length; i += 4) {
+                if ((this.treads[i + 3] & BRIDGE) == 0) continue;
+                BlockPos column = new BlockPos(this.treads[i], 0, this.treads[i + 2]);
+                upperDecks.merge(column, this.treads[i + 1], Math::min);
+            }
+        }
         for (int i = 0; i < this.treads.length; i += 4) {
             int x = this.treads[i], y = this.treads[i + 1], z = this.treads[i + 2], flags = this.treads[i + 3];
             if (!chunk.intersects(x, z, x, z)) continue;
@@ -322,6 +330,10 @@ public final class SectStairway extends StructurePiece {
             boolean village = (flags & VILLAGE_PATH) != 0;
             MaterialSet material = materialAt(materials, resolved, registryAccess, x, z, flags);
             int clear = this.treadClearance(flags);
+            if (mountainSlabs && !bridge) {
+                int upper = upperDecks.getOrDefault(new BlockPos(x, 0, z), Integer.MAX_VALUE);
+                clear = openMountainCut(level, cursor, x, y, z, upper);
+            }
             if (this.countyRoute != null || village || mountainSlabs && !bridge) clearCutStalks(level, cursor, x, y, z, clear);
             SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y, y + clear, !bridge && !cliffWalk && !mountain);
             BlockPos.MutableBlockPos floor = cursor.set(x, y, z);
@@ -417,6 +429,18 @@ public final class SectStairway extends StructurePiece {
         }
         for (CountyDock.Boat boat : this.boats)
             if (chunk.isInside(boat.water())) boat.place(level);
+    }
+
+    private static int openMountainCut(WorldGenLevel level, BlockPos.MutableBlockPos cursor, int x, int y, int z, int upperDeck) {
+        int limit = Math.min(Math.min(7, upperDeck - 2 - y), level.getMaxY() - y);
+        int clear = Math.min(4, limit);
+        if (limit <= clear || upperDeck != Integer.MAX_VALUE) return Math.max(HEADROOM, clear);
+        for (int rise = clear + 1; rise <= limit; rise++) {
+            var state = level.getBlockState(cursor.set(x, y + rise, z));
+            if (state.isAir() || state.is(Blocks.SNOW)) return rise;
+            if (!SectTerrain.isNaturalTerrain(state)) break;
+        }
+        return clear;
     }
 
     private static BlockState mountainSlab(Block slab, int flags) {

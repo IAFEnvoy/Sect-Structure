@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -41,13 +41,9 @@ public final class SectForecast {
                         int spacing, Entry entry) {
     }
 
-    public record Candidate(Tier tier, ChunkPos root, BlockPos position, boolean mountain) implements Comparable<Candidate> {
-        public Candidate(Tier tier, ChunkPos root, BlockPos position) {
-            this(tier, root, position, false);
-        }
-
+    public record Candidate(Tier tier, ChunkPos root, BlockPos position) implements Comparable<Candidate> {
         public Identifier structure() {
-            return tier.structure(mountain);
+            return tier.structure();
         }
 
         @Override
@@ -63,7 +59,7 @@ public final class SectForecast {
     private final CultivationRealmBiomeSource biomes;
     private final List<Grid> grids;
     private final SectDomainSects domainSects;
-    private final Cache<CultivationRealmPlan.Site, SectClusters> clusters = CacheBuilder.newBuilder().maximumSize(16).build();
+    private final PlanningCache<CultivationRealmPlan.Site, SectClusters> clusters = new PlanningCache<>(16);
 
     public static Predicate<BoundingBox> districtClearance(RegistryAccess registries, ChunkGeneratorStructureState state,
                                                            CultivationRealmBiomeSource biomes, CultivationRealmPlan geography) {
@@ -91,8 +87,6 @@ public final class SectForecast {
         this.domainSects = SectPlacementLinks.get(registries, state.randomState()).domainSects;
         HashMap<Identifier, Tier> tiers = new HashMap<>();
         for (Tier tier : Tier.values()) tiers.put(tier.structure(), tier);
-        tiers.put(Tier.MOUNTAIN, Tier.LARGE);
-        tiers.put(Tier.MOUNTAIN_ENORMOUS, Tier.ENORMOUS);
         ArrayList<Grid> grids = new ArrayList<>();
         for (Holder<StructureSet> holder : state.possibleStructureSets()) {
             StructureSet set = holder.value();
@@ -142,7 +136,7 @@ public final class SectForecast {
     }
 
     public SectClusters clusters(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
-        return this.clusters.asMap().computeIfAbsent(site, _ -> this.planClusters(plan, site));
+        return this.clusters.computeIfAbsent(site, _ -> this.planClusters(plan, site));
     }
 
     private SectClusters planClusters(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
@@ -162,6 +156,7 @@ public final class SectForecast {
                     MAX_CELLS_PER_AXIS));
             for (int z = startZ; z <= maxZ; z += stride) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+                WorldgenPriority.checkpoint();
                 for (int x = startX; x <= maxX; x += stride) {
                     ChunkPos root = grid.jitter.getPotentialStructureChunk(seed, x, z);
                     if (root.x() < minX || root.x() > maxX || root.z() < minZ || root.z() > maxZ) continue;

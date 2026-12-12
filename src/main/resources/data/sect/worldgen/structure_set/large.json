@@ -9,10 +9,10 @@
     "type": "sect:sect_placement",
     "distinct": "sect:large_district",
     "spacing": 80,
-    "cultivation_spacing": 120,
+    "cultivation_spacing": 96,
     "separation": 72,
-    "salt": 7393711,
+    "salt": 8493711,
     "spread_type": "linear",
-    "priority": 0
+    "priority": 1
   }
 }

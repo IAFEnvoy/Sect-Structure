@@ -7,6 +7,7 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmSettings;
 import com.mojang.serialization.Codec;
 import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
@@ -352,10 +353,53 @@ public final class CultivationRealmPlan {
     public Column sample(int x, int z) {
         Continent land = this.continentAt(x, z);
         if (land == null) return ocean(this.oceanRelief.abyss(x, z));
-        int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
+        return this.sample(land, (int) (x - land.site.centerX), (int) (z - land.site.centerZ));
+    }
+
+    private Column sample(Continent land, int dx, int dz) {
         double coast = land.coast(dx, dz);
         if (coast < 0) return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz));
         return land.column(dx, dz, coast);
+    }
+
+    @FunctionalInterface
+    public interface ColumnSurvey {
+        Column sample(int x, int z);
+    }
+
+    /** A single-task sampler. Shares certified inland tiles, never interpolates a column. */
+    public ColumnSurvey columnSurvey(@Nullable Site site) {
+        if (site == null) return this::sample;
+        return new ColumnSurvey() {
+            private static final int TILE = 64, HALF = TILE / 2;
+            // Above this distance the land fade, lake-bank test, coastal biome,
+            // domain warp and inland water eligibility are all saturated.
+            private static final int INLAND = 480;
+            private final Long2ByteOpenHashMap tiles = new Long2ByteOpenHashMap();
+            private @Nullable Continent land;
+            private double tileMargin;
+
+            @Override
+            public Column sample(int x, int z) {
+                if (!site.contains(x, z)) return CultivationRealmPlan.this.sample(x, z);
+                var continent = this.land;
+                if (continent == null) {
+                    continent = continentAt(x, z);
+                    if (continent == null || !continent.site.equals(site)) return CultivationRealmPlan.this.sample(x, z);
+                    this.land = continent;
+                    this.tileMargin = continent.mainland.errorWithin(Math.hypot(HALF, HALF));
+                }
+                int dx = (int) (x - site.centerX), dz = (int) (z - site.centerZ);
+                int tx = Math.floorDiv(dx, TILE), tz = Math.floorDiv(dz, TILE);
+                long key = ChunkPos.pack(tx, tz);
+                byte inland = this.tiles.get(key);
+                if (inland == 0) {
+                    inland = (byte) (continent.coast(tx * TILE + HALF, tz * TILE + HALF) - this.tileMargin >= INLAND ? 1 : -1);
+                    this.tiles.put(key, inland);
+                }
+                return inland > 0 ? continent.column(dx, dz, INLAND) : CultivationRealmPlan.this.sample(continent, dx, dz);
+            }
+        };
     }
 
     private Column seaColumn(Continent land, int dx, int dz, double coast, boolean lake) {

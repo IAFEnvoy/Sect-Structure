@@ -85,6 +85,7 @@ public final class MountainLandform extends StructurePiece {
                         case 3 -> MountainShape.Paving.ARENA;
                         case 4 -> MountainShape.Paving.JUNCTION;
                         case 5 -> MountainShape.Paving.HERB_FIELD;
+                        case 6 -> MountainShape.Paving.OUTER_COURT;
                         default -> MountainShape.Paving.NONE;
                     },
                     i + 2 < summits.length ? Math.clamp(summits[i], 0, 21) : 0,
@@ -148,6 +149,7 @@ public final class MountainLandform extends StructurePiece {
                 case ARENA -> 3;
                 case JUNCTION -> 4;
                 case HERB_FIELD -> 5;
+                case OUTER_COURT -> 6;
             };
             plazas[i++] = plaza.center().asLong();
             plazas[i++] = plaza.radius();
@@ -175,9 +177,9 @@ public final class MountainLandform extends StructurePiece {
     }
 
     public List<SectMapMarker> mapInterests() {
-        return shape.plazas().stream().filter(plaza -> plaza.paving().lowInterest())
-                .map(plaza -> new SectMapMarker(origin.offset(plaza.center()), plaza.paving() == MountainShape.Paving.COURT
-                        ? SectMapMarker.Kind.COURT : SectMapMarker.Kind.ARENA, ""))
+        return shape.plazas().stream().filter(plaza -> plaza.paving().lowInterest() || plaza.paving() == MountainShape.Paving.OUTER_COURT)
+                .map(plaza -> new SectMapMarker(origin.offset(plaza.center()), plaza.paving() == MountainShape.Paving.ARENA
+                        ? SectMapMarker.Kind.ARENA : SectMapMarker.Kind.COURT, plaza.paving() == MountainShape.Paving.OUTER_COURT ? "外门广场" : ""))
                 .filter(marker -> this.boundingBox.isInside(marker.position())).toList();
     }
 
@@ -185,14 +187,14 @@ public final class MountainLandform extends StructurePiece {
     public int mapSurface(int worldX, int worldZ, int naturalY) {
         int x = worldX - origin.getX(), z = worldZ - origin.getZ();
         for (var plaza : shape.plazas())
-            if (plaza.paving() != MountainShape.Paving.HERB_FIELD
+            if (plaza.paving().stoneCourt()
                     && plaza.paved(x - plaza.center().getX(), z - plaza.center().getZ())) return Integer.MIN_VALUE;
         return origin.getY() + shape.height(x, z, shape.naturalSlopes() ? naturalY - origin.getY() : 0);
     }
 
     public boolean plazaAt(BlockPos pos, int blocksAbove, int blocksBelow) {
         int x = pos.getX() - origin.getX(), z = pos.getZ() - origin.getZ(), y = pos.getY() - origin.getY();
-        return shape.plazas().stream().anyMatch(plaza -> plaza.paving() != MountainShape.Paving.HERB_FIELD
+        return shape.plazas().stream().anyMatch(plaza -> plaza.paving().stoneCourt()
                 && y >= plaza.center().getY() - blocksBelow
                 && y <= plaza.center().getY() + blocksAbove && plaza.paved(x - plaza.center().getX(), z - plaza.center().getZ()));
     }
@@ -291,7 +293,7 @@ public final class MountainLandform extends StructurePiece {
                     if (!level.isEmptyBlock(pos.set(x, y + clear, z))) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
             }
         }
-        int inset = radius / 2;
+        int inset = Math.max(2, radius - 2);
         for (int dx : new int[]{-inset, inset}) {
             for (int dz : new int[]{-inset, inset}) {
                 int x = center.getX() + dx, z = center.getZ() + dz;

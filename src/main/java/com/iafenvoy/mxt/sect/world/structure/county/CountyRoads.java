@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
@@ -13,6 +14,7 @@ import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
+import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -32,10 +34,11 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 public final class CountyRoads {
-    public static final int PLAN_VERSION = 12;
+    public static final int PLAN_VERSION = 13;
     private static final ResourceKey<Structure> COUNTY = ResourceKey.create(Registries.STRUCTURE, Sect.id("county"));
     static final ResourceKey<Structure> ROAD = ResourceKey.create(Registries.STRUCTURE, Sect.id("county_road"));
     private static final int COUNTY_SEARCH_MARGIN = 96;
@@ -183,14 +186,12 @@ public final class CountyRoads {
     }
 
     public static Preview preview(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography, CultivationRealmPlan.Site site) {
-        Holder<Structure> county = county(registries);
-        if (county == null) return Preview.EMPTY;
         CountySiting sites = new CountySiting(registries, state, generator.getBiomeSource(), new SectForecast(registries, state, generator.getBiomeSource()), geography);
-        Preview rough = roadForecast(generator, registries, sites, county, geography, site);
-        return atGates(generator, registries, state, height, templates, geography, site, rough);
+        Preview rough = roadForecast(generator, registries, sites, site);
+        return atGates(generator, registries, state, height, templates, sites, site, rough);
     }
 
-    static Preview atGates(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography, CultivationRealmPlan.Site site, Preview rough) {
+    static Preview atGates(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CountySiting sites, CultivationRealmPlan.Site site, Preview rough) {
         Holder<Structure> county = county(registries);
         if (county == null || !(county.value() instanceof CityStructure city) || rough.roads.isEmpty()) return rough;
         Map<Long, List<End>> gates = new TreeMap<>();
@@ -199,7 +200,8 @@ public final class CountyRoads {
         Map<Long, Long> owners = new HashMap<>();
         Map<BlockPos, BlockPos> gateCenters = new HashMap<>();
         for (long town : new TreeSet<>(rough.counties.keySet())) {
-            List<End> exits = forecastGates(city, generator, registries, state, height, templates, ChunkPos.unpack(town), rough.counties.get(town), rough.approaches(town));
+            WorldgenPriority.checkpoint();
+            List<End> exits = forecastGates(city, generator, registries, state, height, templates, ChunkPos.unpack(town), rough.counties.get(town), gateBearings(rough.counties, town, generator.countyRoadMaxDistance(), generator.countyRoadCandidateLimit()));
             gates.put(town, exits);
             for (End end : exits) {
                 // Each entrance is a separate fixed vertex during snapping, including unused gates.
@@ -250,8 +252,7 @@ public final class CountyRoads {
             }
             if (valid) paths.add(path);
         }
-        CountySiting sites = generator.settlements(registries, state).countySites();
-        CountyRoadCorridors corridors = new CountyRoadCorridors(rough.counties.values(), sites.clusters(site).clusters(), p -> surface(geography, site, p), gateCenters);
+        CountyRoadCorridors corridors = new CountyRoadCorridors(rough.counties.values(), sites.clusters(site).clusters(), new SurfaceSurvey(sites.geography(), site), gateCenters);
         Map<Edge, Link> physical = corridors.join(paths, ids, Map.of());
         Map<Edge, Link> links = new LinkedHashMap<>();
         for (Link link : physical.values()) {
@@ -313,24 +314,64 @@ public final class CountyRoads {
         return county.isPresent() && state.getPlacementsForStructure(county.get()).stream().anyMatch(grid -> grid.isStructureChunk(state, root.x(), root.z()));
     }
 
-    static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmPlan.Site site) {
-        Holder<Structure> county = county(registries);
-        if (county == null) return Preview.EMPTY;
-        CountySiting sites = generator.settlements(registries, state).countySites();
-        CultivationRealmPlan survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
-        return roadForecast(generator, registries, sites, county, survey, site);
+    static CountySiting planningSites(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
+        if (!WorldgenPriority.surveying()) return generator.settlements(registries, state).countySites();
+        // Do not let the atlas initialize the world's memoized hydrology or county siting.
+        var survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
+        return new CountySiting(registries, state, generator.getBiomeSource(), new SectForecast(registries, state, generator.getBiomeSource()), survey);
     }
 
-    private static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, CountySiting sites, Holder<Structure> county, CultivationRealmPlan survey, CultivationRealmPlan.Site site) {
+    static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, CountySiting sites, CultivationRealmPlan.Site site) {
+        Holder<Structure> county = county(registries);
+        if (county == null) return Preview.EMPTY;
         Map<Long, BlockPos> centers = sites.survey(county, site);
         if (generator.countyRoadMaxDistance() == 0 || registries.lookupOrThrow(Registries.STRUCTURE).get(ROAD).isEmpty())
             return new Preview(centers, Map.of());
-        Map<Edge, Link> roads = CountyRoadNetwork.planTerrain(centers, generator.countyRoadMaxDistance(), generator.countyRoadCandidateLimit(), generator.countyRoadForks(), sites.clusters(site).clusters(), p -> surface(survey, site, p));
+        Map<Edge, Link> roads = CountyRoadNetwork.survey(centers, generator.countyRoadMaxDistance(), generator.countyRoadCandidateLimit(), generator.countyRoadForks(), sites.clusters(site).clusters(), () -> new SurfaceSurvey(sites.geography(), site));
         return new Preview(centers, roads);
     }
 
-    private static CountyRoadNetwork.Surface surface(CultivationRealmPlan survey, CultivationRealmPlan.Site site, BlockPos p) {
-        CultivationRealmPlan.Column column = survey.sample(p.getX(), p.getZ());
+    // Same deterministic, cheap input for the placed county and the corridor's socket projection.
+    // This is just a direction hint. Gate selection and grading use the actual built corridors later.
+    static List<Vec3> gateBearings(Map<Long, BlockPos> centers, long county, int range, int limit) {
+        BlockPos center = centers.get(county);
+        if (center == null || range <= 0) return List.of();
+        double rangeSquared = (double) range * range;
+        return centers.entrySet().stream().filter(other -> other.getKey() != county)
+                .filter(other -> center.atY(0).distSqr(other.getValue().atY(0)) <= rangeSquared)
+                .sorted(Comparator.<Map.Entry<Long, BlockPos>>comparingDouble(other -> center.atY(0).distSqr(other.getValue().atY(0)))
+                        .thenComparingLong(Map.Entry::getKey))
+                .limit(limit).map(other -> new Vec3(other.getValue().getX() - center.getX(), 0, other.getValue().getZ() - center.getZ()).normalize())
+                .filter(heading -> heading.lengthSqr() > 0).toList();
+    }
+
+    // A forecast-local bounded cache of *exact samples of the coarse terrain model*.
+    // Many interleaved corridor edges resample the same endpoints and subsegments.
+    private static final class SurfaceSurvey implements Function<BlockPos, CountyRoadNetwork.Surface> {
+        private static final int CAPACITY = 1 << 17;
+        private final long[] keys = new long[CAPACITY];
+        private final CountyRoadNetwork.Surface[] values = new CountyRoadNetwork.Surface[CAPACITY];
+        private final CultivationRealmPlan.ColumnSurvey columns;
+        private final CultivationRealmPlan.Site site;
+
+        private SurfaceSurvey(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
+            this.columns = plan.columnSurvey(site);
+            this.site = site;
+        }
+
+        @Override
+        public CountyRoadNetwork.Surface apply(BlockPos p) {
+            long key = ChunkPos.pack(p.getX(), p.getZ());
+            int slot = (int) HashCommon.mix(key) & (CAPACITY - 1);
+            var cached = this.values[slot];
+            if (cached != null && this.keys[slot] == key) return cached;
+            var sampled = surface(this.columns.sample(p.getX(), p.getZ()), this.site);
+            this.keys[slot] = key;
+            return this.values[slot] = sampled;
+        }
+    }
+
+    private static CountyRoadNetwork.Surface surface(CultivationRealmPlan.Column column, CultivationRealmPlan.Site site) {
         if (column.ocean()) return new CountyRoadNetwork.Surface(2, column.waterLevel(), true);
         if (column.waterLevel() != 0 && site.equals(column.continent()))
             return new CountyRoadNetwork.Surface(column.inlandLake() ? 16 : 6, column.waterLevel(), false, true);

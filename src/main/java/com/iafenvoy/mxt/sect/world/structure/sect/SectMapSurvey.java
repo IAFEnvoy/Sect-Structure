@@ -3,7 +3,7 @@ package com.iafenvoy.mxt.sect.world.structure.sect;
 import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -36,6 +36,7 @@ public final class SectMapSurvey {
             if (!large.isPrimary()) {
                 OptionalLong owner = here.stream().map(piece -> switch (piece) {
                     case MountainLandform land -> land.campusRoot();
+                    case MountainWorksPiece works -> works.campusRoot();
                     case SectGroundPiece ground -> ground.districtRoot();
                     default -> OptionalLong.empty();
                 }).flatMapToLong(OptionalLong::stream).findFirst();
@@ -49,18 +50,11 @@ public final class SectMapSurvey {
             var planned = new LinkedHashSet<>(link.district().districtStartsAt(level, chunks.getGeneratorState().getLevelSeed(), root));
             planned.add(root);
             var anchors = new LinkedHashSet<>(planned);
-            if (link.mountain()) {
-                // Saved sectors can outlive the plan that placed them, including after a data-pack change.
-                int reach = link.reach() / 16, step = MountainSect.SECTOR_CHUNKS;
-                for (int dx = -reach / step * step; dx <= reach; dx += step)
-                    for (int dz = -reach / step * step; dz <= reach; dz += step)
-                        anchors.add(new ChunkPos(root.x() + dx, root.z() + dz));
-            }
             anchors.add(start.getChunkPos());
             var sections = new ArrayList<CompletableFuture<List<StructurePiece>>>();
             for (var anchor : anchors) {
                 sections.add(anchor.equals(start.getChunkPos()) ? CompletableFuture.completedFuture(here)
-                        : pieces(level, anchor, anchor.equals(root) ? link.primary() : district, root, planned.contains(anchor)));
+                        : pieces(level, anchor, anchor.equals(root) ? link.primary() : district, root));
             }
             return CompletableFuture.allOf(sections.toArray(CompletableFuture[]::new)).thenApply(ignored ->
                     sections.stream().flatMap(section -> section.join().stream()).toList());
@@ -68,8 +62,7 @@ public final class SectMapSurvey {
         return CompletableFuture.completedFuture(List.of());
     }
 
-    private static CompletableFuture<List<StructurePiece>> pieces(ServerLevel level, ChunkPos anchor, Structure structure, ChunkPos root,
-                                                                   boolean planned) {
+    private static CompletableFuture<List<StructurePiece>> pieces(ServerLevel level, ChunkPos anchor, Structure structure, ChunkPos root) {
         var chunks = level.getChunkSource();
         var loaded = chunks.getChunkNow(anchor.x(), anchor.z());
         if (loaded != null) return CompletableFuture.completedFuture(owned(loaded.getStartForStructure(structure), root));
@@ -83,7 +76,6 @@ public final class SectMapSurvey {
                         .map(tag -> owned(StructureStart.loadStaticStart(StructurePieceSerializationContext.fromLevel(level), tag, seed), root))
                         .orElseGet(List::of);
             }
-            if (!planned) return List.of();
             var generator = chunks.getGenerator();
             var context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(),
                     chunks.randomState(), level.getStructureManager(), seed, anchor, level, structure.biomes()::contains);
@@ -99,6 +91,7 @@ public final class SectMapSurvey {
     private static boolean belongsTo(List<StructurePiece> pieces, ChunkPos root) {
         for (var piece : pieces) {
             if (piece instanceof MountainLandform land && land.campusRoot().isPresent()) return land.campusRoot().getAsLong() == root.pack();
+            if (piece instanceof MountainWorksPiece works && works.campusRoot().isPresent()) return works.campusRoot().getAsLong() == root.pack();
             if (piece instanceof SectGroundPiece ground && ground.districtRoot().isPresent()) return ground.districtRoot().getAsLong() == root.pack();
         }
         return true;
