@@ -37,7 +37,7 @@ public final class MountainTopology {
         for (var p : selected.peaks()) {
             boolean main = p.equals(selected.main());
             int r = main ? selected.mainRadius() : p.radius();
-            var pos = main ? p.pos().atY(MountainPeaks.hallLevel(view, p, r)) : p.pos();
+            var pos = p.pos();
             var node = new Node(nodes.size(), main ? Type.MAIN_HALL : Type.PEAK, pos, r);
             nodes.add(node);
             if (main) hall = node;
@@ -126,7 +126,16 @@ public final class MountainTopology {
     }
 
     private static Edge edge(TerrainView view, Node a, Node b, Grade grade) {
-        return new Edge(a, b, grade, MountainPeaks.coarse(view, a.pos, b.pos, true));
+        double length = MountainPeaks.planarDistance(a.pos, b.pos);
+        int steps = Math.max(1, (int) Math.ceil(length / TerrainView.CELL));
+        var points = new ArrayList<BlockPos>(steps + 1);
+        for (int i = 0; i <= steps; i++) {
+            double t = (double) i / steps;
+            points.add(new BlockPos((int) Math.round(a.pos.getX() + (b.pos.getX() - a.pos.getX()) * t),
+                    (int) Math.round(a.pos.getY() + (b.pos.getY() - a.pos.getY()) * t * t * (3 - 2 * t)),
+                    (int) Math.round(a.pos.getZ() + (b.pos.getZ() - a.pos.getZ()) * t)));
+        }
+        return new Edge(a, b, grade, new MountainPeaks.Coarse(List.copyOf(points), length));
     }
 
     private static int component(int[] roots, int index) {
@@ -182,7 +191,7 @@ public final class MountainTopology {
             float slope = view.slope(view.cellX(x), view.cellZ(z));
             if (slope > 2.0) continue;
             int median = MountainPeaks.median(view, x, z, 10);
-            double cost = Math.abs(Math.sqrt(closestDistance) - 90) * .65 + slope * 32 + Math.abs(natural - median) * 8;
+            double cost = (view.highland(x, z) ? 40 : 0) + Math.abs(Math.sqrt(closestDistance) - 90) * .65 + slope * 32 + Math.abs(natural - median) * 8;
             // Prefer a foot of the nearby peak, not necessarily the globally lowest point:
             // make room for a visible ascent without trading a good shelf for a steep ravine.
             int descent = Objects.requireNonNull(closest).pos.getY() - median;

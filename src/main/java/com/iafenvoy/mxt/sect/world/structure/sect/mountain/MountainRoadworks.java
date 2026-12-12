@@ -70,10 +70,28 @@ public final class MountainRoadworks {
     private static List<Route> connected(List<Route> candidates, MountainFacilities.Plan facilities, Set<Node> omitted) {
         var routeByEdge = new HashMap<Edge, Route>();
         candidates.forEach(r -> routeByEdge.put(r.edge(), r));
-        var districts = new HashMap<Edge, MountainFacilities.Satellite>();
+        var access = new HashSet<Edge>();
+        var connected = new HashSet<Edge>();
         for (var sat : facilities.satellites()) {
-            districts.put(sat.feeder(), sat);
-            districts.put(sat.terminal(), sat);
+            access.add(sat.feeder());
+            access.add(sat.terminal());
+            if (omitted.contains(sat.facility().node()) || !routeByEdge.containsKey(sat.feeder())
+                    || !routeByEdge.containsKey(sat.terminal())) continue;
+            connected.add(sat.feeder());
+            connected.add(sat.terminal());
+        }
+        // A removed satellite can still have a feeder serving other plots. Trace required
+        // ground sockets backwards in build order before checking reachability forwards.
+        var sockets = new HashSet<BlockPos>();
+        for (var route : candidates.reversed()) {
+            var edge = route.edge();
+            if (omitted.contains(edge.a()) || omitted.contains(edge.b())) continue;
+            if (access.contains(edge) && !connected.contains(edge)) {
+                if (edge.b().type() != Type.JUNCTION || route.path().stream().noneMatch(p ->
+                        p.layer() == Layer.GROUND && sockets.contains(p.pos()))) continue;
+                connected.add(edge);
+            }
+            if (edge.a().type() == Type.JUNCTION && edge.a().radius() == 0) sockets.add(route.path().getFirst().pos());
         }
         var accepted = new ArrayList<Route>();
         var surfaces = new HashSet<BlockPos>();
@@ -81,9 +99,7 @@ public final class MountainRoadworks {
         for (Route route : candidates) {
             Edge edge = route.edge();
             if (omitted.contains(edge.a()) || omitted.contains(edge.b())) continue;
-            var satellite = districts.get(edge);
-            if (satellite != null && (omitted.contains(satellite.facility().node()) || !routeByEdge.containsKey(satellite.feeder())
-                    || !routeByEdge.containsKey(satellite.terminal()))) continue;
+            if (access.contains(edge) && !connected.contains(edge)) continue;
             if (edge.a().type() == Type.POI && (!reached.contains(edge.a()) || !reached.contains(edge.b()))) continue;
             if (edge.a().type() == Type.JUNCTION && edge.a().radius() == 0 && !surfaces.contains(route.path().getFirst().pos())) continue;
             accepted.add(route);
@@ -272,7 +288,7 @@ public final class MountainRoadworks {
 
     private static void ground(MountainWorks.Batch batch, TerrainView view, int x, int y, int z, int bottom, int roof,
                                MountainWorks.Material role, BlockState state, boolean fitSurface) {
-        int natural = view.sample(x, z);
+        int natural = fitSurface ? y : view.sample(x, z);
         batch.set(x, z, Math.max(bottom, Math.min(natural, y) - 1), y - 1, fitSurface ? ROAD_FOOTING : EARTH);
         int clear = Math.max(y + HEADROOM, Math.max(natural, view.fluid(x, z)) + 1);
         batch.set(x, z, y + 1, Math.min(clear, roof - 1), fitSurface ? FIT_CUT : AIR);

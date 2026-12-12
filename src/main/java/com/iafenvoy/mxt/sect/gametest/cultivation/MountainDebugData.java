@@ -88,9 +88,9 @@ final class MountainDebugData {
         var topology = poi.topology();
         var data = new LinkedHashMap<String, Object>();
         data.put("origin", new int[]{view.originX(), view.originZ()});
-        data.put("peaks", peaks.candidates().stream().map(p -> Map.of("pos", pos(p.pos()), "summit", p.summit(),
-                "radius", p.radius(), "slope", p.slope(), "form", p.form(), "shapeCost", p.shapeCost(),
-                "residual", p.residual(), "selected", peaks.peaks().contains(p), "main", peaks.main().equals(p),
+        data.put("peaks", peaks.candidates().stream().map(p -> Map.of("pos", pos(p.pos()), "ground", p.ground(),
+                "radius", p.radius(), "relief", p.relief(), "shapeCost", p.shapeCost(),
+                "mountain", p.mountain(), "selected", peaks.peaks().contains(p), "main", peaks.main().equals(p),
                 "connectionCost", peaks.connectionCost().getOrDefault(p, -1.0))).toList());
         data.put("nodes", topology.nodes().stream().map(MountainDebugData::node).toList());
         data.put("gate", topology.gate().id());

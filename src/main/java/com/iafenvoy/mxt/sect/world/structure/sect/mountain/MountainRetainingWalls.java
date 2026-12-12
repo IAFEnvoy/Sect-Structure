@@ -54,6 +54,9 @@ public final class MountainRetainingWalls {
                     if (beyond != null && beyond >= y + 2 && beyond - y <= MAX_FACE && ground >= y - 1) {
                         // A one-block seam is safe to key into the next shelf, up to one block under its cap.
                         keep(joints, next, x, z, y, beyond - 1, RETAINING_JOINT);
+                    } else if (ground <= y - 2) {
+                        // Key the projecting coping into the sculpted lip, not the original valley floor.
+                        keep(joints, next, x, z, y - 2, y - 1, RETAINING_JOINT);
                     } else if (ground >= y + 2) {
                         keep(faces, next, x, z, y, Math.min(ground, y + MAX_FACE - 1), RETAINING_FACING);
                     }

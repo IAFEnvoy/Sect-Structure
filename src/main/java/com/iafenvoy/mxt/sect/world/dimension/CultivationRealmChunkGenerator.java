@@ -10,6 +10,7 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectLocate;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.SectHeightMap;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -324,7 +325,9 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     protected @NonNull NoiseChunk createNoiseChunk(@NonNull ChunkAccess chunk, @NonNull StructureManager structures, @NonNull Blender blender, @NonNull RandomState random) {
         NoiseSettings noise = this.generatorSettings().value().noiseSettings().clampToHeightAccessor(chunk);
         ChunkPos pos = chunk.getPos();
-        return this.terrainSampler(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise, Beardifier.forStructuresInChunk(structures, pos), blender);
+        return new CultivationNoiseChunk(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise,
+                Beardifier.forStructuresInChunk(structures, pos), this.generatorSettings().value(), this.globalFluidPicker.get(),
+                blender, SectHeightMap.collect(chunk, structures));
     }
 
     public NoiseChunk terrainSampler(int cells, RandomState random, int x, int z, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, Blender blender) {
@@ -333,7 +336,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @FunctionalInterface
     public interface PlanningColumn {
-        void accept(int x, int z, int surface, int water, float erosion);
+        void accept(int x, int z, int surface, int water, float erosion, boolean highland);
     }
 
     /** Two-dimensional seeded terrain and planned water. No density-column scan, aquifer, or level access. */
@@ -350,7 +353,12 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
             int surface = Math.clamp((int) Math.round(column.floor()), min, max);
             int water = column.waterLevel() == 0 ? min - 1 : Math.clamp(column.waterLevel() - 1, min - 1, max);
             float erosion = (float) erosionNoise.compute(new DensityFunction.SinglePointContext(x, surface, z));
-            output.accept(x, z, surface, water, erosion);
+            boolean highland = switch (column.zone()) {
+                case FROSTSTONE_PEAKS, CLOUD_PINE_HIGHLANDS, SUNBAKED_MESA ->
+                        !this.getBiomeSource().biomeForZone(column.zone()).is(net.minecraft.world.level.biome.Biomes.PLAINS);
+                default -> false;
+            };
+            output.accept(x, z, surface, water, erosion, highland);
         }
     }
 

@@ -17,7 +17,7 @@ public record NoiseSnapshot(CultivationRealmChunkGenerator generator, RandomStat
     /** Direct reference sample for checking the lattice; planning queries go through TerrainView. */
     public int sampleHeight(int x, int z) {
         int[] result = new int[1];
-        this.sampleGrid(x, z, 1, 1, 1, (sx, sz, ground, water, erosion) -> result[0] = ground);
+        this.sampleGrid(x, z, 1, 1, 1, (sx, sz, ground, water, erosion, highland) -> result[0] = ground);
         return result[0];
     }
 

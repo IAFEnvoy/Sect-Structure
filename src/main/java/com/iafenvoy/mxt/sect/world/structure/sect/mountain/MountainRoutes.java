@@ -215,7 +215,7 @@ public final class MountainRoutes {
         var feeders = new LinkedHashMap<Edge, MountainFacilities.Satellite>();
         var terminals = new HashSet<Edge>();
         for (var satellite : plan.satellites()) {
-            feeders.put(satellite.feeder(), satellite);
+            feeders.putIfAbsent(satellite.feeder(), satellite);
             terminals.add(satellite.terminal());
         }
         var ordered = plan.edges().stream().filter(e -> e.grade() != Grade.MAIN && !terminals.contains(e)).sorted(Comparator.comparing(Edge::grade).thenComparingInt(e ->
@@ -237,6 +237,19 @@ public final class MountainRoutes {
                         claim(connected, footprint);
                         routes.add(connected);
                         built.put(connected.edge(), connected);
+                    }
+                    Route shared = built.get(edge);
+                    for (var neighbor : plan.satellites()) {
+                        if (neighbor == satellite || !neighbor.feeder().equals(edge)) continue;
+                        Edge spur = neighbor.terminal();
+                        Attempt join = shared == null ? null : search(view, spur, dock(shared.path.getLast().pos, shared, spur),
+                                earlyPads, ports, footprint, 13, MountainFacilities.SEARCH_RADIUS * 2);
+                        if (join == null) { unbuilt.add(spur); continue; }
+                        Route branch = new Route(spur, join.points, join.cost);
+                        collectCrossings(branch, footprint, crossing);
+                        claim(branch, footprint);
+                        routes.add(branch);
+                        built.put(spur, branch);
                     }
                 }
                 continue;
@@ -512,6 +525,8 @@ public final class MountainRoutes {
         if (Math.abs(goal.getX() - start.getX()) + Math.abs(goal.getZ() - start.getZ()) > maxLength
                 || Math.abs(goal.getY() - start.getY()) > maxLength) return null;
         Grid grid = new Grid(view, edge, dock, pads, ports, margin, footprint, landCut, extendSpan);
+        Attempt surface = planar(grid, start, goal, maxLength);
+        if (surface != null) return surface;
         Attempt raw = hunt(grid, start, goal, Layer.GROUND, maxLength, null, 0, 0);
         if (raw == null) return null;
         var smooth = smooth(grid, raw.points, false, maxLength);
@@ -542,6 +557,80 @@ public final class MountainRoutes {
 
     // For the two abutments of an orthogonal crossing, keep each approach on its side
     // of the crossing near the engineered span. Both approaches are still layered A*.
+    // XZ is the search state. A cubic height profile is evaluated only along the final path.
+    private static Attempt planar(Grid grid, BlockPos start, BlockPos goal, int limit) {
+        int first = grid.index(start.getX(), start.getZ()), end = grid.index(goal.getX(), goal.getZ());
+        if (first < 0 || end < 0 || first == end || grid.tile(first) == null || grid.tile(end) == null) return null;
+        Grade grade = grid.edge.grade();
+        int[] parents = new int[grid.tiles.length];
+        double[] costs = new double[parents.length];
+        Arrays.fill(costs, Double.POSITIVE_INFINITY);
+        costs[first] = 0;
+        var queue = new Frontier();
+        queue.add(first, 0, 0);
+        for (int visits = 0; queue.size > 0 && visits < 12000; visits++) {
+            int i = (int) queue.keys[0];
+            double cost = queue.costs[0];
+            queue.remove();
+            if (cost != costs[i]) continue;
+            if (i == end) {
+                var path = new ArrayList<Point>();
+                for (int k = end; ; k = parents[k]) {
+                    path.add(new Point(new BlockPos(grid.x(k), 0, grid.z(k)), Layer.GROUND, grade));
+                    if (k == first) break;
+                }
+                Collections.reverse(path);
+                int n = path.size() - 1, dy = goal.getY() - start.getY();
+                if (n > limit || Math.abs(dy) > n) return null;
+                int previous = start.getY();
+                int[] low = new int[n + 1], high = new int[n + 1];
+                low[n] = high[n] = goal.getY();
+                for (int k = n - 1; k >= 0; k--) {
+                    low[k] = low[k + 1] - 1;
+                    high[k] = high[k + 1] + 1;
+                    var p = path.get(k).pos;
+                    var tile = grid.tile(grid.index(p.getX(), p.getZ()));
+                    for (var claim : tile.claims) {
+                        int tolerance = grid.footprint.plains && claim.center ? 0 : 1;
+                        low[k] = Math.max(low[k], claim.y - tolerance);
+                        high[k] = Math.min(high[k], claim.y + tolerance);
+                    }
+                    if (low[k] > high[k]) return null;
+                }
+                if (previous < low[0] || previous > high[0]) return null;
+                for (int k = 0; k <= n; k++) {
+                    double t = (double) k / n;
+                    int target = start.getY() + (int) Math.round(dy * t * t * (3 - 2 * t));
+                    int y = Math.clamp(target, Math.max(previous - 1, low[k]),
+                            Math.min(previous + 1, high[k]));
+                    path.set(k, new Point(path.get(k).pos.atY(y), Layer.GROUND, grade));
+                    previous = y;
+                }
+                grid.profile = true;
+                boolean ok = valid(grid, path, false, limit);
+                grid.profile = false;
+                return ok ? new Attempt(List.copyOf(path), cost) : null;
+            }
+            int x = grid.x(i), z = grid.z(i);
+            for (int d = 0; d < 4; d++) {
+                int nx = x + DX[d], nz = z + DZ[d], next = grid.index(nx, nz);
+                if (next < 0 || costs[next] <= cost + 1) continue;
+                Tile tile = grid.tile(next);
+                if (tile == null || tile.water >= tile.ground) continue;
+                boolean blocked = false;
+                for (var claim : tile.claims) if (!grid.footprint.plains && !claim.junction) { blocked = true; break; }
+                if (blocked) continue;
+                double turn = i != first && next - i != i - parents[i] ? grade.slopeCost * .35 : 0;
+                double step = cost + 1 + turn + tile.guideDistance * grade.terrainCost * .004;
+                if (step >= costs[next]) continue;
+                costs[next] = step;
+                parents[next] = i;
+                queue.add(next, step, step + 1.15 * (Math.abs(goal.getX() - nx) + Math.abs(goal.getZ() - nz)));
+            }
+        }
+        return null;
+    }
+
     private static Attempt hunt(Grid grid, BlockPos start, BlockPos goal, Layer goalLayer, int maxLength,
                                 BlockPos crossing, int cx, int cz) {
         Edge edge = grid.edge;
@@ -658,6 +747,7 @@ public final class MountainRoutes {
         private final Footprint footprint;
         private final int x0, z0, w, h, landCut, margin;
         private final boolean extendSpan;
+        private boolean profile;
 
         Grid(TerrainView view, Edge edge, Dock dock, List<Node> pads, Map<Node, Port> ports, int margin,
              Footprint footprint, int landCut, boolean extendSpan) {
@@ -806,6 +896,7 @@ public final class MountainRoutes {
         Layer layer(Tile tile, int y, int target) {
             if (y < this.view.minY() + 1 || y + CLEARANCE >= this.view.maxY()) return null;
             int delta = y - tile.ground;
+            if (profile && tile.water < tile.ground && Math.abs(delta) <= (footprint.plains ? 6 : 80)) return Layer.GROUND;
             if (target == y && Math.abs(delta) <= 2 || tile.pad != null && this.owns(tile.pad) && delta == 0) return Layer.GROUND;
             if (delta >= -this.landCut && delta <= Math.min(6, this.landCut) && y >= tile.water) return Layer.GROUND;
             if (deck(tile, y)) return Layer.BRIDGE;

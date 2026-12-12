@@ -18,7 +18,7 @@ public final class MountainFacilities {
     public enum Kind {
         COURT(7, Grade.BRANCH), GROTTO(5, Grade.BRANCH), LOOKOUT(6, Grade.BRANCH),
         PAVILION(6, Grade.TRAIL), TEA_SHELTER(6, Grade.TRAIL), SHRINE(5, Grade.TRAIL),
-        ARENA(17, Grade.BRANCH), RESIDENCE(16, Grade.BRANCH);
+        ARENA(17, Grade.BRANCH), RESIDENCE(16, Grade.BRANCH), HERB_GARDEN(16, Grade.BRANCH);
 
         public final int radius;
         public final Grade grade;
@@ -52,6 +52,7 @@ public final class MountainFacilities {
         var counts = new EnumMap<Kind, Integer>(Kind.class);
         int nextId = network.nodes().size();
         long cost = 0;
+        var satelliteList = new ArrayList<Satellite>();
         for (Hill hill : hilltops(view, network, busy)) {
             var site = hill.site;
             if (cost + site.earth > facilityBudget || covered(site.pos, hill.kind.radius, busy)) continue;
@@ -63,6 +64,50 @@ public final class MountainFacilities {
             counts.merge(hill.kind, 1, Integer::sum);
             cost += site.earth;
             if (facilities.size() == HILLTOP_LIMIT) break;
+        }
+        // A clipped perpendicular bisector is a Voronoi edge only while no third cluster is closer.
+        for (Edge edge : network.edges()) {
+            if (network.plains() || satelliteList.size() >= 4 || edge.grade() != Grade.MAIN
+                    || edge.a().type() == Type.JUNCTION || edge.b().type() == Type.JUNCTION) continue;
+            var a = edge.a().pos();
+            var b = edge.b().pos();
+            double length = MountainPeaks.planarDistance(a, b);
+            var points = edge.guide().points();
+            var mid = points.get(points.size() / 2);
+            for (int offset : new int[]{52, -52, 44, -44, 68, -68, 84, -84}) {
+                int x = (int) Math.round((a.getX() + b.getX()) * .5 + offset * (a.getZ() - b.getZ()) / length);
+                int z = (int) Math.round((a.getZ() + b.getZ()) * .5 + offset * (b.getX() - a.getX()) / length);
+                if (!view.contains(x - 42, z - 42) || !view.contains(x + 42, z + 42)) continue;
+                var dock = new BlockPos(x, view.sample(x, z), z);
+                if (view.fluid(x, z) >= dock.getY() || covered(dock, 3, busy)
+                        || network.nodes().stream().anyMatch(n -> n.type() != Type.JUNCTION
+                        && MountainPeaks.planarDistance(n.pos(), dock) + 1 < MountainPeaks.planarDistance(a, dock))) continue;
+                var host = new Node(nextId++, Type.JUNCTION, mid, 0);
+                var access = new Node(nextId++, Type.JUNCTION, dock, 0);
+                var feeder = new Edge(host, access, Grade.BRANCH, MountainPeaks.coarse(view, mid, dock, true));
+                int before = satelliteList.size();
+                for (int side : new int[]{1, -1}) {
+                    Kind kind = side == 1 ? Kind.HERB_GARDEN : Kind.RESIDENCE;
+                    int px = x + (int) Math.round(side * 20 * (b.getX() - a.getX()) / length);
+                    int pz = z + (int) Math.round(side * 20 * (b.getZ() - a.getZ()) / length);
+                    int y = Math.clamp(view.sample(px, pz), dock.getY() - 3, dock.getY() + 3);
+                    if (y >= Math.max(a.getY(), b.getY()) - 5) continue;
+                    var p = new BlockPos(px, y, pz);
+                    if (covered(p, kind.radius, busy) || !dryPad(view, p, kind.radius, 32)) continue;
+                    int earth = MountainPeaks.shapeCost(view, px, pz, y, 8) + 475;
+                    if (earth > 3600 || cost + earth > facilityBudget) continue;
+                    var node = new Node(nextId++, Type.POI, p, kind.radius);
+                    var terminal = new Edge(access, node, Grade.BRANCH, MountainPeaks.coarse(view, dock, p, true));
+                    var f = new Facility(node, kind, edge, access, front(p, dock), earth, false);
+                    if (satelliteList.size() == before) edges.add(feeder);
+                    satelliteList.add(new Satellite(f, feeder, terminal));
+                    facilities.add(f);
+                    busy.add(node);
+                    edges.add(terminal);
+                    cost += earth;
+                }
+                if (satelliteList.size() > before) break;
+            }
         }
         for (Edge edge : network.edges()) {
             int next = SPACING;
@@ -78,7 +123,7 @@ public final class MountainFacilities {
                 int dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ();
                 if (dx == 0 && dz == 0) continue;
                 double norm = Math.hypot(dx, dz);
-                var kinds = Arrays.stream(Kind.values()).filter(k -> k != Kind.ARENA && k != Kind.RESIDENCE).sorted(Comparator.comparingInt(k -> counts.getOrDefault(k, 0))).toList();
+                var kinds = Arrays.stream(Kind.values()).filter(k -> k.radius < 16).sorted(Comparator.comparingInt(k -> counts.getOrDefault(k, 0))).toList();
                 for (Kind kind : kinds) {
                     if (counts.getOrDefault(kind, 0) >= 3) continue;
                     Site site = find(view, p, -dz / norm, dx / norm, kind, busy);
@@ -95,9 +140,8 @@ public final class MountainFacilities {
             }
         }
         var shelves = shelves(view, network, busy);
-        var satelliteList = new ArrayList<Satellite>();
         for (int pick = 0; pick < Math.clamp(hallsPerPeak - 2, 4, 8); pick++) {
-            Kind kind = pick % 2 == 0 ? Kind.ARENA : Kind.RESIDENCE;
+            Kind kind = pick % 3 == 0 ? Kind.ARENA : pick % 3 == 1 ? Kind.RESIDENCE : Kind.HERB_GARDEN;
             long remaining = facilityBudget - cost;
             int preferredDistance = pick < 4 ? 54 : 102;
             var chosen = new ArrayList<>(shelves);
@@ -259,9 +303,13 @@ public final class MountainFacilities {
     }
 
     private static boolean dryPad(TerrainView view, BlockPos center, int radius) {
+        return dryPad(view, center, radius, 8);
+    }
+
+    private static boolean dryPad(TerrainView view, BlockPos center, int radius, int relief) {
         for (int dz : new int[]{-radius, 0, radius}) for (int dx : new int[]{-radius, 0, radius}) {
             int x = center.getX() + dx, z = center.getZ() + dz, y = view.sample(x, z);
-            if (view.fluid(x, z) > y || Math.abs(y - center.getY()) > 8) return false;
+            if (view.fluid(x, z) > y || Math.abs(y - center.getY()) > relief) return false;
         }
         return true;
     }
