@@ -157,6 +157,8 @@ public final class MountainPhaseGameTests {
         for (var p : chosen.peaks()) {
             helper.assertTrue(view.mountainSite(p.pos().getX(), p.pos().getZ()) == p.mountain(), "Cluster biome mismatch");
             helper.assertTrue(p.mountain() || p.pos().getY() == p.ground(), "Raised a plains cluster");
+            if (p.mountain()) helper.assertTrue(p.pos().getY() >= Math.min(view.maxY() - 40, p.ground() + 25),
+                    "Summit too low relative to its original ground: " + p);
             for (var other : chosen.peaks()) if (other != p)
                 helper.assertTrue(p.pos().atY(0).distSqr(other.pos().atY(0)) >= 100 * 100, "Overlapping clusters");
         }

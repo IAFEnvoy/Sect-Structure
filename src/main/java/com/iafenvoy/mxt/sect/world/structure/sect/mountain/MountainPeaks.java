@@ -111,7 +111,8 @@ public final class MountainPeaks {
                     total += y;
                 }
                 if (relief > (mountain ? 32 : 6)) continue;
-                int target = mountain ? Math.min(view.maxY() - 40, Math.round(total / 25f) + 15 + random.nextInt(7)) : ground;
+                int base = Math.max(ground, Math.round(total / 25f));
+                int target = mountain ? Math.min(view.maxY() - 40, base + 25 + random.nextInt(7)) : ground;
                 plots.add(new Cluster(point.atY(target), ground, 19, mountain, relief,
                         Math.abs(target - ground) * 19 * 19 + relief * 100));
                 active.add(point);

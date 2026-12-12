@@ -26,6 +26,7 @@ public final class SectMapScreen extends Screen {
     private static final Identifier MAP = Sect.id("dynamic/sect_map");
     private static final int INK = 0xff493b2b, BORDER = 0xff766c58, PLAYER = 0xff177b70;
     private final SectMapS2CPayload chart;
+    private final List<SectMapMarker> markers;
     private final SectMapRoads.Layers roads;
     private final List<SectMapContours.Line> contours;
     private final double overviewZoom;
@@ -37,6 +38,8 @@ public final class SectMapScreen extends Screen {
     public SectMapScreen(SectMapS2CPayload chart) {
         super(Component.translatable("item.sect.sect_map"));
         this.chart = chart;
+        // Previously drawn charts can still contain generic landmarks.
+        this.markers = chart.markers().stream().filter(marker -> marker.kind() != Kind.LANDMARK).toList();
         this.roads = SectMapRoads.trace(chart);
         this.contours = SectMapContours.trace(chart.elevations());
         int radius = 0, middle = SectMapS2CPayload.SIDE / 2;
@@ -45,14 +48,14 @@ public final class SectMapScreen extends Screen {
                 radius = Math.max(radius, Math.max(Math.abs(point % SectMapS2CPayload.SIDE - middle),
                         Math.abs(point / SectMapS2CPayload.SIDE - middle)));
         }
-        for (var marker : chart.markers()) {
+        for (var marker : markers) {
             var pos = marker.position();
             int distance = Math.max(Math.abs(pos.getX() - chart.centerX()), Math.abs(pos.getZ() - chart.centerZ()));
             radius = Math.max(radius, Math.ceilDiv(distance, chart.unitsPerPixel()));
         }
         this.overviewZoom = radius == 0 ? 1 : Math.clamp(54.0 / radius, 1, 2);
         this.zoom = overviewZoom;
-        for (var marker : chart.markers())
+        for (var marker : markers)
             this.icons.computeIfAbsent(marker.kind(), kind -> new ItemStack(switch (kind) {
                 case ALCHEMY -> Items.BREWING_STAND;
                 case SWORD -> Items.IRON_SWORD;
@@ -65,7 +68,7 @@ public final class SectMapScreen extends Screen {
                 case GARDEN -> Items.FLOWER_POT;
                 case STEWARD -> Items.WRITABLE_BOOK;
                 case DINING -> Items.BOWL;
-                case LANDMARK -> Items.RED_BANNER;
+                case LANDMARK -> Items.AIR;
                 case COURT -> Items.CHISELED_STONE_BRICKS;
                 case ARENA -> Items.TARGET;
             }));
@@ -134,7 +137,7 @@ public final class SectMapScreen extends Screen {
         graphics.enableScissor(left, top, right, bottom);
         drawLines(graphics);
         var pins = new ArrayList<Pin>();
-        for (var marker : chart.markers()) {
+        for (var marker : markers) {
             int x = mapX(marker.position().getX()), y = mapZ(marker.position().getZ());
             if (!inside(x, y)) continue;
             boolean minor = switch (marker.kind()) {
