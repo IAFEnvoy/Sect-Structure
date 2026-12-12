@@ -29,11 +29,11 @@ public final class DistrictGameTests {
         var view = MountainPhaseGameTests.districtTerrain(helper, chunk);
         BlockPos root = chunk.getMiddleBlockPosition(0);
         var selection = MountainPeaks.select(view, root, 480, scale, count, 41777L).orElseThrow();
-        helper.assertTrue(selection.plains() == plains && selection.peaks().size() >= 3, "Unexpected district mode or count");
+        helper.assertTrue(selection.plains() == plains && selection.peaks().size() >= 3, "Unexpected district mode or count: " + selection.peaks());
         helper.assertTrue(selection.equals(MountainPeaks.select(view, root, 480, scale, count, 41777L).orElseThrow()),
                 "District selection is not repeatable");
         if (plains) for (var a : selection.peaks()) for (var b : selection.peaks()) {
-            if (!a.equals(b)) helper.assertTrue(a.pos().atY(0).distSqr(b.pos().atY(0)) >= 88 * 88, "Poisson centers overlap");
+            if (!a.equals(b)) helper.assertTrue(a.pos().atY(0).distSqr(b.pos().atY(0)) >= 100 * 100, "Poisson centers overlap");
         }
         var topology = MountainTopology.build(view, root, selection, p -> true).orElseThrow();
         var gate = topology.gate().pos();

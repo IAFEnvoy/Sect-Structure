@@ -233,6 +233,8 @@ final class MountainPeakCourts {
         var candidates = new ArrayList<Candidate>();
         int reach = radius - 7;
         for (Label stop : walked) {
+            // Walk labels are ordered by access cost. Bound optional searches without starving formal courts.
+            if (!formal && !fallback && candidates.size() >= 384) break;
             var landing = stop.pos();
             int x = landing.getX(), y = landing.getY(), z = landing.getZ();
             if ((!fallback && ((x | z) & 1) != 0) || stop.from() == null || stop.cost() < 9) continue;
@@ -324,8 +326,8 @@ final class MountainPeakCourts {
             int sx = x + (i == 0 ? box.minX() : i == 1 ? plot.center().getX() : box.maxX());
             int sz = z + (j == 0 ? box.minZ() : j == 1 ? plot.center().getZ() : box.maxZ());
             int ground = this.view.sample(sx, sz);
-            if (Math.abs(ground - y) > limit || this.view.fluid(sx, sz) > ground) return Double.POSITIVE_INFINITY;
-            cost += Math.abs(ground - y) * (ground < y ? 2.0 : 1.1);
+            if (this.view.fluid(sx, sz) > ground || !this.view.highland(sx, sz) && Math.abs(ground - y) > limit) return Double.POSITIVE_INFINITY;
+            cost += Math.abs(ground - y) * .08;
         }
         return cost;
     }
@@ -428,7 +430,7 @@ final class MountainPeakCourts {
                 var tread = treads[at];
                 if (tread == null) treads[at] = tread = this.tread(x, z, fallback);
                 if (tread == BLOCKED) continue;
-                int ground = tread.ground(), fixed = tread.fixed();
+                int ground = center.getY(), fixed = tread.fixed();
                 int rise = Integer.compare(fixed == Integer.MIN_VALUE ? ground : fixed, next.pos().getY());
                 if (next.from() == null && rise < 0) rise = 0;
                 for (int dy = fallback ? -1 : rise; dy <= (fallback ? 1 : rise); dy++) {

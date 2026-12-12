@@ -9,7 +9,7 @@ public final class TerrainView {
     private final int minY, maxY, originX, originZ, sizeX, sizeZ;
     private final int[] height, rawHeight, water, localBase, clearance;
     private final float[] slope, erosion;
-    private final boolean[] clearable;
+    private final boolean[] clearable, highlands;
 
     public TerrainView(NoiseSnapshot noise, int minX, int minZ, int maxX, int maxZ) {
         if (minX >= maxX || minZ >= maxZ) throw new IllegalArgumentException("Empty terrain view");
@@ -23,12 +23,14 @@ public final class TerrainView {
         this.rawHeight = new int[cells];
         this.water = new int[cells];
         this.erosion = new float[cells];
+        this.highlands = new boolean[cells];
         Arrays.fill(this.rawHeight, Integer.MIN_VALUE);
-        noise.sampleGrid(this.originX, this.originZ, this.sizeX, this.sizeZ, CELL, (x, z, y, fluid, e) -> {
+        noise.sampleGrid(this.originX, this.originZ, this.sizeX, this.sizeZ, CELL, (x, z, y, fluid, e, highland) -> {
             int i = this.index((x - this.originX) / CELL, (z - this.originZ) / CELL);
             this.rawHeight[i] = y;
             this.water[i] = fluid;
             this.erosion[i] = e;
+            this.highlands[i] = highland;
         });
         this.height = this.rawHeight.clone();
         // Average isolated dry spikes only. Keep ridge crests, shorelines and the survey border.
@@ -85,6 +87,21 @@ public final class TerrainView {
             if (!border && tail <= MAX_CLEARABLE_CELLS)
                 for (int j = 0; j < tail; j++) this.clearable[queue[j]] = true;
         }
+    }
+
+    public boolean highland(int x, int z) {
+        return this.highlands[this.index(this.cellX(x), this.cellZ(z))];
+    }
+
+    public boolean mountainSite(int x, int z) {
+        if (!highland(x, z)) return false;
+        int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
+        for (int dx = -28; dx <= 28; dx += 14) for (int dz = -28; dz <= 28; dz += 14) {
+            int h = sample(x + dx, z + dz);
+            low = Math.min(low, h);
+            high = Math.max(high, h);
+        }
+        return high - low >= 18;
     }
 
     public int originX() { return this.originX; }

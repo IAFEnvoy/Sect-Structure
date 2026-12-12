@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.world.dimension;
 
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.SectHeightMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -14,19 +15,47 @@ public final class CultivationNoiseChunk extends NoiseChunk {
     private final int minX, minZ, width;
     private final @Nullable CultivationRealmPlan plan;
     private int @Nullable [] columns;
+    private final int @Nullable [] overrideFrom, targets;
 
     public CultivationNoiseChunk(int cells, RandomState random, int minX, int minZ, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, NoiseGeneratorSettings settings, Aquifer.FluidPicker fluids, Blender blender) {
+        this(cells, random, minX, minZ, noise, beardifier, settings, fluids, blender, null);
+    }
+
+    CultivationNoiseChunk(int cells, RandomState random, int minX, int minZ, NoiseSettings noise,
+                          DensityFunctions.BeardifierOrMarker beardifier, NoiseGeneratorSettings settings,
+                          Aquifer.FluidPicker fluids, Blender blender, @Nullable SectHeightMap field) {
         super(cells, random, minX, minZ, noise, beardifier, settings, fluids, blender);
         this.minX = minX;
         this.minZ = minZ;
         this.width = cells * noise.getCellWidth();
         this.plan = !SharedConstants.DEBUG_DISABLE_FLUID_GENERATION && random.sampler().continentalness() instanceof CultivationRealmTerrain ? CultivationRealmTerrain.plan(random.sampler()) : null;
+        if (field != null && this.plan != null) {
+            this.overrideFrom = new int[width * width];
+            this.targets = new int[width * width];
+            for (int dx = 0; dx < width; dx++) for (int dz = 0; dz < width; dz++) {
+                int x = minX + dx, z = minZ + dz, i = dx * width + dz;
+                var column = this.plan.sample(x, z);
+                int floor = (int) Math.round(column.floor());
+                int target = column.waterLevel() > 0 ? floor : field.height(x, z, floor);
+                targets[i] = target;
+                overrideFrom[i] = target != floor || column.waterLevel() == 0 && field.locked(x, z)
+                        ? Math.min(floor, target) - 5 : Integer.MAX_VALUE;
+            }
+        } else overrideFrom = targets = null;
     }
 
     @Override
     public @Nullable BlockState getInterpolatedState() {
         BlockState original = super.getInterpolatedState();
         int y = this.blockY();
+        if (targets != null) {
+            int i = (blockX() - minX) * width + blockZ() - minZ;
+            int target = targets[i];
+            if (y >= overrideFrom[i]) {
+                if (y > target) return Blocks.AIR.defaultBlockState();
+                if (original != null && !original.isSolid()) return null;
+            }
+        }
         if (this.plan == null || y < CultivationRealmPlan.LOWEST_PLANNED_WATER - 1 || y >= CultivationRealmPlan.MAX_PLANNED_WATER_LEVEL + CultivationRealmPlan.WATER_AIR_CLEARANCE)
             return original;
 

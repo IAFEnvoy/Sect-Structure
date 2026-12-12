@@ -57,9 +57,10 @@ public final class MountainEarthworks {
         }
         // Claim the large outlying pads before optional buildings spread from the peaks.
         // The buildings still use the already-routed entrances and their own hard budget.
+        long districtBudget = budget.facilityBudget() * 2 / 3;
         for (var facility : network.facilities().facilities()) {
             if (!district(facility.kind())) continue;
-            Site site = placeFacility(view, templates, network, roads, sites, facility, seed, budget.facilityBudget() - facilitiesUsed);
+            Site site = placeFacility(view, templates, network, roads, sites, facility, seed, districtBudget - facilitiesUsed);
             if (site == null) omitted.add(facility.node());
             else {
                 facilitiesUsed += site.volume();
@@ -113,6 +114,7 @@ public final class MountainEarthworks {
         return fit(view, templates, network, roads, sites, node, kind, switch (kind) {
             case ARENA -> "training_yard";
             case RESIDENCE -> "lodging";
+            case HERB_GARDEN -> "herb_garden";
             case SHRINE -> "stone_shrine";
             case TEA_SHELTER -> "tea_shelter";
             case PAVILION -> "wayside_pavilion";
@@ -121,7 +123,8 @@ public final class MountainEarthworks {
     }
 
     private static boolean district(MountainFacilities.Kind kind) {
-        return kind == MountainFacilities.Kind.ARENA || kind == MountainFacilities.Kind.RESIDENCE;
+        return kind == MountainFacilities.Kind.ARENA || kind == MountainFacilities.Kind.RESIDENCE
+                || kind == MountainFacilities.Kind.HERB_GARDEN;
     }
 
     static String schoolFamily(MountainSect.Peak school) {
@@ -285,6 +288,8 @@ public final class MountainEarthworks {
             }
             int water = view.fluid(x, z);
             boolean fitSurface = !grotto && occupied.isEmpty();
+            // The noise raster owns the bulk fill/cut. Reserve a shallow construction skin only.
+            if (fitSurface) natural = target - 2;
             int top = target - 1;
             int foundation = Math.min(natural + 1, fitSurface ? top : target);
             band(runs, x, z, Math.max(view.minY(), foundation), top, fitSurface ? FIT_FOUNDATION : EARTH);

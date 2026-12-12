@@ -64,14 +64,14 @@ public final class MountainCampus {
         List<MountainSect.Peak> roster = MountainSect.drawSchools(maxPeaks, schools, RandomSource.create(seed));
         MountainProfile.split(0, "noise_grid");
         // If an ambitious plan cannot build every MAIN link or fits poorly near a
-        // competing reservation, retry a tighter group of natural peaks on the same cache.
+        // competing reservation, retry a tighter group of building clusters on the same cache.
         var unbuildable = new HashSet<BlockPos>();
         var rejectedGates = new ArrayList<BlockPos>();
         var connectionCosts = new HashMap<MountainPeaks.Pair, Double>();
         boolean spineFailed = false, swapPeak = false;
         for (int attempt = 0; attempt < 4; attempt++) {
             // A remote group can be naturally prominent but impossible to connect. In that case
-            // try a compact main complex rather than emit a cut spine or artificial peaks.
+            // try a compact main complex rather than emit a cut spine.
             boolean compact = attempt == 3;
             if (compact && !spineFailed) break;
             // Keep room for peripheral districts beyond the peak group. If the widest
@@ -165,9 +165,10 @@ public final class MountainCampus {
             if (b != null) {
                 Name name = null;
                 if (b.school() != null) {
+                    boolean flat = !terrain.mountainSite(site.node().pos().getX(), site.node().pos().getZ());
                     Pool pool = AtlasNaming.readPool(vocabulary, "peaks/" + b.school().getSerializedName());
-                    name = drawName(pool, random.nextLong(), budget.plains());
-                    for (int retry = 0; retry < 8 && names.contains(name); retry++) name = drawName(pool, random.nextLong(), budget.plains());
+                    name = drawName(pool, random.nextLong(), flat);
+                    for (int retry = 0; retry < 8 && names.contains(name); retry++) name = drawName(pool, random.nextLong(), flat);
                     if (names.contains(name)) name = new Name(name.prefix(), name.root(), name.suffix(), Integer.toString(names.size() + 1));
                     names.add(name);
                 }

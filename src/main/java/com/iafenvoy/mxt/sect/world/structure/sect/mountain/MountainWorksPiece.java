@@ -50,7 +50,7 @@ public final class MountainWorksPiece extends StructurePiece {
 
     MountainWorksPiece(List<MountainWorks.Run> runs, BlockPos locator, OptionalLong campusRoot, List<SectMapMarker> interests,
                        boolean road, long fitBudget, OptionalLong campusGate) {
-        super(SectStructurePieceTypes.MOUNTAIN_WORKS.get(), 0, bounds(runs, locator));
+        super(SectStructurePieceTypes.MOUNTAIN_WORKS.get(), 0, bounds(runs, locator, fitBudget >= 0));
         this.campusGate = campusGate;
         this.fitBudget = fitBudget;
         this.runs = List.copyOf(runs);
@@ -62,9 +62,14 @@ public final class MountainWorksPiece extends StructurePiece {
         this.road = road;
     }
 
-    private static BoundingBox bounds(List<MountainWorks.Run> runs, BlockPos locator) {
+    private static BoundingBox bounds(List<MountainWorks.Run> runs, BlockPos locator, boolean sculpt) {
         if (runs.isEmpty()) return BoundingBox.fromCorners(locator, locator);
         var box = MountainWorks.bounds(runs);
+        if (sculpt) {
+            int reach = SectHeightMap.HALO;
+            box = new BoundingBox(box.minX() - reach, box.minY(), box.minZ() - reach,
+                    box.maxX() + reach, box.maxY(), box.maxZ() + reach);
+        }
         if (locator != null) box.encapsulate(BoundingBox.fromCorners(locator, locator));
         return box;
     }
@@ -101,6 +106,15 @@ public final class MountainWorksPiece extends StructurePiece {
 
     private static List<MountainWorks.Run> collectRailings(List<MountainWorks.Run> runs) {
         return runs.stream().filter(run -> run.material() == MountainWorks.Material.COURTYARD_RAIL).toList();
+    }
+
+    void contribute(ChunkPos chunk, SectHeightMap field) {
+        if (fitBudget < 0) return;
+        int reach = Math.ceilDiv(SectHeightMap.HALO, 16);
+        for (int dz = -reach; dz <= reach; dz++) for (int dx = -reach; dx <= reach; dx++) {
+            var local = runsByChunk.get(ChunkPos.pack(chunk.x() + dx, chunk.z() + dz));
+            if (local != null) field.include(local);
+        }
     }
 
     public List<MountainWorks.Run> runs() { return this.runs; }

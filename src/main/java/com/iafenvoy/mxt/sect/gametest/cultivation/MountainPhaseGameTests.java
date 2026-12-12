@@ -47,6 +47,7 @@ import net.minecraft.world.level.block.StairBlock;
 import java.util.Set;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainRetainingWalls;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.SectHeightMap;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.NoiseSnapshot;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainPeaks;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTopology;
@@ -145,18 +146,20 @@ public final class MountainPhaseGameTests {
         g.dispose();
         var report = new StringBuilder("Candidates: %d; selected: %d; initial objective: %.3f; joint objective: %.3f\n"
                 .formatted(chosen.candidates().size(), chosen.peaks().size(), chosen.initialScore(), chosen.objective()));
-        report.append("role x y z summit radius meanSlope formScore shapeCost residualPeakScore connectCost\n");
-        for (var p : chosen.peaks()) report.append("%s %d %d %d %d %d %.2f %.3f %d %.3f %.1f\n".formatted(
-                p.equals(chosen.main()) ? "MAIN_HALL" : "PEAK", p.pos().getX(), p.pos().getY(), p.pos().getZ(), p.summit(), p.radius(),
-                p.slope(), p.form(), p.shapeCost(), p.residual(), chosen.connectionCost().get(p)));
+        report.append("role x y z ground radius mountain relief shapeCost connectCost\n");
+        for (var p : chosen.peaks()) report.append("%s %d %d %d %d %d %b %d %d %.1f\n".formatted(
+                p.equals(chosen.main()) ? "MAIN_HALL" : "PEAK", p.pos().getX(), p.pos().getY(), p.pos().getZ(), p.ground(), p.radius(),
+                p.mountain(), p.relief(), p.shapeCost(), chosen.connectionCost().get(p)));
         report.append("Budget (peaks / facilities / roads): %d / %d / %d".formatted(chosen.peakBudget(), chosen.facilityBudget(), chosen.roadBudget()));
         save(image, "phase-1-peaks", report.toString());
         helper.assertTrue(chosen.peaks().size() == 5, "The fixture should support five peaks: " + report);
         helper.assertTrue(chosen.objective() >= chosen.initialScore(), "The joint optimizer must not worsen the seed selection");
-        helper.assertTrue(chosen.peaks().stream().allMatch(p -> p.slope() <= MountainPeaks.MAX_SLOPE && p.residual() >= MountainPeaks.MIN_RESIDUAL),
-                "The slope and residual filters are mandatory");
-        helper.assertTrue(chosen.peaks().stream().allMatch(p -> p.flanks() >= MountainPeaks.MIN_FLANKS && p.flankDrop() >= MountainPeaks.MIN_FLANK_DROP),
-                "A selected platform lost its visible crown relief");
+        for (var p : chosen.peaks()) {
+            helper.assertTrue(view.mountainSite(p.pos().getX(), p.pos().getZ()) == p.mountain(), "Cluster biome mismatch");
+            helper.assertTrue(p.mountain() || p.pos().getY() == p.ground(), "Raised a plains cluster");
+            for (var other : chosen.peaks()) if (other != p)
+                helper.assertTrue(p.pos().atY(0).distSqr(other.pos().atY(0)) >= 100 * 100, "Overlapping clusters");
+        }
         helper.assertTrue(chosen.equals(peaks(view)), "Peak selection must be deterministic");
         helper.succeed();
     }
@@ -287,6 +290,11 @@ public final class MountainPhaseGameTests {
         }
         g.dispose();
         save(image, "phase-3-facilities", report.toString());
+        helper.assertTrue(plan.satellites().stream().anyMatch(s -> {
+            var p = s.feeder().b().pos().atY(0);
+            var host = s.facility().host();
+            return Math.abs(Math.sqrt(p.distSqr(host.a().pos().atY(0))) - Math.sqrt(p.distSqr(host.b().pos().atY(0)))) < 2;
+        }) && types.contains(MountainFacilities.Kind.HERB_GARDEN), "No Voronoi foot road or herb garden");
         helper.assertTrue(types.containsAll(List.of(MountainFacilities.Kind.ARENA, MountainFacilities.Kind.RESIDENCE)) && plan.satellites().size() >= 2, "Expected an arena and housing beyond the roadside bands");
         helper.assertTrue(plan.facilities().stream().anyMatch(MountainFacilities.Facility::hilltop), "A small summit should host a POI");
         helper.assertTrue(types.containsAll(List.of(MountainFacilities.Kind.COURT, MountainFacilities.Kind.GROTTO, MountainFacilities.Kind.LOOKOUT)),
@@ -347,7 +355,9 @@ public final class MountainPhaseGameTests {
         for (var satellite : facilities.satellites()) {
             var feeder = plan.routes().stream().filter(r -> r.edge().equals(satellite.feeder())).findFirst();
             var terminal = plan.routes().stream().filter(r -> r.edge().equals(satellite.terminal())).findFirst();
-            helper.assertTrue(feeder.isPresent() == terminal.isPresent(), "An incomplete district link was kept");
+            boolean shared = facilities.satellites().stream().anyMatch(s -> s != satellite && s.feeder().equals(satellite.feeder())
+                    && plan.routes().stream().anyMatch(r -> r.edge().equals(s.terminal())));
+            helper.assertTrue(feeder.isPresent() == (terminal.isPresent() || shared), "An incomplete district link was kept");
             var arrival = plan.routes().stream().filter(r -> r.edge().b().equals(satellite.facility().node())
                     && r.edge().a().type() != MountainTopology.Type.POI).findFirst();
             if (arrival.isEmpty()) continue;
@@ -493,7 +503,7 @@ public final class MountainPhaseGameTests {
                             || Direction.Plane.HORIZONTAL.stream().anyMatch(side -> box.isInside(p.relative(side)))),
                     "Terrace railing touches a planned building envelope: " + p);
         }
-        helper.assertTrue(kinds.containsAll(List.of(MountainFacilities.Kind.ARENA, MountainFacilities.Kind.RESIDENCE, MountainFacilities.Kind.GROTTO)),
+        helper.assertTrue(kinds.containsAll(List.of(MountainFacilities.Kind.ARENA, MountainFacilities.Kind.RESIDENCE, MountainFacilities.Kind.HERB_GARDEN, MountainFacilities.Kind.GROTTO)),
                 "Missing built districts or grotto: " + kinds);
         helper.assertTrue(!plan.retaining().isEmpty(), "Missing retaining faces from real terrain bench cuts");
         helper.assertTrue(!caps.isEmpty(), "The courtyard fixture did not move any supported railing outward");
@@ -657,6 +667,17 @@ public final class MountainPhaseGameTests {
         var palette = phaseMaterials(helper);
         var earth = MountainEarthworks.prepare(view, chosen, network, helper.getLevel().getStructureManager(), List.of(MountainSect.Peak.values()), SEED, 8, palette);
         var compiled = MountainRoadworks.compile(view, earth, chosen.roadBudget(), palette).orElseThrow();
+        var lip = new MountainWorks.Run(-1, 0, 102, 102, MountainWorks.Material.PLINTH);
+        var testDeck = new MountainWorks.Run(3, 0, 92, 92, MountainWorks.Material.DECK);
+        var west = new SectHeightMap(new ChunkPos(-1, 0));
+        var east = new SectHeightMap(new ChunkPos(0, 0));
+        west.include(List.of(lip, testDeck));
+        east.include(List.of(testDeck, lip));
+        helper.assertTrue(west.height(-1, 0, 70) == 102 && east.height(0, 0, 70) >= 101
+                && east.height(10, 0, 70) > 70 && east.height(15, 0, 70) == 70, "Broken district shoulder");
+        helper.assertTrue(east.height(3, 0, 70) <= 88, "Filled under a bridge deck");
+        east.include(List.of(new MountainWorks.Run(3, 0, 77, 77, MountainWorks.Material.PATH)));
+        helper.assertTrue(east.height(3, 0, 70) == 77, "Lost the lower road at a crossing");
         MountainDebugData.phases(DEBUG, SEED, view, chosen, earth, compiled);
         var image = base(view);
         Graphics2D g = image.createGraphics();
@@ -1128,6 +1149,34 @@ public final class MountainPhaseGameTests {
                     "The real generator did not register the loaded structure plan at " + expected.getChunkPos());
         }
         var pieces = starts.stream().flatMap(start -> start.getPieces().stream()).toList();
+        var probeManager = new StructureManager(level, new WorldOptions(seed, true, false), null) {
+            @Override
+            public List<StructureStart> startsForStructure(ChunkPos pos, java.util.function.Predicate<Structure> filter) {
+                return List.of();
+            }
+
+            @Override
+            public void fillStartsForStructure(Structure structure, it.unimi.dsi.fastutil.longs.LongSet refs,
+                                               java.util.function.Consumer<StructureStart> visitor) {
+                for (var start : starts) if (start.getStructure() == structure && refs.contains(start.getChunkPos().pack()))
+                    visitor.accept(start);
+            }
+        };
+        for (var role : List.of(MountainWorks.Material.PLINTH, MountainWorks.Material.PAVING)) {
+            var run = pieces.stream().filter(MountainWorksPiece.class::isInstance).map(MountainWorksPiece.class::cast)
+                    .filter(w -> w.road() == (role == MountainWorks.Material.PAVING)).flatMap(w -> w.runs().stream())
+                    .filter(r -> r.material() == role).findFirst().orElseThrow();
+            var point = new BlockPos(run.x(), run.high(), run.z());
+            var pos = ChunkPos.containing(point);
+            var chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, containers, null);
+            helper.assertTrue(SectHeightMap.collect(chunk, probeManager) == null,
+                    "An unreferenced candidate altered terrain");
+            for (var start : starts) if (start.getBoundingBox().intersects(pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()))
+                chunk.addReferenceForStructure(start.getStructure(), start.getChunkPos().pack());
+            generator.fillFromNoise(net.minecraft.world.level.levelgen.blending.Blender.empty(), random, probeManager, chunk).join();
+            helper.assertTrue(chunk.getBlockState(point).isSolid() && chunk.getBlockState(point.above()).isAir(),
+                    "Noise did not meet " + role + " at " + point + ": " + chunk.getBlockState(point) + "/" + chunk.getBlockState(point.above()));
+        }
         var rootWorks = (MountainWorksPiece) starts.stream().filter(s -> s.getChunkPos().equals(root)).findFirst().orElseThrow().getPieces().getFirst();
         helper.assertTrue(rootWorks.hasCampusGate() && pieces.stream().anyMatch(piece -> piece instanceof MountainHall hall
                 && hall.isGate() && hall.getBoundingBox().isInside(rootWorks.getLocatorPosition())), "Root must locate the gate after NBT round-trip");
