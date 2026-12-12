@@ -80,7 +80,8 @@ public final class SectMapDrawing {
                 default -> List.of();
             };
             for (var interest : interests)
-                if (markers.size() < SectMapMarker.LIMIT) markers.putIfAbsent(interest.position(), interest);
+                if (interest.kind() != Kind.LANDMARK && markers.size() < SectMapMarker.LIMIT)
+                    markers.putIfAbsent(interest.position(), interest);
         }
         for (var piece : pieces) {
             String label = "";
@@ -96,7 +97,7 @@ public final class SectMapDrawing {
                 else if (path.startsWith("halls/ancestral_") || path.startsWith("courtyards/centered/ancestral_")) kind = Kind.ANCESTRAL;
             } else continue;
             map.fill(piece.getBoundingBox(), kind == null ? HALL : LANDMARK);
-            if (kind != null && markers.size() < SectMapMarker.LIMIT) {
+            if (kind != null && kind != Kind.LANDMARK && markers.size() < SectMapMarker.LIMIT) {
                 var box = piece.getBoundingBox();
                 var position = box.getCenter().atY(box.minY() + 2);
                 markers.put(position, new SectMapMarker(position, kind, label));
