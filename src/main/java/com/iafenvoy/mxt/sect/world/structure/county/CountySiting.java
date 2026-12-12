@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
-import com.google.common.cache.Cache;
-import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -59,8 +59,8 @@ public final class CountySiting {
     private final Predicate<BoundingBox> clearOfDistricts;
     private final SectForecast sects;
     private final List<RandomSpreadStructurePlacement> vanilla;
-    private final Cache<Key, Optional<BlockPos>> sites = CacheBuilder.newBuilder().maximumSize(4096).build();
-    private final Cache<SurveyKey, CountyBelts> surveys = CacheBuilder.newBuilder().maximumSize(12).build();
+    private final PlanningCache<Key, Optional<BlockPos>> sites = new PlanningCache<>(4096);
+    private final PlanningCache<SurveyKey, CountyBelts> surveys = new PlanningCache<>(12);
 
     public CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects) {
         this(registries, state, biomes, sects, CultivationRealmTerrain.plan(state.randomState().sampler()));
@@ -78,12 +78,16 @@ public final class CountySiting {
                 .map(RandomSpreadStructurePlacement.class::cast).toList();
     }
 
+    CultivationRealmPlan geography() {
+        return this.geography;
+    }
+
     SectClusters clusters(CultivationRealmPlan.Site site) {
         return this.sects.clusters(this.geography, site);
     }
 
     private Optional<BlockPos> at(Structure county, ChunkPos root) {
-        return this.sites.asMap().computeIfAbsent(new Key(county, root), ignored -> this.select(county, root));
+        return this.sites.computeIfAbsent(new Key(county, root), ignored -> this.select(county, root));
     }
 
     public Optional<BlockPos> plannedAt(Holder<Structure> county, ChunkPos root) {
@@ -118,7 +122,7 @@ public final class CountySiting {
     }
 
     private CountyBelts survey(SurveyKey plan) {
-        return this.surveys.asMap().computeIfAbsent(plan, key -> {
+        return this.surveys.computeIfAbsent(plan, key -> {
             CultivationRealmPlan.Site site = key.site();
             RandomSpreadStructurePlacement placement = key.placement();
             SectClusters clusters = this.clusters(site);
@@ -136,6 +140,7 @@ public final class CountySiting {
             long seed = this.state.getLevelSeed();
             for (int z = minZ; z <= maxZ; z += cellStride) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+                WorldgenPriority.checkpoint();
                 for (int x = minX; x <= maxX; x += cellStride) {
                     int gridX = x, gridZ = z;
                     if (cellStride > 1) {

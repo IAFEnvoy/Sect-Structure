@@ -68,6 +68,8 @@ public final class SectPaving {
         if (chunk == null) return false;
         return anyPaving(level, chunk, pos, piece -> switch (piece) {
             case SectStairway stairs -> stairs.blocksVegetation(pos, footing, growth);
+            case SectRoadLamp lamp when lamp.onShoulder() -> vegetationAt(pos.getY(), growth,
+                    lamp.getBoundingBox().minY() + 2, lamp.getBoundingBox().maxY(), footing);
             case SectGroundPiece ground ->
                     vegetationAt(pos.getY(), growth, ground.deckY(), ground.getBoundingBox().maxY(), footing);
             case MountainLandform mountain -> mountain.plazaAt(pos, PLANT_CLEARANCE + (footing ? 1 : 0),

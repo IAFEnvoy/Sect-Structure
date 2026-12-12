@@ -47,6 +47,11 @@ neoForge {
         gameTestServer {
             type = "gameTestServer"
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            def selection = providers.gradleProperty('gameTests')
+            if (selection.isPresent()) {
+                gameDirectory = file('build/selected-gametests')
+                programArguments.addAll('--tests', selection.get())
+            }
         }
 
         data {

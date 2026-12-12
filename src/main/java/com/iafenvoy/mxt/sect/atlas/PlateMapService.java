@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.atlas;
 
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasNeighbor;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
@@ -24,7 +25,6 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Serves creative-mode plate surveys from a dedicated worker and geographic cache.
@@ -33,13 +33,14 @@ import java.util.concurrent.Executors;
 public final class PlateMapService {
     private static final int MAX_REQUESTS = 8;
     private static final Map<ServerLevel, PlateMapService> SERVICES = new IdentityHashMap<>();
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Sect plate map").daemon().factory());
+    private final ExecutorService worker;
     private final Set<ServerPlayer> requests = new HashSet<>();
     private final CultivationRealmPlan survey;
     private final long seed;
     private final ResourceKey<Level> dimension;
 
     private PlateMapService(ServerLevel level) {
+        this.worker = ((CultivationRealmChunkGenerator) level.getChunkSource().getGenerator()).priority().atlasWorker("Sect plate map");
         this.survey = CultivationRealmTerrain.plan(level).independentSurvey();
         this.seed = level.getSeed();
         this.dimension = level.dimension();
@@ -82,6 +83,7 @@ public final class PlateMapService {
     }
 
     private PlateMapS2CPayload chart(int x, int z, AtlasNaming names) {
+        WorldgenPriority.checkpoint();
         PlateCartography.Chart chart = this.survey.plateChart(x, z);
         Identifier dimensionId = this.dimension.identifier();
         List<AtlasNeighbor> continents = chart.sites().stream()

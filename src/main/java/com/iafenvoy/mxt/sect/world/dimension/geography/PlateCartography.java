@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.dimension.geography;
 
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.ContinentOutline;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import net.minecraft.world.level.Level;
@@ -38,6 +39,7 @@ public final class PlateCartography {
             int bottom = Math.min(SIZE, (int) Math.ceil((z + site.reach() + reach) * scale));
             SeaEnvelope seas = continent.seas.get();
             for (int row = top; row < bottom; row++) {
+                if ((row & 7) == 0) WorldgenPriority.checkpoint();
                 for (int col = left; col < right; col++) {
                     int at = row * SIZE + col;
                     if (land[at] == OUTSIDE || land[at] == LAND) continue;

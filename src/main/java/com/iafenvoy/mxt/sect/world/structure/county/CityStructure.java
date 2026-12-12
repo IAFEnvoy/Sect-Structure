@@ -40,7 +40,7 @@ public final class CityStructure extends Structure {
     private static final Identifier LOT = Sect.id("city_lot");
     static final Identifier APPROACH = Sect.id("city_approach");
     private static final Identifier ROAD_END = Sect.id("city_road_end");
-    private static final Identifier CENTER = Sect.id("city_center");
+    static final Identifier CENTER = Sect.id("city_center");
     private static final int APPROACH_HALF_WIDTH = 3;
     private static final int MAX_CITY_CUT = 16, MAX_CITY_FILL = 14;
     static final int OUTER_APPROACH_LENGTH = 20;
@@ -76,11 +76,13 @@ public final class CityStructure extends Structure {
         if (context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm && realm.countyRoadMaxDistance() > 0) {
             ChunkPos root = context.chunkPos();
             CultivationRealmPlan.Site continent = CultivationRealmTerrain.plan(context.randomState().sampler()).siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
-            if (continent != null)
-                roads = CountyRoadPlans.forecast(realm, context.registryAccess(), state, continent).approaches(root.pack());
+            var county = CountyRoads.county(context.registryAccess());
+            if (continent != null && county != null)
+                roads = CountyRoads.gateBearings(realm.settlements(context.registryAccess(), state).countySites().survey(county, continent),
+                        root.pack(), realm.countyRoadMaxDistance(), realm.countyRoadCandidateLimit());
         }
         for (int attempt = 0; attempt < 3; attempt++) {
-            Optional<GenerationStub> fitted = this.fit(context, site, CountyGateOrientation.start(this.jigsaw, anchor, roads));
+            Optional<GenerationStub> fitted = this.fit(context, site, CountyGateOrientation.start(this.jigsaw, anchor, context.chunkPos(), site, roads));
             if (fitted.isPresent()) return fitted;
         }
         return Optional.empty();
@@ -88,7 +90,7 @@ public final class CityStructure extends Structure {
 
     List<JigsawBlockInfo> forecastGates(GenerationContext context, BlockPos site, List<Vec3> roads) {
         GenerationContext anchor = anchorContext(context, site);
-        return SectJigsawStart.capture(anchor, () -> CountyGateOrientation.start(this.jigsaw, anchor, roads)).flatMap(stub -> stub.generator().left())
+        return SectJigsawStart.capture(anchor, () -> CountyGateOrientation.start(this.jigsaw, anchor, context.chunkPos(), site, roads)).flatMap(stub -> stub.generator().left())
                 .filter(SectJigsawStart.class::isInstance).map(SectJigsawStart.class::cast)
                 .map(start -> sockets(anchor, start.center()).stream().filter(socket -> socket.target().equals(APPROACH)).toList())
                 .orElseGet(List::of);
@@ -208,7 +210,7 @@ public final class CityStructure extends Structure {
         return Optional.of(assemble(site, layout, footprint, roads, shift, context.chunkPos()));
     }
 
-    private static boolean withinReferences(ChunkPos root, BoundingBox bounds) {
+    static boolean withinReferences(ChunkPos root, BoundingBox bounds) {
         return Math.floorDiv(bounds.minX(), 16) >= root.x() - 8 && Math.floorDiv(bounds.maxX(), 16) <= root.x() + 8
                 && Math.floorDiv(bounds.minZ(), 16) >= root.z() - 8 && Math.floorDiv(bounds.maxZ(), 16) <= root.z() + 8;
     }

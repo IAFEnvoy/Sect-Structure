@@ -2,6 +2,7 @@ package com.iafenvoy.mxt.sect.gametest.road;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.world.road.SectShortcuts;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.road.SectStreetElement;
@@ -306,14 +307,24 @@ public final class RoadGameTests {
         BlockPos gapTread = shore.south(8);
         for (int depth = 1; depth <= 4; depth++)
             level.setBlockAndUpdate(gapTread.below(depth), Blocks.AIR.defaultBlockState());
+        for (int height = 1; height <= 5; height++)
+            level.setBlockAndUpdate(gapTread.above(height), Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(gapTread.above(6), Blocks.AIR.defaultBlockState());
         var mountainLane = SectStairway.mountainRoadPiece(
                 List.of(new SectStairway.Tread(gapTread, null, -1, false, 0, false, false, false,
                         false, false, null, 2)), Set.of(), pos -> false, material);
         placeTestPieces(level, List.of(mountainLane), gapTread);
         helper.assertTrue(level.getBlockState(gapTread).getOptionalValue(BlockStateProperties.SLAB_TYPE).orElseThrow() == SlabType.BOTTOM
                         && level.getBlockState(gapTread.below(3)).is(Blocks.ANDESITE)
-                        && level.isEmptyBlock(gapTread.below(4)),
+                        && level.isEmptyBlock(gapTread.below(4)) && level.isEmptyBlock(gapTread.above(5)),
                 "A carved cavity must keep its half-brick tread and a shallow solid roadbed");
+        var shoulder = gapTread.south(2);
+        level.setBlockAndUpdate(shoulder, Blocks.GRASS_BLOCK.defaultBlockState());
+        var lamp = SectRoadLamp.onShoulder(shoulder);
+        placeTestPieces(level, List.of(new SectRoadLamp(lamp.createTag(StructurePieceSerializationContext.fromLevel(level)))), shoulder);
+        helper.assertTrue(level.getBlockState(shoulder.above(2)).is(Blocks.LANTERN)
+                && level.getBlockState(gapTread).getOptionalValue(BlockStateProperties.SLAB_TYPE).orElseThrow() == SlabType.BOTTOM,
+                "A shoulder lamp should sit off the half-block lane and survive serialization");
         var bridge = SectStairway.mountainRoadPiece(crossing.surface(), Set.of(), pos -> false, material);
         placeTestPieces(level, List.of(new SectStairway(bridge.createTag(StructurePieceSerializationContext.fromLevel(level)))), shore);
         int halfSteps = 0;

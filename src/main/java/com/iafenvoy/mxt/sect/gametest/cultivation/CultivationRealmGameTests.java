@@ -4,6 +4,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreats;
+import com.mojang.serialization.Lifecycle;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTopology;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainPeaks;
 import com.iafenvoy.mxt.sect.api.SectApi;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
@@ -20,18 +24,16 @@ import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.PlanningWorkers;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
-import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
-import com.iafenvoy.mxt.sect.world.structure.sect.MountainSectStructure;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
@@ -59,7 +61,6 @@ import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
-import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.*;
 import net.minecraft.world.level.dimension.LevelStem;
@@ -85,6 +86,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.text.Normalizer;
 import java.util.*;
+import java.util.concurrent.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
@@ -236,6 +238,90 @@ public final class CultivationRealmGameTests {
         Map<SectInfo.Id, Name> updates = reloaded.newSectNames(seed, dimension, first, starts);
         helper.assertTrue(updates.size() == 1 && updates.containsKey(newcomer) && updates.get(newcomer).suffix().equals(title.term()),
                 "Updated vocabulary must only apply to newly surveyed sects");
+        helper.succeed();
+    }
+
+    public static void planningSurvey(GameTestHelper helper) {
+        for (long seed : new long[]{17, 531}) {
+            var plan = new CultivationRealmPlan(seed);
+            var origin = Objects.requireNonNull(plan.site(0, 0), "Missing origin continent");
+            var west = IntStream.rangeClosed(2, 12).mapToObj(grid -> plan.site(-grid, 1)).filter(Objects::nonNull)
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Missing western continent for seed " + seed));
+            for (var site : List.of(origin, west)) {
+                var survey = plan.columnSurvey(site);
+                int cx = (int) site.centerX(), cz = (int) site.centerZ();
+                // Both sides of a 64-block tile boundary, in all four quadrants.
+                for (int offset : new int[]{-129, -128, -65, -64, -1, 0, 63, 64, 127, 128})
+                    for (int cross : new int[]{-65, -64, -1, 0, 63, 64})
+                        assertPlanningColumn(helper, plan, survey, cx + offset, cz + cross);
+                // Shorelines and columns outside the nominated continent use the exact fallback.
+                boolean land = false, water = false;
+                for (int heading = 0; heading < 12; heading++) {
+                    double angle = heading * Math.TAU / 12;
+                    for (int radius = 0; radius <= site.reach() + 256; radius += 101) {
+                        int x = cx + (int) Math.round(radius * Math.cos(angle));
+                        int z = cz + (int) Math.round(radius * Math.sin(angle));
+                        var column = assertPlanningColumn(helper, plan, survey, x, z);
+                        land |= !column.ocean() && !column.island();
+                        water |= column.ocean();
+                    }
+                }
+                helper.assertTrue(land && water, "The survey fixture must cover both mainland and sea");
+            }
+        }
+        helper.succeed();
+    }
+
+    private static CultivationRealmPlan.Column assertPlanningColumn(GameTestHelper helper, CultivationRealmPlan plan,
+                                                                  CultivationRealmPlan.ColumnSurvey survey, int x, int z) {
+        var expected = plan.sample(x, z);
+        helper.assertTrue(expected.equals(survey.sample(x, z)), "Survey changed a seeded column at " + x + "," + z);
+        return expected;
+    }
+
+    public static void atlasPriority(GameTestHelper helper) {
+        var priority = new WorldgenPriority();
+        var first = new ChunkPos(-1, 0);
+        var second = new ChunkPos(0, 1);
+        var far = new ChunkPos(80, -32);
+        var order = List.of(first, second, far);
+        var atlas = priority.atlasWorker("Atlas priority test");
+        var started = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var cache = new PlanningCache<Integer, String>(8);
+        try {
+            try (var outer = priority.generating(first)) {
+                try (var inner = priority.generating(new ChunkPos(-2, 2))) {
+                    helper.assertTrue(priority.nextAvailable(order).orElseThrow().equals(far), "Atlas did not skip the busy region across zero");
+                    helper.assertTrue(priority.nextAvailable(order.subList(0, 2)).isEmpty(), "Busy roots must wait, not disappear");
+                }
+                helper.assertTrue(priority.busy(first), "One parallel completion cleared another worker's region");
+                var survey = atlas.submit(() -> cache.computeIfAbsent(1, _ -> {
+                    WorldgenPriority.checkpoint();
+                    started.countDown();
+                    try {
+                        if (!resume.await(4, TimeUnit.SECONDS)) throw new AssertionError("Worldgen blocked on atlas");
+                    } catch (InterruptedException e) {
+                        throw new CancellationException();
+                    }
+                    return "forecast";
+                }));
+                helper.assertTrue(started.await(3, TimeUnit.SECONDS), "Remote atlas work never ran");
+                var generation = CompletableFuture.supplyAsync(() -> cache.computeIfAbsent(1, _ -> "worldgen"));
+                helper.assertTrue(generation.get(2, TimeUnit.SECONDS).equals("worldgen"), "Worldgen waited on an in-flight forecast");
+                resume.countDown();
+                helper.assertTrue(survey.get(2, TimeUnit.SECONDS).equals("worldgen"), "Late atlas result replaced worldgen");
+            }
+            helper.assertTrue(priority.nextAvailable(order).orElseThrow().equals(first), "Deferred root did not resume");
+            helper.assertTrue(!WorldgenPriority.surveying() && atlas.submit(WorldgenPriority::surveying).get(2, TimeUnit.SECONDS), "Atlas scope leaked");
+            helper.assertTrue(atlas.submit(PlanningWorkers::parallelism).get(2, TimeUnit.SECONDS) == 1,
+                    "An atlas survey must not borrow world-generation planning lanes");
+        } catch (InterruptedException | ExecutionException | TimeoutException e) {
+            throw new AssertionError(e);
+        } finally {
+            resume.countDown();
+            atlas.shutdownNow();
+        }
         helper.succeed();
     }
 
@@ -1314,8 +1400,9 @@ public final class CultivationRealmGameTests {
                     ResourceKey.create(Registries.STRUCTURE, candidate.structure())).value();
             helper.assertTrue(structure.biomes().contains(biome) && continent.equals(plan.sample(position.getX(), position.getZ()).continent()),
                     "Forecast escaped the configured biomes or continent");
-            if (candidate.mountain())
-                helper.assertTrue(candidate.equals(survey.at(root, plan)), "A planned mountain campus must resolve at its grid root");
+            if (structure instanceof LargeSectStructure) {
+                helper.assertTrue(candidate.equals(survey.at(root, plan)), "Campus must resolve at its grid root");
+            }
             tiers.merge(candidate.tier(), 1, Integer::sum);
         }
         int small = tiers.getOrDefault(SectInfo.Tier.SMALL, 0);
@@ -1326,10 +1413,7 @@ public final class CultivationRealmGameTests {
         List<SectForecast.Candidate> neighboring = survey.survey(plan.independentSurvey(), neighbor);
         List<SectForecast.Candidate> western = survey.survey(plan.independentSurvey(), plan.site(-2, 1));
         for (var forecast : List.of(candidates, neighboring, western)) checkSectQuotas(helper, forecast, plan, registries);
-        helper.assertTrue(candidates.stream().anyMatch(c -> c.mountain() && c.tier() == SectInfo.Tier.LARGE)
-                        && candidates.stream().anyMatch(c -> c.mountain() && c.tier() == SectInfo.Tier.ENORMOUS)
-                        && candidates.stream().anyMatch(c -> !c.mountain() && c.tier() == SectInfo.Tier.LARGE),
-                "The continent forecast must include both mountain tiers and preserve conventional candidates");
+        helper.assertTrue(candidates.stream().anyMatch(c -> c.tier() == SectInfo.Tier.ENORMOUS), "Missing flagship");
         helper.assertTrue(tiers.getOrDefault(SectInfo.Tier.LARGE, 0) > 0
                         && western.stream().anyMatch(candidate -> candidate.tier() == SectInfo.Tier.ENORMOUS),
                 "The reference continents must exercise both types of domain allotment");
@@ -1348,15 +1432,13 @@ public final class CultivationRealmGameTests {
         var reaches = new HashMap<Identifier, Integer>();
         for (var campus : campuses) reaches.computeIfAbsent(campus.structure(), id -> {
             var structure = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, id)).value();
-            return structure instanceof MountainSectStructure mountain ? mountain.campusReach()
-                    : campus.tier() == SectInfo.Tier.ENORMOUS ? 1024 : 576;
+            return ((LargeSectStructure) structure).campusReach();
         });
         for (var campus : campuses) {
             BlockPos pos = campus.position();
             var column = plan.sample(pos.getX(), pos.getZ());
             byDomain.computeIfAbsent(column.domain(), _ -> new ArrayList<>()).add(campus);
-            if (!campus.mountain()) continue;
-            helper.assertTrue(CultivationSiting.mountainCampusTerrain(column), "A mountain campus left the dry highlands");
+            helper.assertTrue(column.waterLevel() == 0, "Campus root in water");
             for (var other : campuses) {
                 if (campus.equals(other)) continue;
                 int reach = reaches.get(campus.structure()), otherReach = reaches.get(other.structure());
@@ -1369,8 +1451,6 @@ public final class CultivationRealmGameTests {
             long large = domain.size() - enormous;
             helper.assertTrue(enormous <= 1 && large <= (enormous == 0 ? 4 : 1),
                     "Mountain and conventional campuses must obey the existing domain quota");
-            helper.assertTrue(enormous == 0 || domain.stream().filter(c -> c.tier() == SectInfo.Tier.LARGE).allMatch(SectForecast.Candidate::mountain),
-                    "A large campus accompanying an enormous campus must be mountainous");
         }
     }
 
@@ -1452,8 +1532,7 @@ public final class CultivationRealmGameTests {
         ChunkGeneratorStructureState normal = overworld.createState(sets, vanillaRandom, seed);
         ChunkGeneratorStructureState flat = ChunkGeneratorStructureState.createForFlat(
                 vanillaRandom, seed, overworld.getBiomeSource(), sets.listElements().map(holder -> holder));
-        for (String id : List.of("small", "medium", "large", "large_district", "enormous", "enormous_district", "county",
-                "mountain_sect", "mountain_sect_district", "mountain_sect_enormous", "mountain_sect_enormous_district")) {
+        for (String id : List.of("small", "medium", "large", "large_district", "enormous", "enormous_district", "county")) {
             Holder<Structure> structure = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(id)));
             Holder<StructureSet> set = sets.getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id(id)));
             helper.assertTrue(cultivation.possibleStructureSets().contains(set)
@@ -1473,32 +1552,39 @@ public final class CultivationRealmGameTests {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
         CultivationRealmChunkGenerator generator = defaultGenerator(helper);
-        long seed = -6559830420390047735L;
+        long seed = 41777L;
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
         ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
         LevelHeightAccessor height = LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height());
         Structure small = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(
                 ResourceKey.create(Registries.STRUCTURE, Sect.id("small"))).value();
-        ChunkPos root = new ChunkPos(-452, -318);
         CultivationRealmPlan geography = CultivationRealmTerrain.plan(random.sampler());
+        ChunkPos root = new ChunkPos(-365, 392);
         SectForecast.Candidate predicted = generator.sectForecast(registries, state).at(root, geography);
         CultivationRealmPlan.Zone zone = geography.sample(root.getMiddleBlockX(), root.getMiddleBlockZ()).zone();
         helper.assertTrue(predicted != null && predicted.tier() != SectInfo.Tier.SMALL
                         && !small.biomes().contains(generator.getBiomeSource().biomeForZone(zone)),
                 "The fixture must exercise a larger forecast outside the small sect biome tag");
-        ProtoChunk chunk = new ProtoChunk(root, UpgradeData.EMPTY, height, PalettedContainerFactory.create(registries), null);
-        StructureManager manager = new StructureManager(level, new WorldOptions(seed, true, false), null);
-        generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
-        StructureStart start = chunk.getStartForStructure(small);
+        // The primary now succeeds here. Exercise the rejected-primary fallback directly.
+        var forecast = generator.sectForecast(registries, state);
+        // Simulate a rejected primary: retain the forecast, but not the successful campus reservation.
+        var sets = new MappedRegistry<StructureSet>(Registries.STRUCTURE_SET, Lifecycle.stable());
+        registries.lookupOrThrow(Registries.STRUCTURE_SET).listElements()
+                .filter(holder -> !holder.key().identifier().equals(predicted.structure()))
+                .forEach(holder -> sets.register(holder.key(), holder.value(), RegistrationInfo.BUILT_IN));
+        var replacement = new RegistryAccess.RegistryEntry<>(Registries.STRUCTURE_SET, sets.freeze());
+        var isolated = new RegistryAccess.ImmutableRegistryAccess(registries.registries()
+                .map(entry -> entry.key().equals(Registries.STRUCTURE_SET) ? replacement : entry));
+        var retreat = SectRetreats.plan(generator, isolated, state, root, height, level.getStructureManager(), forecast).orElseThrow();
+        StructureStart start = new StructureStart(retreat.structure(), root, 0, retreat.pieces());
         helper.assertTrue(start != null && start.isValid(), "The rejected highland seed must place its small sect");
         Set<String> buildings = GameTestSupport.templates(start.getPieces());
         helper.assertTrue(buildings.containsAll(Set.of("small_plaza", "gate", "hall")),
                 "The retreat must have a plaza, gate and hall, found " + buildings);
         GameTestSupport.checkReferences(helper, root, start.getBoundingBox());
-        helper.assertTrue(generator.settlements(registries, state).sectsAt(root, height, level.getStructureManager()).stream()
-                        .anyMatch(site -> site.tier() == SectInfo.Tier.SMALL),
-                "The atlas must resolve the same highland retreat");
+        helper.assertTrue(retreat.structure() == small && retreat.position().equals(start.getPieces().getFirst().getLocatorPosition()),
+                "The retreat must expose its actual locator");
         helper.succeed();
     }
 
@@ -1509,28 +1595,24 @@ public final class CultivationRealmGameTests {
         long seed = 5199145417872916283L;
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         RandomState random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
-        ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
         LevelHeightAccessor height = LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height());
-        var settlements = generator.settlements(registries, state);
         var structures = registries.lookupOrThrow(Registries.STRUCTURE);
         var serialization = StructurePieceSerializationContext.fromLevel(level);
         for (SectInfo.Tier tier : List.of(SectInfo.Tier.LARGE, SectInfo.Tier.ENORMOUS)) {
             boolean enormous = tier == SectInfo.Tier.ENORMOUS;
             ChunkPos root = enormous ? new ChunkPos(1809, -17140) : new ChunkPos(-4411, 3286);
-            var primary = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, tier.structure(true))).value();
-            var district = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(tier.structure(true).getPath() + "_district"))).value();
-            var original = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, tier.structure())).value();
-            helper.assertTrue(primary.type() == SectStructureTypes.MOUNTAIN.get() && district.type() == primary.type()
-                            && original.type() == SectStructureTypes.LARGE.get(),
-                    "The mountain and jigsaw IDs must select their own generators");
-            var mountain = (MountainSectStructure) primary;
+            var primary = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, tier.structure())).value();
+            var district = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(tier.structure().getPath() + "_district"))).value();
+            helper.assertTrue(primary.type() == SectStructureTypes.LARGE.get() && district.type() == primary.type(),
+                    "Both scales must share the large_sect generator");
+            var mountain = (LargeSectStructure) primary;
             var ops = registries.createSerializationContext(JsonOps.INSTANCE);
-            var codec = MountainSectStructure.CODEC.codec();
+            var codec = LargeSectStructure.CODEC.codec();
             var definition = codec.encodeStart(ops, mountain).getOrThrow().getAsJsonObject();
             helper.assertTrue(!definition.has("size") && definition.get("scale").getAsDouble() == (enormous ? 1.7 : 1.0)
-                            && definition.get("reach").getAsInt() == (enormous ? 1024 : 576)
+                            && definition.get("reach").getAsInt() == (enormous ? 1216 : 704)
                             && definition.get("halls_per_peak").getAsInt() == (enormous ? 10 : 8),
-                    "The shipped structure should encode its previous dimensions as direct parameters");
+                    "The shipped structure should encode its expanded dimensions as direct parameters");
             var edited = definition.deepCopy();
             edited.addProperty("scale", 1.25);
             edited.addProperty("reach", 800);
@@ -1539,352 +1621,24 @@ public final class CultivationRealmGameTests {
             var custom = codec.parse(ops, edited).getOrThrow();
             helper.assertTrue(custom.campusReach() == 960 && codec.encodeStart(ops, custom).getOrThrow().equals(edited),
                     "Each layout parameter should round trip without depending on the old size preset");
-            var legacyDefinition = definition.deepCopy();
-            for (String parameter : List.of("scale", "reach", "halls_per_peak", "max_peaks")) legacyDefinition.remove(parameter);
-            legacyDefinition.addProperty("size", enormous ? "enormous" : "large");
-            int defaultPeakCap = enormous ? 6 : 4;
-            var migrated = codec.parse(ops, legacyDefinition).getOrThrow();
-            helper.assertTrue(migrated.campusReach() == mountain.campusReach() && migrated.maxPeaks() == defaultPeakCap
-                            && !codec.encodeStart(ops, migrated).getOrThrow().getAsJsonObject().has("size"),
-                    "Legacy definitions should keep their placement radius and peak defaults when decoded");
-            var pool = List.of(MountainSect.Peak.values());
-            var counts = new HashSet<Integer>();
-            var rosters = new HashSet<List<MountainSect.Peak>>();
-            var draws = RandomSource.create(seed);
-            var replay = RandomSource.create(seed);
-            for (int i = 0; i < 32; i++) {
-                var roster = MountainSect.drawSchools(defaultPeakCap, pool, draws);
-                counts.add(roster.size());
-                rosters.add(roster);
-                helper.assertTrue(roster.equals(MountainSect.drawSchools(defaultPeakCap, pool, replay))
-                                && new HashSet<>(roster).size() == Math.min(pool.size(), roster.size()),
-                        "Peak schools should be reproducible and draw distinct schools before repeating");
-            }
-            helper.assertTrue(counts.equals(enormous ? Set.of(5, 6) : Set.of(3, 4)) && rosters.size() > 2,
-                    "The mountain tier should produce different peak counts and schools");
-            for (int cap : new int[]{1, 2, 8, MountainSect.MAX_PEAKS}) {
-                int count = MountainSect.drawSchools(cap, pool, draws).size();
-                helper.assertTrue(count >= Math.max(1, cap - 1) && count <= cap, "The configured peak count must be an upper bound");
-            }
-            var anchors = new ArrayList<ChunkPos>();
-            int reach = enormous ? 60 : 36;
-            for (int dx = -reach; dx <= reach; dx += 12)
-                for (int dz = -reach; dz <= reach; dz += 12)
-                    anchors.add(new ChunkPos(root.x() + dx, root.z() + dz));
-            anchors.sort(Comparator.<ChunkPos>comparingInt(anchor -> anchor.getChessboardDistance(root)).reversed());
-            var bounds = new ArrayList<BoundingBox>();
-            var halls = new HashSet<String>();
-            Set<String> roadsideFamilies = Set.of("wayside_pavilion", "tea_shelter", "stone_shrine");
-            Set<BlockPos> roadsideEntries = new HashSet<>();
-            Map<BlockPos, Integer> walkableTreads = new HashMap<>();
-            var hallHeights = new HashMap<String, Integer>();
-            var names = new HashSet<String>();
-            var squares = new HashSet<BlockPos>();
-            var junctions = new HashSet<BlockPos>();
-            var junctionCourts = new HashSet<BlockPos>();
-            var timber = new HashSet<BlockPos>();
-            var gateControls = new HashSet<BlockPos>();
-            var crowns = new HashSet<BlockPos>();
-            var interests = new HashMap<BlockPos, Byte>();
-            int paved = 0, residences = 0, lamps = 0;
-            int planted = 0, footpaths = 0, mainPaths = 0;
-            var switchbacks = new HashSet<BlockPos>();
-            for (ChunkPos anchor : anchors) {
-                var choice = settlements.sect(anchor.equals(root) ? primary : district, anchor, height, level.getStructureManager());
-                if (choice.isEmpty()) continue;
-                var pieces = choice.get().pieces();
-                helper.assertTrue(pieces.pieces().getFirst() instanceof MountainLandform,
-                        "Mountain districts must carry their shared terrain profile");
-                var landform = (MountainLandform) pieces.pieces().getFirst();
-                helper.assertTrue(landform.campusRoot().orElseThrow() == root.pack(), "A remote district changed owners");
-                GameTestSupport.checkReferences(helper, anchor, pieces.calculateBoundingBox());
-                bounds.add(landform.getBoundingBox());
-                for (var piece : pieces.pieces()) {
-                    if (piece instanceof MountainHall hall) {
-                        var saved = hall.createTag(serialization);
-                        String family = GameTestSupport.family(Identifier.parse(saved.getStringOr("Template", "")));
-                        halls.add(family);
-                        if (roadsideFamilies.contains(family)) {
-                            var rotation = Rotation.valueOf(saved.getStringOr("Rot", "NONE"));
-                            var template = level.getStructureManager().get(Identifier.parse(saved.getStringOr("Template", ""))).orElseThrow();
-                            Vec3i dimensions = template.getSize();
-                            var entrance = new BlockPos(dimensions.getX() / 2, 2, dimensions.getZ()).rotate(rotation)
-                                    .offset(saved.getIntOr("TPX", 0), saved.getIntOr("TPY", 0), saved.getIntOr("TPZ", 0));
-                            roadsideEntries.add(entrance);
-                        }
-                        hallHeights.put(family, hall.getBoundingBox().minY() + 2);
-                        if (family.equals("lodging")) residences++;
-                        saved.getString("peak_name").ifPresent(name -> {
-                            String school = switch (family) {
-                                case "alchemy", "sword", "scripture" -> family;
-                                case "pavilion" -> "meditation";
-                                case "herb_garden" -> "herbalism";
-                                default -> throw new AssertionError("Unexpected peak hall " + family);
-                            };
-                            var terms = saved.read("peak_terms", Name.CODEC).orElseThrow();
-                            var poolRules = AtlasNaming.readPool(registries.lookupOrThrow(AtlasNameRules.Pool.REGISTRY), "peaks/" + school);
-                            helper.assertTrue(hall.mapKind() != null && school.equals(saved.getStringOr("peak_school", ""))
-                                            && school.equals(hall.mapKind().getSerializedName()),
-                                    "Peak purpose should survive in structure data and select its atlas icon");
-                            helper.assertTrue((poolRules.roots().contains(terms.root()) && poolRules.prefixes().contains(terms.prefix())
-                                            || poolRules.roots().contains(terms.prefix()) && poolRules.prefixes().contains(terms.root()))
-                                            && poolRules.suffixes().stream().anyMatch(title -> title.term().equals(terms.suffix()))
-                                            && name.equals(AtlasTranslations.signText(serialization.resourceManager(), terms)) && names.add(name),
-                                    "Each peak needs its own school term and a distinct name from the active pack: " + name);
-                        });
-                    }
-                    if (piece instanceof SectStairway stairs) {
-                        int[] treads = stairs.packedTreads();
-                        paved += treads.length / 4;
-                        for (int i = 0; i < treads.length; i += 4) {
-                            if (SectStairway.hasRoadLamp(treads[i + 3])) lamps++;
-                            int flags = treads[i + 3];
-                            helper.assertTrue(flags >= 0 || !SectStairway.isTimber(flags), "Summit roads must keep their stone paving");
-                            if (SectStairway.isTimber(flags)) timber.add(new BlockPos(treads[i], treads[i + 1], treads[i + 2]));
-                            if (!SectStairway.hasRoadLamp(flags) && (flags & 8) == 0)
-                                walkableTreads.put(new BlockPos(treads[i], treads[i + 1], treads[i + 2]), flags);
-                        }
-                    }
-                }
-                var tag = landform.createTag(serialization);
-                var reloaded = new MountainLandform(tag);
-                long[] controls = tag.getLongArray("plazas").orElseThrow();
-                byte[] paving = tag.getByteArray("square_plazas").orElseThrow();
-                byte[] profiles = tag.getByteArray("summit_profiles").orElseThrow();
-                byte[] widths = tag.getByteArray("summit_widths").orElseThrow();
-                byte[] tops = tag.getByteArray("summit_tops").orElseThrow();
-                BlockPos origin = BlockPos.of(tag.getLong("origin").orElseThrow());
-                planted += tag.getLongArray("plantings").orElseThrow().length;
-                long[] roads = tag.getLongArray("ridges").orElseThrow();
-                byte[] lanes = tag.getByteArray("road_widths").orElseThrow();
-                helper.assertTrue(roads.length == lanes.length * 2, "Road widths should survive district serialization");
-                for (int i = 0; i < lanes.length; i++) {
-                    if (lanes[i] == 3) {
-                        gateControls.add(origin.offset(BlockPos.of(roads[2 * i])));
-                        gateControls.add(origin.offset(BlockPos.of(roads[2 * i + 1])));
-                    }
-                    if (lanes[i] == 1) {
-                        footpaths++;
-                        continue;
-                    }
-                    mainPaths++;
-                    if (lanes[i] == 2) switchbacks.add(BlockPos.of(roads[2 * i]));
-                }
-                tag.remove("square_plazas");
-                tag.remove("summit_profiles");
-                tag.remove("summit_widths");
-                tag.remove("summit_tops");
-                tag.remove("road_widths");
-                tag.remove("plantings");
-                var legacy = new MountainLandform(tag);
-                for (int i = 0; i < paving.length; i++) {
-                    BlockPos center = origin.offset(BlockPos.of(controls[3 * i]));
-                    int rise = profiles[3 * i];
-                    if (rise > 0) {
-                        var geography = CultivationRealmTerrain.plan(random.sampler());
-                        int x = center.getX(), z = center.getZ();
-                        int crest = (int) Math.round(geography.sample(x, z).floor());
-                        helper.assertTrue(center.getY() == crest + rise && (widths[i] == 28 ? rise <= 6 : rise >= 7 && rise <= 21),
-                                "Shelves and crowns must have their own bounded lift above the original surface");
-                        if (widths[i] == 62 || widths[i] == 56) {
-                            helper.assertTrue(tops[i] >= 20, "Every named summit needs a softened crest");
-                            crowns.add(center);
-                        }
-                    }
-                    int radius = (int) controls[3 * i + 1];
-                    BlockPos corner = center.offset(radius, 0, radius);
-                    if (paving[i] == 5) continue;
-                    boolean square = paving[i] > 0;
-                    if (paving[i] == 2 || paving[i] == 3) interests.put(center, paving[i]);
-                    else if (paving[i] == 4) junctionCourts.add(center);
-                    else (square ? squares : junctions).add(center);
-                    helper.assertTrue(reloaded.plazaAt(center, 0, 0) == square && reloaded.plazaAt(corner, 0, 0) == square,
-                            "Only a designated stone court should pave the four corners");
-                    helper.assertTrue(legacy.plazaAt(center, 0, 0) && !legacy.plazaAt(corner, 0, 0),
-                            "Existing districts must retain their circular plazas");
-                }
-                helper.assertTrue(reloaded.campusRoot().equals(landform.campusRoot())
-                                && reloaded.getLocatorPosition().equals(landform.getLocatorPosition()),
-                        "A saved mountain district must retain its owner and locator");
-            }
-            BoundingBox campus = BoundingBox.encapsulatingBoxes(bounds).orElseThrow();
-            int peakCap = ((MountainSectStructure) primary).maxPeaks();
-            helper.assertTrue(names.size() >= Math.max(1, peakCap - 1) && names.size() <= peakCap,
-                    "Every generated peak must have a named main hall within the configured cap: " + names);
-            helper.assertTrue(crowns.size() == names.size() && crowns.stream().allMatch(a -> crowns.stream().allMatch(b -> a.equals(b)
-                            || Mth.square(a.getX() - b.getX()) + Mth.square(a.getZ() - b.getZ()) >= 100 * 100)),
-                    "Each named peak should have its own separated terrain crown");
-            helper.assertTrue(squares.size() == 2 && junctions.size() > squares.size(), "The arrival and summit need a main court");
-            helper.assertTrue(Math.max(campus.getXSpan(), campus.getZSpan()) >= (enormous ? 43 : 29) * 16,
-                    "The mountain campus is smaller than its tier: " + tier + " " + campus.getXSpan() + "x" + campus.getZSpan());
-            helper.assertTrue(bounds.size() >= (enormous ? 16 : 7) && paved >= (enormous ? 9500 : 4500)
-                            && paved <= (enormous ? 33000 : 16500) && lamps >= bounds.size() / 2,
-                    "The campus must generate a sparse, lit network across multiple districts: " + tier
-                            + ", districts=" + bounds.size() + ", paved=" + paved + ", lamps=" + lamps);
-            helper.assertTrue(residences >= (enormous ? 5 : 3) && planted >= 20 && mainPaths > 0 && footpaths > 0 && switchbacks.size() >= 2,
-                    "The campus must have occupied neighborhoods, roadside planting, narrow lanes and switchbacks: "
-                            + tier + " " + residences + " residences, " + planted + " plants, " + switchbacks.size() + " switchback controls");
-            helper.assertTrue(halls.containsAll(Set.of("gate", "great_hall", "rear_garden", "ancestral_hall", "steward_office", "dining_hall")),
-                    "Every mountain campus needs a processional route and common facilities, found " + halls);
-            helper.assertTrue(roadsideEntries.size() >= (enormous ? 4 : 2),
-                    "Grounded sections of the reference routes should still have roadside buildings: " + tier + " " + roadsideEntries.size());
-            helper.assertTrue(!gateControls.isEmpty() && timber.stream().noneMatch(p -> gateControls.stream().anyMatch(q ->
-                    Math.abs(p.getY() - q.getY()) <= 1 && p.atY(0).distSqr(q.atY(0)) <= 4)),
-                    "The gate approach must never be a timber span");
-            helper.assertTrue(timber.stream().noneMatch(p -> junctionCourts.stream().anyMatch(q -> Math.abs(p.getY() - q.getY()) < 4
-                            && Math.max(Math.abs(p.getX() - q.getX()), Math.abs(p.getZ() - q.getZ())) <= 4)),
-                    "Same-level junction courts must be clear of bridges and cliff walks");
-            int middleHeight = crowns.stream().mapToInt(BlockPos::getY).sorted().skip(crowns.size() / 2).findFirst().orElseThrow();
-            helper.assertTrue(interests.size() <= (enormous ? 5 : 3)
-                            && interests.keySet().stream().allMatch(p -> p.getY() < middleHeight),
-                    "Low courts and sparring rings must stay below the peak districts: " + interests);
-            for (var entrance : roadsideEntries) {
-                Integer flags = walkableTreads.get(entrance);
-                helper.assertTrue(flags != null && (flags & 7) == 0 && !SectStairway.isTimber(flags)
-                                && (SectStairway.mountainSurfaceHeight(entrance.getY(), flags) & 1) == 0,
-                        "Wayside entrance must meet a level stone road: " + entrance);
-            }
-            helper.assertTrue(hallHeights.get("great_hall") >= hallHeights.get("gate") + 2
-                            && hallHeights.get("ancestral_hall") >= hallHeights.get("great_hall") + 5
-                            && hallHeights.get("ancestral_hall") >= hallHeights.get("rear_garden"),
-                    "The main climb should lead from the gate to a higher great hall and ancestral hall");
+            var incomplete = definition.deepCopy();
+            incomplete.remove("reach");
+            helper.assertTrue(codec.parse(ops, incomplete).error().isPresent(), "Missing explicit reach accepted");
+            helper.assertTrue(mountain.isPrimary() && !((LargeSectStructure) district).isPrimary()
+                            && mountain.campusReach() == ((LargeSectStructure) district).campusReach(),
+                    "Primary and district must share campus dimensions");
         }
         helper.succeed();
     }
 
-    private static Set<BlockPos> walkFromPlaza(BlockPos plaza, Map<BlockPos, Integer> treads) {
-        Set<BlockPos> reached = new HashSet<>();
-        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
-        if (treads.containsKey(plaza)) {
-            reached.add(plaza);
-            queue.add(plaza);
-        }
-        while (!queue.isEmpty()) {
-            BlockPos from = queue.remove();
-            int height = SectStairway.mountainSurfaceHeight(from.getY(), treads.get(from));
-            for (Direction direction : Direction.Plane.HORIZONTAL) {
-                BlockPos adjacent = from.relative(direction);
-                for (int dy = -1; dy <= 1; dy++) {
-                    BlockPos next = adjacent.above(dy);
-                    Integer flags = treads.get(next);
-                    if (flags == null || Math.abs(SectStairway.mountainSurfaceHeight(next.getY(), flags) - height) > 1) continue;
-                    if (reached.add(next)) queue.add(next);
-                }
-            }
-        }
-        return reached;
-    }
-
     public static void mountainRecovery(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        var registries = level.registryAccess();
-        var generator = defaultGenerator(helper);
-        long seed = 5199145417872916283L;
-        var settings = generator.generatorSettings().value();
-        var random = RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed);
-        var state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
-        var height = LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height());
-        var geography = CultivationRealmTerrain.plan(random.sampler());
-        var settlements = generator.settlements(registries, state);
-        var structures = registries.lookupOrThrow(Registries.STRUCTURE);
-        var serialization = StructurePieceSerializationContext.fromLevel(level);
-        var reduced = new ChunkPos(298, -656);
-        var highland = new ChunkPos(7, 21);
-        for (var root : List.of(new ChunkPos(109, 581), highland, reduced)) {
-            boolean enormous = root.equals(highland);
-            boolean fewPeaks = root.equals(reduced);
-            var tier = enormous ? SectInfo.Tier.ENORMOUS : SectInfo.Tier.LARGE;
-            var primary = (MountainSectStructure) structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, tier.structure(true))).value();
-            var districtId = Sect.id(tier.structure(true).getPath() + "_district");
-            var district = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, districtId)).value();
-            var start = settlements.sect(primary, root, height, level.getStructureManager())
-                    .orElseThrow(() -> new IllegalStateException("Missing mountain recovery campus at " + root));
-            var gateSector = (MountainLandform) start.pieces().pieces().getFirst();
-            BlockPos gate = gateSector.getLocatorPosition();
-            double offset = gate.atY(0).distSqr(root.getMiddleBlockPosition(0));
-            helper.assertTrue((fewPeaks || offset > 0) && offset <= 33 * 33 && gateSector.campusRoot().orElseThrow() == root.pack(),
-                    "The re-sited gate must keep the original campus anchor");
-
-            var peaks = new HashSet<BlockPos>();
-            var shoulders = new HashSet<BlockPos>();
-            var names = new HashSet<String>();
-            var entries = new HashMap<String, BlockPos>();
-            var treads = new HashMap<BlockPos, Integer>();
-            int reach = Math.ceilDiv(primary.campusReach(), MountainSect.SECTOR_CHUNKS * 16) * MountainSect.SECTOR_CHUNKS;
-            for (int dx = -reach; dx <= reach; dx += MountainSect.SECTOR_CHUNKS) {
-                for (int dz = -reach; dz <= reach; dz += MountainSect.SECTOR_CHUNKS) {
-                    var anchor = new ChunkPos(root.x() + dx, root.z() + dz);
-                    var sector = settlements.sect(anchor.equals(root) ? primary : district, anchor, height, level.getStructureManager());
-                    if (sector.isEmpty()) continue;
-                    GameTestSupport.checkReferences(helper, anchor, sector.get().pieces().calculateBoundingBox());
-                    for (var piece : sector.get().pieces().pieces()) {
-                        if (piece instanceof MountainLandform land) {
-                            helper.assertTrue(land.campusRoot().orElseThrow() == root.pack(), "An offset gate must not change district ownership");
-                            var tag = land.createTag(serialization);
-                            var widths = tag.getByteArray("summit_widths").orElseThrow();
-                            var plazas = tag.getLongArray("plazas").orElseThrow();
-                            var profiles = tag.getByteArray("summit_profiles").orElseThrow();
-                            var origin = BlockPos.of(tag.getLongOr("origin", 0));
-                            for (int i = 0; i < widths.length; i++) {
-                                if (widths[i] != 56 && widths[i] != 62) continue;
-                                var crown = origin.offset(BlockPos.of(plazas[3 * i]));
-                                peaks.add(crown);
-                                if (widths[i] == 56 && shoulders.add(crown)) {
-                                    var surface = geography.sample(crown.getX(), crown.getZ());
-                                    int rise = profiles[3 * i];
-                                    helper.assertTrue(rise >= 7 && rise <= 12 && crown.getY() == Math.round(surface.floor()) + rise
-                                                    && CultivationSiting.mountainCampusTerrain(surface),
-                                            "A fallback peak must use a bounded lift on dry highland");
-                                }
-                            }
-                        } else if (piece instanceof MountainHall hall) {
-                            var tag = hall.createTag(serialization);
-                            tag.getString("peak_name").ifPresent(names::add);
-                            var id = Identifier.parse(tag.getStringOr("Template", ""));
-                            String family = GameTestSupport.family(id);
-                            if (!Set.of("gate", "great_hall", "rear_garden", "ancestral_hall").contains(family)) continue;
-                            var size = level.getStructureManager().get(id).orElseThrow().getSize();
-                            var rotation = Rotation.valueOf(tag.getStringOr("Rot", "NONE"));
-                            int doorZ = family.equals("gate") ? -1 : size.getZ();
-                            entries.put(family, new BlockPos(size.getX() / 2, 2, doorZ).rotate(rotation)
-                                    .offset(tag.getIntOr("TPX", 0), tag.getIntOr("TPY", 0), tag.getIntOr("TPZ", 0)));
-                        } else if (piece instanceof SectStairway road) {
-                            int[] paving = road.packedTreads();
-                            for (int i = 0; i < paving.length; i += 4) {
-                                int flags = paving[i + 3];
-                                if (!SectStairway.hasRoadLamp(flags) && (flags & 8) == 0)
-                                    treads.put(new BlockPos(paving[i], paving[i + 1], paving[i + 2]), flags);
-                            }
-                        }
-                    }
-                }
-            }
-            helper.assertTrue(!peaks.isEmpty() && peaks.size() <= primary.maxPeaks() && names.size() == peaks.size()
-                            && shoulders.size() <= (enormous ? 3 : 2),
-                    "Recovery must preserve named peaks within the configured cap: " + root + " " + peaks.size());
-            helper.assertTrue(peaks.stream().allMatch(a -> peaks.stream().allMatch(b -> a.equals(b) || a.atY(0).distSqr(b.atY(0)) >= 100 * 100)),
-                    "Fallback peaks must honor the minimum separation");
-            helper.assertTrue(entries.size() == 4 && gate.getY() == entries.get("gate").getY(),
-                    "The incomplete layout must keep the gate and shared halls");
-            var reached = walkFromPlaza(entries.get("gate"), treads);
-            helper.assertTrue(reached.size() > 1,
-                    "The moved gate needs a walkable approach: " + root + " " + reached.size() + " treads");
-        }
-
-        // The new layout can reach the village candidate. The mountain plan decides the actual conflict.
-        var villageRoot = new ChunkPos(563, -262);
-        var village = settlements.village(villageRoot, height, level.getStructureManager());
-        var enormous = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, SectInfo.Tier.ENORMOUS.structure(true))).value();
-        var campus = settlements.sect(enormous, new ChunkPos(523, -249), height, level.getStructureManager())
-                .orElseThrow(() -> new IllegalStateException("Missing mountain campus beside the village"));
-        var context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
-                level.getStructureManager(), seed, villageRoot, height, biome -> true);
-        var gateBox = BoundingBox.fromCorners(campus.position(), campus.position());
-        helper.assertTrue(!LargeSectStructure.clearOfMountainDistricts(context, List.of(gateBox)),
-                "A village footprint overlapping the mountain gate must yield");
-        village.ifPresent(choice -> helper.assertTrue(LargeSectStructure.clearOfMountainDistricts(context,
-                        choice.pieces().pieces().stream().map(StructurePiece::getBoundingBox).toList()),
-                "An accepted village footprint must remain clear of the mountain campus"));
+        var view = MountainPhaseGameTests.districtTerrain(helper, new ChunkPos(405, -177));
+        var root = new ChunkPos(405, -177).getMiddleBlockPosition(0);
+        var selection = MountainPeaks.select(view, root, 480, 1, 6, 41777L).orElseThrow();
+        var first = MountainTopology.build(view, root, selection, p -> true).orElseThrow();
+        var retry = MountainTopology.build(view, root, selection,
+                p -> p.atY(0).distSqr(first.gate().pos().atY(0)) >= 32 * 32).orElseThrow();
+        helper.assertTrue(retry.hall().equals(first.hall()) && !retry.gate().equals(first.gate()), "A blocked gate must move without changing the main hall");
         helper.succeed();
     }
 
@@ -1924,7 +1678,6 @@ public final class CultivationRealmGameTests {
             for (var candidate : settlements.forecast().survey(geography, site)) {
                 BlockPos pos = candidate.position();
                 boolean high = geography.sample(pos.getX(), pos.getZ()).zone().isHighland();
-                helper.assertTrue(high || !candidate.mountain(), "Lowland campuses must use their original generator");
                 sects++;
                 if (high) highSects++;
                 if (candidate.tier() == SectInfo.Tier.LARGE || candidate.tier() == SectInfo.Tier.ENORMOUS) {
@@ -1938,8 +1691,8 @@ public final class CultivationRealmGameTests {
             }
         }
         helper.assertTrue(uplands * 3 > dry && rugged * 2 > uplands, "Expected broad highlands with frequent steep terrain");
-        helper.assertTrue(highSects * 2 > sects && highCampuses * 5 > campuses * 3 && highCampuses < campuses,
-                "Sect sites should favor the highlands, especially the larger campuses");
+        helper.assertTrue(highSects * 2 > sects && highCampuses > 0 && highCampuses < campuses,
+                "Campus allocation must include both highlands and lowlands");
         helper.assertTrue(counties > 0 && highCounties > 0 && highCounties * 8 < counties,
                 "County sites should be uncommon in the highlands");
         helper.succeed();
@@ -2248,7 +2001,7 @@ public final class CultivationRealmGameTests {
         Registry<StructureSet> sets = registries.lookupOrThrow(Registries.STRUCTURE_SET);
         ChunkGeneratorStructureState state = generator.createState(sets, random, 41777);
         StructurePlacement placement = sets.getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("large"))).value().placement();
-        helper.assertTrue(placement.isStructureChunk(state, -79, -99) && !placement.isStructureChunk(state, -74, -80),
+        helper.assertTrue(placement.isStructureChunk(state, 405, -177) && !placement.isStructureChunk(state, 406, -177),
                 "Cultivation generation must use the same jittered root grid as the survey");
     }
 

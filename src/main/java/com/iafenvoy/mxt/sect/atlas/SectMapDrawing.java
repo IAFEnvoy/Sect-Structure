@@ -8,6 +8,7 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.levelgen.structure.*;
@@ -55,6 +56,16 @@ public final class SectMapDrawing {
                     if (index >= 0 && map.colors[index] != TIMBER)
                         map.colors[index] = SectStairway.isTimber(treads[i + 3]) ? TIMBER : ROAD;
                 }
+            } else if (piece instanceof MountainWorksPiece works && works.road()) {
+                for (var run : works.runs()) {
+                    int index = map.index(run.x(), run.z());
+                    if (index < 0 || map.colors[index] == TIMBER) continue;
+                    switch (run.material()) {
+                        case PAVING, PATH, INFILL, STAIRS_NORTH, STAIRS_SOUTH, STAIRS_WEST, STAIRS_EAST, LINING -> map.colors[index] = ROAD;
+                        case DECK -> map.colors[index] = TIMBER;
+                        default -> { }
+                    }
+                }
             } else if (piece instanceof PoolElementStructurePiece pool && pool.getElement() instanceof SinglePoolElement element) {
                 String path = element.getTemplateLocation().getPath();
                 if (path.startsWith("roads/")) map.fill(piece.getBoundingBox(), path.contains("bridge") ? TIMBER : ROAD);
@@ -62,10 +73,15 @@ public final class SectMapDrawing {
             }
         }
         var markers = new LinkedHashMap<BlockPos, SectMapMarker>();
-        for (var piece : pieces)
-            if (piece instanceof MountainLandform land)
-                for (var interest : land.mapInterests())
-                    if (markers.size() < SectMapMarker.LIMIT) markers.putIfAbsent(interest.position(), interest);
+        for (var piece : pieces) {
+            List<SectMapMarker> interests = switch (piece) {
+                case MountainLandform land -> land.mapInterests();
+                case MountainWorksPiece works -> works.mapInterests();
+                default -> List.of();
+            };
+            for (var interest : interests)
+                if (markers.size() < SectMapMarker.LIMIT) markers.putIfAbsent(interest.position(), interest);
+        }
         for (var piece : pieces) {
             String label = "";
             Kind kind = null;

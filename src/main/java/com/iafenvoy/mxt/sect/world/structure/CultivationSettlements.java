@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure;
 
+import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.api.SectInfo;
@@ -29,6 +30,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import java.time.Duration;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Resolves settlement starts from the seed and templates, without generating chunks.
@@ -41,8 +43,8 @@ public final class CultivationSettlements {
     private final SectForecast forecast;
     private final CountySiting countySites;
     private final CultivationLocate locate;
-    private final Cache<Key, Optional<Choice>> choices = CacheBuilder.newBuilder().maximumSize(1024).expireAfterAccess(Duration.ofMinutes(5)).build();
-    private final Cache<FallbackKey, Optional<Choice>> fallbacks = CacheBuilder.newBuilder().maximumSize(512).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<Key, Supplier<Optional<Choice>>> choices = CacheBuilder.newBuilder().maximumSize(1024).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private final Cache<FallbackKey, Supplier<Optional<Choice>>> fallbacks = CacheBuilder.newBuilder().maximumSize(512).expireAfterAccess(Duration.ofMinutes(5)).build();
 
     public CultivationSettlements(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
         this.generator = generator;
@@ -113,7 +115,7 @@ public final class CultivationSettlements {
 
     private Optional<Choice> fallback(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         if (!this.forecast.mayStartAt(root)) return Optional.empty();
-        return this.fallbacks.asMap().computeIfAbsent(new FallbackKey(root, height.getMinY(), height.getHeight(), templates), _ -> {
+        return this.fallbacks.asMap().computeIfAbsent(new FallbackKey(root, height.getMinY(), height.getHeight(), templates), _ -> Suppliers.memoize(() -> {
             for (Holder<StructureSet> set : this.sets) {
                 if (priority(set) == 2 || set.value().structures().stream().noneMatch(entry -> this.isPrimary(entry.structure().value())))
                     continue;
@@ -121,14 +123,10 @@ public final class CultivationSettlements {
                     return Optional.empty();
             }
             return SectRetreats.plan(this.generator, this.registries, this.state, root, height, templates, this.forecast);
-        });
+        })).get();
     }
 
-    public record PlannedSect(SectInfo.Tier tier, BlockPos position, boolean mountain) {
-        public PlannedSect(SectInfo.Tier tier, BlockPos position) {
-            this(tier, position, false);
-        }
-    }
+    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {}
 
     public List<PlannedSect> sectsAt(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         ArrayList<PlannedSect> found = new ArrayList<>();
@@ -137,11 +135,10 @@ public final class CultivationSettlements {
             if (priority(set) != 1 || set.value().structures().stream().noneMatch(entry -> this.isPrimary(entry.structure().value())))
                 continue;
             this.at(set, root, height, templates).filter(choice -> this.isPrimary(choice.structure())).ifPresent(choice -> {
-                boolean mountain = choice.structure() instanceof MountainSectStructure;
                 for (SectInfo.Tier tier : SectInfo.Tier.values())
-                    if (Objects.equals(tier.structure(mountain), registry.getKey(choice.structure()))) {
+                    if (Objects.equals(tier.structure(), registry.getKey(choice.structure()))) {
                         BlockPos position = choice.pieces().pieces().getFirst().getLocatorPosition().immutable();
-                        found.add(new PlannedSect(tier, position, mountain));
+                        found.add(new PlannedSect(tier, position));
                     }
             });
         }
@@ -179,7 +176,8 @@ public final class CultivationSettlements {
 
     private Optional<Choice> at(Holder<StructureSet> set, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         if (!set.value().placement().isStructureChunk(this.state, root.x(), root.z())) return Optional.empty();
-        return this.choices.asMap().computeIfAbsent(new Key(set.value(), root, height.getMinY(), height.getHeight(), templates), _ -> selectChoice(set.value(), this.state.getLevelSeed(), root, structure -> {
+        // Publish only the per-key supplier under the cache lock, never a running structure layout.
+        return this.choices.asMap().computeIfAbsent(new Key(set.value(), root, height.getMinY(), height.getHeight(), templates), _ -> Suppliers.memoize(() -> selectChoice(set.value(), this.state.getLevelSeed(), root, structure -> {
             Registry<Structure> registry = this.registries.lookupOrThrow(Registries.STRUCTURE);
             Identifier id = registry.getKey(structure);
             boolean localSect = structure instanceof SectJigsawStructure && (Objects.equals(SectInfo.Tier.SMALL.structure(), id) || Objects.equals(SectInfo.Tier.MEDIUM.structure(), id));
@@ -196,10 +194,10 @@ public final class CultivationSettlements {
                     : structure.findValidGenerationPoint(context);
             var selected = choice(structure, stub);
             if (set.is(BuiltinStructureSets.VILLAGES))
-                return selected.filter(village -> LargeSectStructure.clearOfMountainDistricts(context,
+                return selected.filter(village -> LargeSectStructure.clearOfCampuses(context,
                         village.pieces().pieces().stream().map(StructurePiece::getBoundingBox).toList()));
             return selected;
-        }));
+        }))).get();
     }
 
     private boolean plansSect(ChunkPos root, Identifier id) {

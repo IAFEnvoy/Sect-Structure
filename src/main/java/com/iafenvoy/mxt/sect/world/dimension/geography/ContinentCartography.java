@@ -1,5 +1,7 @@
 package com.iafenvoy.mxt.sect.world.dimension.geography;
 
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+
 /**
  * Two semantic bytes per pixel. Coast and domain ownership come from the same plan as chunk
  * generation.
@@ -21,15 +23,18 @@ public final class ContinentCartography {
         int reach = land.site.reach(), side = width / 2 + 1;
         double step = 4.0 * reach / width;
         float[] coast = new float[side * side];
-        for (int z = 0; z < side; z++)
+        for (int z = 0; z < side; z++) {
+            if ((z & 7) == 0) WorldgenPriority.checkpoint();
             for (int x = 0; x < side; x++)
                 coast[z * side + x] = (float) land.coast(x * step - reach, z * step - reach);
+        }
         // Bilinear interpolation is a convex average. All four corners are within a cell diagonal.
         double margin = land.mainland.errorWithin(step * Math.sqrt(2) + 2) + .02;
         double shelfLimit = -land.maxShallowSeaWidth() - margin;
         SeaEnvelope seas = land.seas.get();
         byte[] pixels = new byte[width * width * 2];
-        for (int z = 0; z < width; z++)
+        for (int z = 0; z < width; z++) {
+            if ((z & 3) == 0) WorldgenPriority.checkpoint();
             for (int x = 0; x < width; x++) {
                 int i = z / 2 * side + x / 2;
                 double tx = (x % 2 + .5) / 2, tz = (z % 2 + .5) / 2;
@@ -49,6 +54,7 @@ public final class ContinentCartography {
                     pixels[at + 1] = (byte) (domain.theme().ordinal() | relief);
                 }
             }
+        }
         drawWater(pixels, land.waters.get(), reach, width);
         // Rasterize islands only inside their own bounding boxes. Tiny islands keep a one-pixel
         // chart symbol.

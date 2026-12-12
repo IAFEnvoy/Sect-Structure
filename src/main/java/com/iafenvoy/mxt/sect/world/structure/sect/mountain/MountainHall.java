@@ -18,6 +18,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
@@ -31,6 +32,9 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.TemplateStructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessor;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorType;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.structure.templatesystem.JigsawReplacementProcessor;
 import net.minecraft.world.level.storage.TagValueInput;
@@ -38,16 +42,30 @@ import org.jspecify.annotations.Nullable;
 
 public final class MountainHall extends TemplateStructurePiece {
     private final @Nullable Name peakTerms;
+    private final boolean pregraded;
+    private final boolean separateFloor;
     private final @Nullable Peak peakSchool;
     private final String savedName;
 
+    public static MountainHall onPlatform(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation,
+                                          @Nullable Name peakTerms, @Nullable Peak peakSchool) {
+        return new MountainHall(templates, id, origin, rotation, peakTerms, peakSchool, true);
+    }
+
     MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms,
                  @Nullable Peak peakSchool) {
+        this(templates, id, origin, rotation, peakTerms, peakSchool, false);
+    }
+
+    private MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms,
+                 @Nullable Peak peakSchool, boolean pregraded) {
         super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), 0, templates, id, id.toString(),
                 settings(rotation), origin);
         this.peakTerms = peakTerms;
         this.peakSchool = peakSchool;
         this.savedName = "";
+        this.pregraded = pregraded;
+        this.separateFloor = pregraded;
     }
 
     public MountainHall(StructureTemplateManager templates, CompoundTag tag) {
@@ -56,6 +74,8 @@ public final class MountainHall extends TemplateStructurePiece {
         this.peakTerms = tag.read("peak_terms", Name.CODEC).orElse(null);
         this.peakSchool = tag.read("peak_school", Peak.CODEC).orElse(null);
         this.savedName = tag.getStringOr("peak_name", "");
+        this.pregraded = tag.getBooleanOr("pregraded", false);
+        this.separateFloor = tag.getBooleanOr("separate_floor", false);
     }
 
     private static StructurePlaceSettings settings(Rotation rotation) {
@@ -70,11 +90,43 @@ public final class MountainHall extends TemplateStructurePiece {
         String name = peakName(context.resourceManager());
         if (!name.isEmpty()) tag.putString("peak_name", name);
         tag.putString("Rot", this.placeSettings.getRotation().name());
+        if (this.pregraded) tag.putBoolean("pregraded", true);
+        if (this.separateFloor) tag.putBoolean("separate_floor", true);
     }
+
+    // Local layers 0 and 1 are ballast. Layer 2 also contains garden beds, ponds,
+    // lighting, timber interiors and jigsaw thresholds, not just exterior masonry.
+    private static final StructureProcessor SHELL = new StructureProcessor() {
+        @Override
+        public @Nullable StructureBlockInfo processBlock(LevelReader level, BlockPos origin, BlockPos pivot,
+                StructureBlockInfo original, StructureBlockInfo placed, StructurePlaceSettings settings) {
+            int y = original.pos().getY();
+            if (y < 2) return null;
+            var state = original.state();
+            if (y == 2 && (state.is(Blocks.ANDESITE) || state.is(Blocks.POLISHED_ANDESITE)
+                    || state.is(Blocks.STONE_BRICKS) || state.is(Blocks.SMOOTH_STONE))) return null;
+            return placed;
+        }
+
+        @Override
+        protected StructureProcessorType<?> getType() {
+            throw new UnsupportedOperationException("Local mountain shell processor");
+        }
+    };
 
     @Override
     public void postProcess(WorldGenLevel level, StructureManager manager, ChunkGenerator generator, RandomSource random,
                             BoundingBox bounds, ChunkPos chunk, BlockPos pivot) {
+        if (this.pregraded) {
+            StructureSnow.allowSnow(level, () -> {
+                var settings = this.placeSettings.copy().setBoundingBox(bounds);
+                if (this.separateFloor) settings.addProcessor(SHELL);
+                this.template.placeInWorld(level, this.templatePosition, pivot, settings, random, 2);
+                String label = label(level.getLevel().getServer().getResourceManager());
+                if (!label.isEmpty()) placeSign(level, bounds, label);
+            });
+            return;
+        }
         // Neighboring chunks can place portions of the same hall concurrently.
         StructureSnow.allowSnow(level, () -> {
             BlockPos.MutableBlockPos footing = new BlockPos.MutableBlockPos();
@@ -166,6 +218,8 @@ public final class MountainHall extends TemplateStructurePiece {
         };
         return switch (family) {
             case "great_hall" -> Kind.HALL;
+            case "training_yard" -> Kind.ARENA;
+            case "lodging", "tea_shelter", "wayside_pavilion", "stone_shrine" -> this.pregraded ? Kind.LANDMARK : null;
             case "ancestral_hall" -> Kind.ANCESTRAL;
             case "rear_garden" -> Kind.GARDEN;
             case "steward_office" -> Kind.STEWARD;

@@ -6,7 +6,6 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerChunkCache;
@@ -32,7 +31,6 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
     public static final int DISTRICT_OFFSET = 2;
     public static final int DEFAULT_EXPANSION_ITERATIONS = 1;
     public static final int MAIN_REACH = MAX_DISTRICT_SPACING * (MAIN_DISTRICT_COUNT - 1);
-    private static final int MAX_EXPANSION_ITERATIONS = 128;
     static final ResourceKey<Structure> DEFAULT_PRIMARY = ResourceKey.create(Registries.STRUCTURE, Sect.id("large"));
     public static final MapCodec<SectPlacement> CODEC = RecordCodecBuilder.<SectPlacement>mapCodec(i -> i.group(
             ResourceKey.codec(Registries.STRUCTURE).fieldOf("distinct").forGetter(SectPlacement::distinctStructure),
@@ -43,28 +41,17 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
             Codec.INT.optionalFieldOf("priority", 0).forGetter(SectPlacement::priority),
             Codec.intRange(1, 4096).optionalFieldOf("cultivation_spacing").forGetter(p -> p.cultivationSpacing)
     ).apply(i, SectPlacement::new)).validate(placement -> placement.spacing() > placement.separation() && placement.cultivationGrid.spacing() > placement.separation() ? DataResult.success(placement) : DataResult.error(() -> "Sect placement spacing must be greater than separation"));
-    public static final MapCodec<SectPlacement> DISTINCT_CODEC = Codec.intRange(0, MAX_EXPANSION_ITERATIONS)
-            .optionalFieldOf("max_expansion_iterations", DEFAULT_EXPANSION_ITERATIONS)
-            .xmap(SectPlacement::new, SectPlacement::maxExpansionIterations);
+    public static final MapCodec<SectPlacement> DISTINCT_CODEC = MapCodec.unit(() ->
+            new SectPlacement(null, 1, 0, 0, RandomSpreadType.LINEAR, 0, Optional.empty()));
 
     private final @Nullable ResourceKey<Structure> distinct;
-    private final int maxExpansionIterations;
     private final int priority;
     private final Optional<Integer> cultivationSpacing;
     final RandomSpreadStructurePlacement cultivationGrid;
 
-    private SectPlacement(int maxExpansionIterations) {
-        this(null, maxExpansionIterations, 1, 0, 0, RandomSpreadType.LINEAR, 0, Optional.empty());
-    }
-
     private SectPlacement(@Nullable ResourceKey<Structure> distinct, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority, Optional<Integer> cultivationSpacing) {
-        this(distinct, 0, spacing, separation, salt, spreadType, priority, cultivationSpacing);
-    }
-
-    private SectPlacement(@Nullable ResourceKey<Structure> distinct, int maxExpansionIterations, int spacing, int separation, int salt, RandomSpreadType spreadType, int priority, Optional<Integer> cultivationSpacing) {
         super(spacing, separation, spreadType, salt);
         this.distinct = distinct;
-        this.maxExpansionIterations = maxExpansionIterations;
         this.priority = priority;
         this.cultivationSpacing = cultivationSpacing;
         this.cultivationGrid = cultivationSpacing.map(integer -> new RandomSpreadStructurePlacement(integer, separation, spreadType, salt)).orElse(this);
@@ -79,10 +66,6 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
         return link == null ? this.spacing() : link.activeSpacing();
     }
 
-    public int maxExpansionIterations() {
-        return this.maxExpansionIterations;
-    }
-
     int priority() {
         return this.priority;
     }
@@ -93,10 +76,6 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
 
     public static int districtReach(int iterations) {
         return Math.max(MAIN_REACH, (iterations + 1) * MAX_DISTRICT_SPACING + DISTRICT_OFFSET);
-    }
-
-    int districtReachBlocks() {
-        return SectionPos.sectionToBlockCoord(districtReach(this.maxExpansionIterations));
     }
 
     public static List<ChunkPos> districtStarts(ServerLevel level, long seed, ChunkPos root) {
@@ -121,11 +100,5 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
         if (link == null) return false;
         ChunkPos chunk = new ChunkPos(x, z);
         return this.isDistrict() ? !link.candidateRoots(state.getLevelSeed(), chunk, true).isEmpty() : link.isCandidateRoot(state.getLevelSeed(), chunk);
-    }
-
-    boolean canReach(int dx, int dz) {
-        // A square's missing corner shares each coordinate with an already selected plaza.
-        int distance = Math.max(dx, dz);
-        return distance >= MIN_DISTRICT_SPACING && distance <= districtReach(this.maxExpansionIterations);
     }
 }

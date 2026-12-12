@@ -1,8 +1,11 @@
 {
   "type": "sect:large_sect",
-  "biomes": "#sect:has_structure/district",
+  "biomes": "#sect:has_structure/large",
   "step": "surface_structures",
   "spawn_overrides": {},
   "terrain_adaptation": "none",
-  "district": true
+  "district": true,
+  "scale": 1.7,
+  "reach": 1216,
+  "halls_per_peak": 10
 }
