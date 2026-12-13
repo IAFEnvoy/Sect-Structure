@@ -422,7 +422,9 @@ public final class MountainPhaseGameTests {
         Identifier marbleId = Identifier.fromNamespaceAndPath("ultramarine", "white_marble_railing");
         helper.assertTrue(!rails.isEmpty() && rails.stream().allMatch(r ->
                         BuiltInRegistries.BLOCK.getKey(r.state().getBlock()).equals(marbleId)),
-                "Main courtyard did not use white marble railings");
+                "Main courtyard did not use white marble railings: candidates=" + rails.size()
+                        + ", blocks=" + rails.stream().map(r -> BuiltInRegistries.BLOCK.getKey(r.state().getBlock())).distinct().toList()
+                        + ", peak work=" + plan.peaksUsed() + "/" + chosen.peakBudget());
         BooleanProperty up = BlockStateProperties.UP;
         helper.assertTrue(rails.stream().anyMatch(r -> r.state().getValue(up)) && rails.stream().anyMatch(r -> !r.state().getValue(up)),
                 "The courtyard needs both posts and uninterrupted railing panels");
@@ -1161,8 +1163,11 @@ public final class MountainPhaseGameTests {
         List<String> labels = pieces.stream().filter(MountainHall.class::isInstance).map(MountainHall.class::cast)
                 .filter(MountainHall::hasPeakName).map(h -> h.createTag(serialization).getStringOr("peak_name", "")).toList();
         boolean plains = mode.equals("plains");
-        helper.assertTrue(!labels.isEmpty() && labels.stream().allMatch(label -> label.endsWith(plains ? "部" : "峰")),
-                "Unexpected " + mode + " labels: " + labels);
+        // This plains start reaches three highland groups as well as two lowland groups.
+        long peaks = labels.stream().filter(label -> label.endsWith("峰")).count();
+        long departments = labels.stream().filter(label -> label.endsWith("部")).count();
+        helper.assertTrue(plains ? peaks == 3 && departments == 2 && labels.size() == 5
+                        : !labels.isEmpty() && peaks == labels.size(), "Unexpected " + mode + " labels: " + labels);
         if (plains) {
             HashMap<Long, Integer> levels = new HashMap<>();
             for (StructurePiece piece : pieces)

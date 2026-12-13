@@ -6,9 +6,9 @@ import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
-import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -36,10 +36,7 @@ public final class MountainCampus {
     private MountainCampus() {
     }
 
-    public static Optional<Plan> plan(Structure.GenerationContext context, ChunkPos root, double scale, int reach,
-                                      int hallsPerPeak, List<Identifier> schools, int maxPeaks, MountainRoadMaterials materials,
-                                      Predicate<BlockPos> validGate, Predicate<List<BoundingBox>> clear,
-                                      Identifier structure, Identifier dimension) {
+    public static Optional<Plan> plan(Structure.GenerationContext context, ChunkPos root, double scale, int reach, int hallsPerPeak, List<Identifier> schools, int maxPeaks, MountainRoadMaterials materials, Predicate<BlockPos> validGate, Predicate<List<BoundingBox>> clear, Identifier structure, Identifier dimension) {
         if (!(context.chunkGenerator() instanceof CultivationRealmChunkGenerator generator) || reach < 48)
             return Optional.empty();
         BlockPos center = root.getMiddleBlockPosition(0);
@@ -54,8 +51,7 @@ public final class MountainCampus {
         Pool commonPeakPool = AtlasNaming.readPoolEntry(vocabulary, "peaks");
         Name sectName = AtlasNameRules.drawSect(AtlasNaming.readPool(vocabulary, "sects"), context.seed(), dimension, structure, root);
         boolean rootFirst = (HashCommon.murmurHash3(seed ^ 0x6e4f1b2a9c7d5311L) & 1L) != 0;
-        int plannedPeaks = 1 + MountainSect.drawSchools(Math.max(1, maxPeaks - 1), schools, peakDefinitions, sectName,
-                RandomSource.create(seed ^ 0x2c98e372bb318f51L)).size();
+        int plannedPeaks = 1 + MountainSect.drawSchools(Math.max(1, maxPeaks - 1), schools, peakDefinitions, sectName, RandomSource.create(seed ^ 0x2c98e372bb318f51L)).size();
         List<Identifier> roster = MountainSect.drawSchools(maxPeaks, schools, peakDefinitions, sectName, RandomSource.create(seed));
         MountainProfile.split(0, "noise_grid");
         // If an ambitious plan cannot build every MAIN link or fits poorly near a
@@ -84,8 +80,7 @@ public final class MountainCampus {
                 rejected(root, attempt, "no suitable building group");
                 continue;
             }
-            MountainTopology.Network topology = MountainTopology.build(terrain, chosen, p -> rejectedGates.stream()
-                    .noneMatch(gate -> MountainPeaks.planarDistance(p, gate) < 32) && validGate.test(p)).orElse(null);
+            MountainTopology.Network topology = MountainTopology.build(terrain, chosen, p -> rejectedGates.stream().noneMatch(gate -> MountainPeaks.planarDistance(p, gate) < 32) && validGate.test(p)).orElse(null);
             MountainProfile.split(2, "topology");
             if (topology == null) {
                 rejected(root, attempt, "no valid campus gate");
@@ -167,8 +162,7 @@ public final class MountainCampus {
             Pieces buildingSector = b == null ? null : map.computeIfAbsent(owner(root, b.bounds().getCenter().getX(), b.bounds().getCenter().getZ()), ignored -> new Pieces());
             List<MountainWorks.Run> siteRuns = site.runs().stream()
                     .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !roadColumns.contains(ChunkPos.pack(run.x(), run.z())))
-                    .map(run -> (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.COURTYARD || run.material() == MountainWorks.Material.PLINTH)
-                            ? new MountainWorks.Run(run.x(), run.z(), run.low(), run.high(), run.material(), paving) : run).toList();
+                    .map(run -> (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.COURTYARD || run.material() == MountainWorks.Material.PLINTH) ? new MountainWorks.Run(run.x(), run.z(), run.low(), run.high(), run.material(), paving) : run).toList();
             for (MountainWorks.Run run : siteRuns) {
                 Pieces sector = b != null && b.bounds().intersects(run.x(), run.z(), run.x(), run.z()) ? buildingSector : map.computeIfAbsent(owner(root, run.x(), run.z()), ignored -> new Pieces());
                 (site.kind() == null ? sector.earth : sector.facilities).add(run.embedded());
@@ -176,7 +170,8 @@ public final class MountainCampus {
             if (b != null) {
                 Name name = null;
                 if (b.school() != null) {
-                    boolean flat = !terrain.mountainSite(site.node().pos().getX(), site.node().pos().getZ());
+                    BlockPos groupCenter = site.node().pos();
+                    boolean flat = !terrain.highland(groupCenter.getX(), groupCenter.getZ());
                     Pool pool = peakPool(commonPeakPool, peakDefinitions, b.school());
                     name = drawUniqueName(pool, random, flat, rootFirst, names, nameModifiers);
                     names.add(name);
@@ -224,8 +219,7 @@ public final class MountainCampus {
             // the primary piece beyond vanilla's eight-chunk structure reference radius.
             BlockPos locator = anchor.equals(owner(root, gate.getX(), gate.getZ())) ? gate : locate(anchor, sector);
             ArrayList<StructurePiece> pieces = new ArrayList<>();
-            pieces.add(new MountainWorksPiece(sector.earth, locator, OptionalLong.of(root.pack()), sector.interests, false,
-                    peakFit.share(sector.earth), anchor.equals(root) ? OptionalLong.of(gate.asLong()) : OptionalLong.empty()));
+            pieces.add(new MountainWorksPiece(sector.earth, locator, OptionalLong.of(root.pack()), sector.interests, false, peakFit.share(sector.earth), anchor.equals(root) ? OptionalLong.of(gate.asLong()) : OptionalLong.empty()));
             if (!sector.facilities.isEmpty())
                 pieces.add(new MountainWorksPiece(sector.facilities, null, OptionalLong.empty(), List.of(), false, facilityFit.share(sector.facilities)));
             if (!sector.retaining.isEmpty()) pieces.add(new MountainWorksPiece(sector.retaining));
