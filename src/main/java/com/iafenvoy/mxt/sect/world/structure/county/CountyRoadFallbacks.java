@@ -503,10 +503,10 @@ public final class CountyRoadFallbacks {
     }
 
     public static Optional<SectStairway.Route> mountainSectSwitchback(BlockPos from, BlockPos to, Ground terrain,
-                                                                    Predicate<BlockPos> clear) {
+                                                                      Predicate<BlockPos> clear) {
         Predicate<BlockPos> dry = point -> clear.test(point) && terrain.waterDepth(point.getX(), point.getZ()) == 0;
         return switchback(from, to, dry, points -> {
-            var controls = CountyRoadCurves.openCorners(points);
+            List<BlockPos> controls = CountyRoadCurves.openCorners(points);
             return controls.isEmpty() ? Optional.empty() : SectStairway.fitMountainSectSwitchback(CountyRoadCurves.round(controls), terrain, dry);
         });
     }
@@ -524,7 +524,7 @@ public final class CountyRoadFallbacks {
                 BlockPos middle = from.relative(forward, axial / 2);
                 List<BlockPos> traverses = List.of(from, lower, lower.relative(side, width), middle.relative(side, width), middle.relative(side, lateral - width), upper.relative(side, -width), upper, to);
                 if (Math.abs(lateral - 2 * width) >= 8 && surveySwitchback(traverses, dry)) {
-                    var fitted = fit.apply(traverses);
+                    Optional<T> fitted = fit.apply(traverses);
                     if (fitted.isPresent()) return fitted;
                 }
             }
@@ -538,7 +538,7 @@ public final class CountyRoadFallbacks {
                 }
                 points.add(to);
                 if (!surveySwitchback(points, dry)) continue;
-                var switchback = fit.apply(points);
+                Optional<T> switchback = fit.apply(points);
                 if (switchback.isPresent()) return switchback;
             }
         }

@@ -10,7 +10,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-/** Share immutable results, not atlas work in progress. No planner runs under a cache segment lock. */
+/**
+ * Share immutable results, not atlas work in progress. No planner runs under a cache segment lock.
+ */
 public final class PlanningCache<K, V> {
     private final Cache<K, V> ready;
     private final ConcurrentHashMap<K, Supplier<V>> generating = new ConcurrentHashMap<>();
@@ -27,7 +29,7 @@ public final class PlanningCache<K, V> {
         V hit = this.ready.getIfPresent(key);
         if (hit != null) return hit;
         if (WorldgenPriority.surveying()) return this.publish(key, plan.apply(key));
-        var job = this.generating.computeIfAbsent(key, k -> Suppliers.memoize(() -> {
+        Supplier<V> job = this.generating.computeIfAbsent(key, k -> Suppliers.memoize(() -> {
             V raced = this.ready.getIfPresent(k);
             return raced != null ? raced : this.publish(k, plan.apply(k));
         }));

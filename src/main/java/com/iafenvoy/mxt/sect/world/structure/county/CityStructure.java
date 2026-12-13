@@ -16,6 +16,7 @@ import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
@@ -76,7 +77,7 @@ public final class CityStructure extends Structure {
         if (context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm && realm.countyRoadMaxDistance() > 0) {
             ChunkPos root = context.chunkPos();
             CultivationRealmPlan.Site continent = CultivationRealmTerrain.plan(context.randomState().sampler()).siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
-            var county = CountyRoads.county(context.registryAccess());
+            Holder<Structure> county = CountyRoads.county(context.registryAccess());
             if (continent != null && county != null)
                 roads = CountyRoads.gateBearings(realm.settlements(context.registryAccess(), state).countySites().survey(county, continent),
                         root.pack(), realm.countyRoadMaxDistance(), realm.countyRoadCandidateLimit());

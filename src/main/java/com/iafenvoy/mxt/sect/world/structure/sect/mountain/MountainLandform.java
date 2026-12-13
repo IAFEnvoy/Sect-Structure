@@ -4,25 +4,33 @@ import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectJigsawStructure;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
 
 public final class MountainLandform extends StructurePiece {
@@ -66,8 +74,8 @@ public final class MountainLandform extends StructurePiece {
         this.origin = tag.getLong("origin").map(BlockPos::of).orElseGet(() ->
                 new BlockPos(this.boundingBox.minX() + 120, this.boundingBox.minY() + 56, this.boundingBox.minZ() + 120));
         this.locator = tag.getLong("locator").map(BlockPos::of).orElseGet(() -> {
-            var gate = terraces.getFirst();
-            return origin.offset((gate.x0() + gate.x1()) / 2, gate.deck(), (gate.z0() + gate.z1()) / 2);
+            MountainShape.Terrace gate = terraces.getFirst();
+            return this.origin.offset((gate.x0() + gate.x1()) / 2, gate.deck(), (gate.z0() + gate.z1()) / 2);
         });
         this.campusRoot = tag.getLong("campus_root").map(OptionalLong::of).orElseGet(OptionalLong::empty);
         List<MountainShape.Plaza> plazas = new ArrayList<>();
@@ -94,19 +102,19 @@ public final class MountainLandform extends StructurePiece {
                     i / 3 < tops.length ? Math.clamp(tops[i / 3], 0, 36) : 0));
         tag.getLong("plaza").ifPresent(plaza -> plazas.add(new MountainShape.Plaza(BlockPos.of(plaza), 9, 5, MountainShape.Paving.LEGACY_ROUND)));
         this.shape = new MountainShape(List.copyOf(terraces), List.copyOf(spans), List.copyOf(plazas), tag.getBooleanOr("natural_slopes", false));
-        this.plantings = java.util.Arrays.stream(tag.getLongArray("plantings").orElseGet(() -> new long[0]))
+        this.plantings = Arrays.stream(tag.getLongArray("plantings").orElseGet(() -> new long[0]))
                 .mapToObj(MountainPlanting::unpack).toList();
     }
 
     @Override
-    protected void addAdditionalSaveData(StructurePieceSerializationContext context, CompoundTag tag) {
+    protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, CompoundTag tag) {
         tag.putLong("origin", this.origin.asLong());
-        tag.putBoolean("natural_slopes", shape.naturalSlopes());
+        tag.putBoolean("natural_slopes", this.shape.naturalSlopes());
         tag.putLong("locator", this.locator.asLong());
         this.campusRoot.ifPresent(root -> tag.putLong("campus_root", root));
-        int[] pads = new int[shape.terraces().size() * 5];
+        int[] pads = new int[this.shape.terraces().size() * 5];
         int i = 0;
-        for (var pad : shape.terraces()) {
+        for (MountainShape.Terrace pad : this.shape.terraces()) {
             pads[i++] = pad.x0();
             pads[i++] = pad.z0();
             pads[i++] = pad.x1();
@@ -114,10 +122,10 @@ public final class MountainLandform extends StructurePiece {
             pads[i++] = pad.deck();
         }
         tag.putIntArray("terraces", pads);
-        long[] paths = new long[shape.spans().size() * 2];
-        byte[] pathsWidths = new byte[shape.spans().size()];
+        long[] paths = new long[this.shape.spans().size() * 2];
+        byte[] pathsWidths = new byte[this.shape.spans().size()];
         i = 0;
-        for (var span : shape.spans()) {
+        for (MountainShape.Span span : this.shape.spans()) {
             pathsWidths[i / 2] = switch (span.width) {
                 case MAIN -> 0;
                 case FOOTPATH -> 1;
@@ -129,13 +137,13 @@ public final class MountainLandform extends StructurePiece {
         }
         tag.putLongArray("ridges", paths);
         tag.putByteArray("road_widths", pathsWidths);
-        long[] plazas = new long[shape.plazas().size() * 3];
-        byte[] paving = new byte[shape.plazas().size()];
+        long[] plazas = new long[this.shape.plazas().size() * 3];
+        byte[] paving = new byte[this.shape.plazas().size()];
         byte[] summits = new byte[plazas.length];
         byte[] widths = new byte[paving.length];
         byte[] tops = new byte[paving.length];
         i = 0;
-        for (var plaza : shape.plazas()) {
+        for (MountainShape.Plaza plaza : this.shape.plazas()) {
             summits[i] = (byte) plaza.summitRise();
             summits[i + 1] = (byte) plaza.ridgeX();
             summits[i + 2] = (byte) plaza.ridgeZ();
@@ -164,7 +172,7 @@ public final class MountainLandform extends StructurePiece {
     }
 
     @Override
-    public BlockPos getLocatorPosition() {
+    public @NonNull BlockPos getLocatorPosition() {
         return this.locator;
     }
 
@@ -177,32 +185,35 @@ public final class MountainLandform extends StructurePiece {
     }
 
     public List<SectMapMarker> mapInterests() {
-        return shape.plazas().stream().filter(plaza -> plaza.paving().lowInterest() || plaza.paving() == MountainShape.Paving.OUTER_COURT)
-                .map(plaza -> new SectMapMarker(origin.offset(plaza.center()), plaza.paving() == MountainShape.Paving.ARENA
+        return this.shape.plazas().stream().filter(plaza -> plaza.paving().lowInterest() || plaza.paving() == MountainShape.Paving.OUTER_COURT)
+                .map(plaza -> new SectMapMarker(this.origin.offset(plaza.center()), plaza.paving() == MountainShape.Paving.ARENA
                         ? SectMapMarker.Kind.ARENA : SectMapMarker.Kind.COURT, plaza.paving() == MountainShape.Paving.OUTER_COURT ? "外门广场" : ""))
                 .filter(marker -> this.boundingBox.isInside(marker.position())).toList();
     }
 
-    /** Returns the planned surface elevation. The minimum integer marks a paved plaza. */
+    /**
+     * Returns the planned surface elevation. The minimum integer marks a paved plaza.
+     */
     public int mapSurface(int worldX, int worldZ, int naturalY) {
-        int x = worldX - origin.getX(), z = worldZ - origin.getZ();
-        for (var plaza : shape.plazas())
+        int x = worldX - this.origin.getX(), z = worldZ - this.origin.getZ();
+        for (MountainShape.Plaza plaza : this.shape.plazas())
             if (plaza.paving().stoneCourt()
                     && plaza.paved(x - plaza.center().getX(), z - plaza.center().getZ())) return Integer.MIN_VALUE;
-        return origin.getY() + shape.height(x, z, shape.naturalSlopes() ? naturalY - origin.getY() : 0);
+        return this.origin.getY() + this.shape.height(x, z, this.shape.naturalSlopes() ? naturalY - this.origin.getY() : 0);
     }
 
     public boolean plazaAt(BlockPos pos, int blocksAbove, int blocksBelow) {
-        int x = pos.getX() - origin.getX(), z = pos.getZ() - origin.getZ(), y = pos.getY() - origin.getY();
-        return shape.plazas().stream().anyMatch(plaza -> plaza.paving().stoneCourt()
+        int x = pos.getX() - this.origin.getX(), z = pos.getZ() - this.origin.getZ(), y = pos.getY() - this.origin.getY();
+        return this.shape.plazas().stream().anyMatch(plaza -> plaza.paving().stoneCourt()
                 && y >= plaza.center().getY() - blocksBelow
                 && y <= plaza.center().getY() + blocksAbove && plaza.paved(x - plaza.center().getX(), z - plaza.center().getZ()));
     }
 
     public static void beforeSurface(ChunkAccess chunk, StructureManager structures) {
         ChunkPos pos = chunk.getPos();
-        for (var entry : chunk.getAllReferences().entrySet()) {
-            if (!(entry.getKey() instanceof LargeSectStructure || entry.getKey() instanceof SectJigsawStructure)) continue;
+        for (Map.Entry<Structure, LongSet> entry : chunk.getAllReferences().entrySet()) {
+            if (!(entry.getKey() instanceof LargeSectStructure || entry.getKey() instanceof SectJigsawStructure))
+                continue;
             structures.fillStartsForStructure(entry.getKey(), entry.getValue(), start -> {
                 if (!start.getPieces().isEmpty() && start.getPieces().getFirst() instanceof MountainLandform mountain
                         && mountain.boundingBox.intersects(pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()))
@@ -214,17 +225,17 @@ public final class MountainLandform extends StructurePiece {
     private void sculpt(ChunkAccess chunk, boolean surfaced) {
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         ChunkPos pos = chunk.getPos();
-        var heightmap = surfaced ? Heightmap.Types.WORLD_SURFACE : Heightmap.Types.WORLD_SURFACE_WG;
-        int minX = Math.max(pos.getMinBlockX(), boundingBox.minX()), maxX = Math.min(pos.getMaxBlockX(), boundingBox.maxX());
-        int minZ = Math.max(pos.getMinBlockZ(), boundingBox.minZ()), maxZ = Math.min(pos.getMaxBlockZ(), boundingBox.maxZ());
-        var local = MountainShape.area(minX - origin.getX(), minZ - origin.getZ(), maxX - origin.getX(), maxZ - origin.getZ());
+        Heightmap.Types heightmap = surfaced ? Heightmap.Types.WORLD_SURFACE : Heightmap.Types.WORLD_SURFACE_WG;
+        int minX = Math.max(pos.getMinBlockX(), this.boundingBox.minX()), maxX = Math.min(pos.getMaxBlockX(), this.boundingBox.maxX());
+        int minZ = Math.max(pos.getMinBlockZ(), this.boundingBox.minZ()), maxZ = Math.min(pos.getMaxBlockZ(), this.boundingBox.maxZ());
+        BoundingBox local = MountainShape.area(minX - this.origin.getX(), minZ - this.origin.getZ(), maxX - this.origin.getX(), maxZ - this.origin.getZ());
         MountainShape profile = this.shape.in(local);
         if (profile.terraces().isEmpty() && profile.spans().isEmpty() && profile.plazas().isEmpty()) return;
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
                 int original = chunk.getHeight(heightmap, x & 15, z & 15);
                 if (!chunk.getFluidState(cursor.set(x, original, z)).isEmpty()) continue;
-                int target = Math.clamp(origin.getY() + profile.height(x - origin.getX(), z - origin.getZ(), original - origin.getY()),
+                int target = Math.clamp(this.origin.getY() + profile.height(x - this.origin.getX(), z - this.origin.getZ(), original - this.origin.getY()),
                         chunk.getMinY(), chunk.getMaxY());
                 for (int y = original + 1; y <= target; y++)
                     chunk.setBlockState(cursor.set(x, y, z), Blocks.STONE.defaultBlockState(), 0);
@@ -237,29 +248,29 @@ public final class MountainLandform extends StructurePiece {
     }
 
     @Override
-    public void postProcess(WorldGenLevel level, StructureManager manager, ChunkGenerator generator, RandomSource random,
-                            BoundingBox bounds, ChunkPos chunk, BlockPos pivot) {
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
+                            @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
         // Manual placement works on finished chunks. Natural starts have already shaped their stone during surfacing.
         if (level instanceof ServerLevel server) this.sculpt(server.getChunk(chunk.x(), chunk.z()), true);
-        for (var plaza : shape.plazas()) {
-            if (plaza.paving() == MountainShape.Paving.HERB_FIELD) plantField(level, bounds, plaza);
-            else if (plaza.paving() != MountainShape.Paving.NONE) pave(level, bounds, plaza);
+        for (MountainShape.Plaza plaza : this.shape.plazas()) {
+            if (plaza.paving() == MountainShape.Paving.HERB_FIELD) this.plantField(level, bounds, plaza);
+            else if (plaza.paving() != MountainShape.Paving.NONE) this.pave(level, bounds, plaza);
         }
-        for (var planting : this.plantings) planting.place(level, bounds, origin);
+        for (MountainPlanting planting : this.plantings) planting.place(level, bounds, this.origin);
     }
 
     private void plantField(WorldGenLevel level, BoundingBox bounds, MountainShape.Plaza field) {
-        BlockPos center = origin.offset(field.center());
+        BlockPos center = this.origin.offset(field.center());
         int radius = field.radius();
         boolean eastWest = (center.asLong() & 1) == 0;
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
-                var tile = center.offset(x, 0, z);
+                BlockPos tile = center.offset(x, 0, z);
                 if (!bounds.isInside(tile)) continue;
                 int row = eastWest ? z : x;
                 boolean rim = Math.max(Math.abs(x), Math.abs(z)) == radius;
-                long random = net.minecraft.util.Mth.getSeed(tile) ^ level.getSeed();
-                var soil = rim ? Blocks.GRASS_BLOCK.defaultBlockState()
+                long random = Mth.getSeed(tile) ^ level.getSeed();
+                BlockState soil = rim ? Blocks.GRASS_BLOCK.defaultBlockState()
                         : row == 0 ? Blocks.WATER.defaultBlockState()
                         : Math.abs(row) == 3 ? Blocks.DIRT_PATH.defaultBlockState()
                         : Blocks.FARMLAND.defaultBlockState().setValue(BlockStateProperties.MOISTURE, 7);
@@ -268,16 +279,17 @@ public final class MountainLandform extends StructurePiece {
                         ? (Math.abs(row) % 2 == 0 ? Blocks.CARROTS : Blocks.WHEAT).defaultBlockState()
                         .setValue(CropBlock.AGE, 2 + (int) (random & 3)) : Blocks.AIR.defaultBlockState(), 2);
                 for (int y = 2; y <= 3; y++)
-                    if (!level.isEmptyBlock(tile.above(y))) level.setBlock(tile.above(y), Blocks.AIR.defaultBlockState(), 2);
+                    if (!level.isEmptyBlock(tile.above(y)))
+                        level.setBlock(tile.above(y), Blocks.AIR.defaultBlockState(), 2);
             }
         }
     }
 
     private void pave(WorldGenLevel level, BoundingBox bounds, MountainShape.Plaza plaza) {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        int minX = Math.max(bounds.minX(), boundingBox.minX()), maxX = Math.min(bounds.maxX(), boundingBox.maxX());
-        int minZ = Math.max(bounds.minZ(), boundingBox.minZ()), maxZ = Math.min(bounds.maxZ(), boundingBox.maxZ());
-        BlockPos center = origin.offset(plaza.center());
+        int minX = Math.max(bounds.minX(), this.boundingBox.minX()), maxX = Math.min(bounds.maxX(), this.boundingBox.maxX());
+        int minZ = Math.max(bounds.minZ(), this.boundingBox.minZ()), maxZ = Math.min(bounds.maxZ(), this.boundingBox.maxZ());
+        BlockPos center = this.origin.offset(plaza.center());
         int radius = plaza.radius(), y = center.getY();
         for (int x = Math.max(minX, center.getX() - radius); x <= Math.min(maxX, center.getX() + radius); x++) {
             for (int z = Math.max(minZ, center.getZ() - radius); z <= Math.min(maxZ, center.getZ() + radius); z++) {
@@ -285,12 +297,13 @@ public final class MountainLandform extends StructurePiece {
                 if (!plaza.paved(dx, dz)) continue;
                 boolean rim = plaza.paving() != MountainShape.Paving.LEGACY_ROUND ? Math.max(Math.abs(dx), Math.abs(dz)) == radius
                         : d > (radius - 1) * (radius - 1);
-                var paving = plaza.paving() == MountainShape.Paving.ARENA ? arenaPaving(dx, dz, radius, rim) : rim ? Blocks.STONE_BRICKS
+                Block paving = plaza.paving() == MountainShape.Paving.ARENA ? arenaPaving(dx, dz, radius, rim) : rim ? Blocks.STONE_BRICKS
                         : Math.abs(dx) + Math.abs(dz) == radius / 2 ? Blocks.CHISELED_STONE_BRICKS
                         : d <= 2 ? Blocks.SMOOTH_STONE : Blocks.POLISHED_ANDESITE;
                 level.setBlock(pos.set(x, y, z), paving.defaultBlockState(), 2);
                 for (int clear = 1; clear <= 3; clear++)
-                    if (!level.isEmptyBlock(pos.set(x, y + clear, z))) level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+                    if (!level.isEmptyBlock(pos.set(x, y + clear, z)))
+                        level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
             }
         }
         int inset = Math.max(2, radius - 2);
@@ -298,8 +311,8 @@ public final class MountainLandform extends StructurePiece {
             for (int dz : new int[]{-inset, inset}) {
                 int x = center.getX() + dx, z = center.getZ() + dz;
                 if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
-                int u = x - origin.getX(), v = z - origin.getZ();
-                if (shape.spans().stream().anyMatch(span -> span.near(u, v, 5)
+                int u = x - this.origin.getX(), v = z - this.origin.getZ();
+                if (this.shape.spans().stream().anyMatch(span -> span.near(u, v, 5)
                         && span.distanceSquared(u, v, span.fraction(u, v)) < 25)) continue;
                 level.setBlock(pos.set(x, y + 1, z), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), 2);
                 level.setBlock(pos.set(x, y + 2, z), Blocks.LANTERN.defaultBlockState(), 2);
@@ -307,7 +320,7 @@ public final class MountainLandform extends StructurePiece {
         }
     }
 
-    private static net.minecraft.world.level.block.Block arenaPaving(int x, int z, int radius, boolean rim) {
+    private static Block arenaPaving(int x, int z, int radius, boolean rim) {
         if (rim) return Blocks.POLISHED_DEEPSLATE;
         int distance = Math.max(Math.abs(x), Math.abs(z));
         if (distance == radius - 2 || distance <= 1) return Blocks.RED_TERRACOTTA;

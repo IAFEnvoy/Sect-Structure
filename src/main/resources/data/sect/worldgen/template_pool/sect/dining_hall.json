@@ -1,0 +1,77 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/dining_hall_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 3,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/dining_hall_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/dining_hall_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 2,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/dining_hall_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/campus_dining_hall_1",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/campus_dining_hall_2",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/campus_dining_hall_3",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "sect:sect/facilities/campus_dining_hall_4",
+        "projection": "rigid",
+        "processors": "sect:weathered_paving"
+      }
+    }
+  ]
+}

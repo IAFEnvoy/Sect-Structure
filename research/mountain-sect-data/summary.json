@@ -1,0 +1,191 @@
+{
+  "seed": "5199145417872916283",
+  "baseline": {
+    "fixture": {
+      "grid_origin_xz": [
+        -296,
+        -72
+      ],
+      "grid_xz_samples": [
+        209,
+        209
+      ],
+      "blocks_per_sample": 4,
+      "peak_candidates": 51,
+      "selected_peaks": 5,
+      "topology_nodes": 6,
+      "topology_edges": 8,
+      "eligible_shelves": 291,
+      "planned_pois": 54,
+      "routes_before_construction": 63,
+      "crossing_samples_before_construction": 32,
+      "sites_before_road_pruning": 79,
+      "buildings_before_road_pruning": 73,
+      "built_routes_by_grade": {
+        "MAIN": 5,
+        "BRANCH": 19,
+        "TRAIL": 29
+      },
+      "built_path_steps": 2317,
+      "built_path_samples_by_layer": {
+        "GROUND": 2113,
+        "BRIDGE": 181,
+        "TUNNEL": 76
+      },
+      "estimated_budget_used_and_cap": {
+        "roads": [
+          33589,
+          93000
+        ],
+        "facilities": [
+          27289,
+          29500
+        ],
+        "peaks": [
+          129957,
+          201548
+        ]
+      }
+    },
+    "mountain_sect": {
+      "root_chunk_xz": [
+        -4411,
+        3286
+      ],
+      "districts_including_root": 6,
+      "buildings": 60,
+      "footprint_xz_blocks": [
+        490,
+        322
+      ],
+      "phase_ms": [
+        94.418,
+        679.46,
+        14.28,
+        81.865,
+        4667.285,
+        5985.578,
+        57.424
+      ],
+      "other_ms": 22.366,
+      "measured_total_ms": 11602.677
+    },
+    "mountain_sect_enormous": {
+      "root_chunk_xz": [
+        7,
+        21
+      ],
+      "districts_including_root": 10,
+      "buildings": 109,
+      "footprint_xz_blocks": [
+        502,
+        565
+      ],
+      "phase_ms": [
+        413.36,
+        3149.348,
+        141.649,
+        722.214,
+        22848.649,
+        5917.711,
+        320.825
+      ],
+      "other_ms": 107.174,
+      "measured_total_ms": 33620.931
+    }
+  },
+  "after": {
+    "fixture": {
+      "grid_origin_xz": [
+        -296,
+        -72
+      ],
+      "grid_xz_samples": [
+        209,
+        209
+      ],
+      "blocks_per_sample": 4,
+      "peak_candidates": 51,
+      "selected_peaks": 5,
+      "topology_nodes": 6,
+      "topology_edges": 8,
+      "eligible_shelves": 291,
+      "planned_pois": 54,
+      "routes_before_construction": 47,
+      "crossing_samples_before_construction": 19,
+      "sites_before_road_pruning": 68,
+      "buildings_before_road_pruning": 64,
+      "built_routes_by_grade": {
+        "MAIN": 5,
+        "BRANCH": 13,
+        "TRAIL": 23
+      },
+      "built_path_steps": 1734,
+      "built_path_samples_by_layer": {
+        "GROUND": 1360,
+        "BRIDGE": 286,
+        "TUNNEL": 129
+      },
+      "estimated_budget_used_and_cap": {
+        "facilities": [
+          22771,
+          29500
+        ],
+        "peaks": [
+          119102,
+          201548
+        ],
+        "roads": [
+          28602,
+          93000
+        ]
+      }
+    },
+    "mountain_sect": {
+      "root_chunk_xz": [
+        -4411,
+        3286
+      ],
+      "districts_including_root": 8,
+      "buildings": 72,
+      "footprint_xz_blocks": [
+        541,
+        348
+      ],
+      "phase_ms": [
+        120.199,
+        761.509,
+        12.721,
+        126.556,
+        851.174,
+        2330.314,
+        57.125
+      ],
+      "other_ms": 22.065,
+      "measured_total_ms": 4281.663
+    },
+    "mountain_sect_enormous": {
+      "root_chunk_xz": [
+        7,
+        21
+      ],
+      "districts_including_root": 11,
+      "buildings": 119,
+      "footprint_xz_blocks": [
+        528,
+        527
+      ],
+      "phase_ms": [
+        384.808,
+        973.06,
+        74.063,
+        305.697,
+        2898.655,
+        2191.044,
+        364.582
+      ],
+      "other_ms": 105.626,
+      "measured_total_ms": 7297.536
+    }
+  }
+}

@@ -10,6 +10,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
@@ -63,7 +64,7 @@ public final class SectRoadLamp extends StructurePiece {
     }
 
     @Override
-    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
         BlockPos deck = new BlockPos(this.boundingBox.minX(), this.boundingBox.minY(), this.boundingBox.minZ());
         if (this.shoulder) {
             if (chunkBounds.isInside(deck.above(2))) placeShoulderLamp(level, deck);
@@ -79,8 +80,8 @@ public final class SectRoadLamp extends StructurePiece {
         for (int y = 4; y >= 0; y--) {
             BlockPos ground = bottom.above(y);
             if (!level.getBlockState(ground).isFaceSturdy(level, ground, Direction.UP)) continue;
-            var base = level.getBlockState(ground.above());
-            var light = level.getBlockState(ground.above(2));
+            BlockState base = level.getBlockState(ground.above());
+            BlockState light = level.getBlockState(ground.above(2));
             if (!base.canBeReplaced() || !light.canBeReplaced()
                     || !base.getFluidState().isEmpty() || !light.getFluidState().isEmpty()) return;
             level.setBlock(ground.above(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), SectGroundPiece.pavingUpdates(level));

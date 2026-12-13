@@ -4,20 +4,26 @@ import net.minecraft.core.BlockPos;
 
 import java.util.*;
 
-/** Phase 1: building cluster suitability and network accessibility are evaluated together. */
+/**
+ * Phase 1: building cluster suitability and network accessibility are evaluated together.
+ */
 public final class MountainPeaks {
     private static final int SHORTLIST = 30, MIN_GAP = 100;
     private static final double W_CONNECT = .0045;
 
-    private MountainPeaks() {}
+    private MountainPeaks() {
+    }
 
     public record Cluster(BlockPos pos, int ground, int radius, boolean mountain, int relief, int shapeCost) {
-        double merit() { return (mountain ? 1.25 : 1) - .025 * relief - shapeCost * .000008; }
+        double merit() {
+            return (this.mountain ? 1.25 : 1) - .025 * this.relief - this.shapeCost * .000008;
+        }
     }
 
     public record Selection(List<Cluster> candidates, List<Cluster> peaks, Cluster main, int mainRadius,
                             long peakBudget, long facilityBudget, long roadBudget, double initialScore,
-                            double objective, Map<Cluster, Double> connectionCost, boolean plains) {}
+                            double objective, Map<Cluster, Double> connectionCost, boolean plains) {
+    }
 
     public static Optional<Selection> select(TerrainView view, BlockPos root, int reach, double scale, int wanted, long seed) {
         return select(view, root, reach, scale, wanted, seed, Set.of(), new HashMap<>());
@@ -27,25 +33,25 @@ public final class MountainPeaks {
                                       Set<BlockPos> unbuildable, Map<Pair, Double> estimates) {
         if (wanted < 1) throw new IllegalArgumentException("No peaks requested");
         int nearby = Math.min(reach, (int) Math.round(280 * Math.sqrt(scale)));
-        var candidates = scatter(view, root, nearby, seed, unbuildable);
+        List<Cluster> candidates = scatter(view, root, nearby, seed, unbuildable);
         if (candidates.isEmpty()) return Optional.empty();
-        var flat = candidates.stream().filter(p -> !p.mountain).toList();
+        List<Cluster> flat = candidates.stream().filter(p -> !p.mountain).toList();
         if (flat.size() >= wanted && !view.mountainSite(root.getX(), root.getZ())) candidates = flat;
-        var pool = candidates.stream().sorted(Comparator.comparingDouble((Cluster peak) -> rank(peak, root)).reversed()).toList();
-        var shortlist = new ArrayList<Cluster>();
+        List<Cluster> pool = candidates.stream().sorted(Comparator.comparingDouble((Cluster peak) -> rank(peak, root)).reversed()).toList();
+        ArrayList<Cluster> shortlist = new ArrayList<>();
         for (Cluster p : pool) {
             if (shortlist.stream().anyMatch(q -> planarDistance(p.pos, q.pos) < 25)) continue;
             shortlist.add(p);
             if (shortlist.size() == SHORTLIST) break;
         }
-        var best = new ArrayList<Cluster>();
+        ArrayList<Cluster> best = new ArrayList<>();
         for (Cluster p : shortlist) {
-            if (best.stream().noneMatch(q -> !compatible(p, q))) best.add(p);
+            if (best.stream().allMatch(q -> compatible(p, q))) best.add(p);
             if (best.size() == wanted) break;
         }
         int count = best.size();
         double initial = objective(view, root, count, best, estimates), score = initial;
-        var current = new ArrayList<>(best);
+        ArrayList<Cluster> current = new ArrayList<>(best);
         double currentScore = initial;
         Random random = new Random(seed ^ 0x0ac3181b929d1c6fL);
         for (int i = 0; i < 680; i++) {
@@ -60,16 +66,17 @@ public final class MountainPeaks {
                 score = proposed;
             }
             double cooling = .45 * (1 - i / 680.0) + .01;
-            if (proposed >= currentScore || random.nextDouble() < Math.exp((proposed - currentScore) / cooling)) currentScore = proposed;
+            if (proposed >= currentScore || random.nextDouble() < Math.exp((proposed - currentScore) / cooling))
+                currentScore = proposed;
             else current.set(index, old);
         }
-        var group = List.copyOf(best);
-        Cluster main = group.stream().max(Comparator.comparingDouble((Cluster p) -> p.merit() + (p.radius - 18) * .25
+        List<Cluster> group = List.copyOf(best);
+        Cluster main = group.stream().max(Comparator.comparingDouble(p -> p.merit() + (p.radius - 18) * .25
                 - .00032 * p.shapeCost - group.stream().filter(q -> q != p)
                 .mapToDouble(q -> connection(view, p, q, estimates)).average().orElse(0) * .006)).orElseThrow();
         int mainRadius = (int) Math.ceil(main.radius * 1.3);
         long peakBudget = 0;
-        var costs = new LinkedHashMap<Cluster, Double>();
+        LinkedHashMap<Cluster, Double> costs = new LinkedHashMap<>();
         for (Cluster p : best) {
             // Include the stepped apron and construction clearance. This allocation is never increased downstream.
             int r = p == main ? mainRadius : p.radius;
@@ -85,9 +92,9 @@ public final class MountainPeaks {
     // Bridson active list. Restart on disconnected dry patches; rejected sites never occupy a disk.
     private static List<Cluster> scatter(TerrainView view, BlockPos root, int reach, long seed, Set<BlockPos> excluded) {
         Random random = new Random(seed ^ 0x7a293bb40fa90d13L);
-        var active = new ArrayList<BlockPos>();
-        var plots = new ArrayList<Cluster>();
-        for (int starts = 0; starts < 96 && plots.size() < SHORTLIST;) {
+        ArrayList<BlockPos> active = new ArrayList<>();
+        ArrayList<Cluster> plots = new ArrayList<>();
+        for (int starts = 0; starts < 96 && plots.size() < SHORTLIST; ) {
             int index = active.isEmpty() ? -1 : random.nextInt(active.size());
             if (index < 0) starts++;
             BlockPos center = index < 0 ? root : active.get(index);
@@ -98,21 +105,27 @@ public final class MountainPeaks {
                         : MIN_GAP * Math.sqrt(1 + 3 * random.nextDouble());
                 int x = center.getX() + (int) Math.round(Math.cos(angle) * distance);
                 int z = center.getZ() + (int) Math.round(Math.sin(angle) * distance);
-                var point = new BlockPos(x, 0, z);
+                BlockPos point = new BlockPos(x, 0, z);
                 if (planarDistance(point, root) > reach || excluded.contains(point)
                         || !view.contains(x - 30, z - 30) || !view.contains(x + 30, z + 30)
                         || plots.stream().anyMatch(p -> planarDistance(point, p.pos) < MIN_GAP)) continue;
-                boolean mountain = view.mountainSite(x, z);
+                int span = view.mountainRelief(x, z);
+                boolean mountain = span > 0;
                 int ground = view.sample(x, z), relief = 0, total = 0;
-                for (int a = -16; a <= 16; a += 8) for (int b = -16; b <= 16; b += 8) {
-                    int y = view.sample(x + a, z + b);
-                    if (view.fluid(x + a, z + b) >= y) relief = Integer.MAX_VALUE;
-                    relief = Math.max(relief, Math.abs(ground - y));
-                    total += y;
-                }
+                for (int a = -16; a <= 16; a += 8)
+                    for (int b = -16; b <= 16; b += 8) {
+                        int y = view.sample(x + a, z + b);
+                        if (view.fluid(x + a, z + b) >= y) relief = Integer.MAX_VALUE;
+                        relief = Math.max(relief, Math.abs(ground - y));
+                        total += y;
+                    }
                 if (relief > (mountain ? 32 : 6)) continue;
-                int base = Math.max(ground, Math.round(total / 25f));
-                int target = mountain ? Math.min(view.maxY() - 40, base + 25 + random.nextInt(7)) : ground;
+                // Keep the existing Poisson sequence independent of the new noise-only heights.
+                if (mountain) random.nextInt(7);
+                // Blend the original crest with its near shoulder. Wider relief sets the prominence.
+                double base = Math.max(ground, (ground + total / 25.0) * .5);
+                double rise = 44.0 * span / (span + 30.0);
+                int target = mountain ? Math.min(view.maxY() - 40, (int) Math.round(base + rise)) : ground;
                 plots.add(new Cluster(point.atY(target), ground, 19, mountain, relief,
                         Math.abs(target - ground) * 19 * 19 + relief * 100));
                 active.add(point);
@@ -127,16 +140,18 @@ public final class MountainPeaks {
     static int median(TerrainView view, int x, int z, int radius) {
         int[] values = new int[(2 * radius + 1) * (2 * radius + 1)];
         int count = 0;
-        for (int dz = -radius; dz <= radius; dz++) for (int dx = -radius; dx <= radius; dx++)
-            if (dx * dx + dz * dz <= radius * radius) values[count++] = view.sample(x + dx, z + dz);
+        for (int dz = -radius; dz <= radius; dz++)
+            for (int dx = -radius; dx <= radius; dx++)
+                if (dx * dx + dz * dz <= radius * radius) values[count++] = view.sample(x + dx, z + dz);
         Arrays.sort(values, 0, count);
         return values[count / 2];
     }
 
     static int shapeCost(TerrainView view, int x, int z, int y, int radius) {
         int amount = 0;
-        for (int dz = -radius; dz <= radius; dz++) for (int dx = -radius; dx <= radius; dx++)
-            if (dx * dx + dz * dz <= radius * radius) amount += Math.abs(y - view.sample(x + dx, z + dz));
+        for (int dz = -radius; dz <= radius; dz++)
+            for (int dx = -radius; dx <= radius; dx++)
+                if (dx * dx + dz * dz <= radius * radius) amount += Math.abs(y - view.sample(x + dx, z + dz));
         return amount;
     }
 
@@ -152,20 +167,25 @@ public final class MountainPeaks {
         double result = 0;
         for (int i = 0; i < set.size(); i++) {
             result += rank(set.get(i), root);
-            for (int j = 0; j < i; j++) result -= W_CONNECT * connection(view, set.get(i), set.get(j), estimates) / Math.max(1, count - 1);
+            for (int j = 0; j < i; j++)
+                result -= W_CONNECT * connection(view, set.get(i), set.get(j), estimates) / Math.max(1, count - 1);
         }
         return result;
     }
 
-    record Pair(BlockPos a, BlockPos b) {}
+    record Pair(BlockPos a, BlockPos b) {
+    }
 
     private static double connection(TerrainView view, Cluster a, Cluster b, Map<Pair, Double> estimates) {
         return estimates.computeIfAbsent(a.pos.compareTo(b.pos) < 0 ? new Pair(a.pos, b.pos) : new Pair(b.pos, a.pos),
                 pair -> planarDistance(pair.a, pair.b) + 1.35 * Math.abs(pair.a.getY() - pair.b.getY()));
     }
 
-    public record Coarse(List<BlockPos> points, double cost) {}
-    private record Search(int index, double cost, double priority) {}
+    public record Coarse(List<BlockPos> points, double cost) {
+    }
+
+    private record Search(int index, double cost, double priority) {
+    }
 
     static Coarse coarse(TerrainView view, BlockPos a, BlockPos b, boolean trace) {
         int ax = view.cellX(a.getX()), az = view.cellZ(a.getZ()), bx = view.cellX(b.getX()), bz = view.cellZ(b.getZ());
@@ -177,7 +197,7 @@ public final class MountainPeaks {
         double[] costs = new double[w * h];
         Arrays.fill(costs, Double.POSITIVE_INFINITY);
         int[] parents = trace ? new int[w * h] : null;
-        var queue = new PriorityQueue<>(Comparator.comparingDouble(Search::priority).thenComparingInt(Search::index));
+        PriorityQueue<Search> queue = new PriorityQueue<>(Comparator.comparingDouble(Search::priority).thenComparingInt(Search::index));
         costs[start] = 0;
         queue.add(new Search(start, 0, 0));
         while (!queue.isEmpty()) {
@@ -185,7 +205,7 @@ public final class MountainPeaks {
             if (at.cost != costs[at.index]) continue;
             if (at.index == end) {
                 if (!trace) return new Coarse(List.of(), at.cost);
-                var path = new ArrayList<BlockPos>();
+                ArrayList<BlockPos> path = new ArrayList<>();
                 for (int j = end; ; j = parents[j]) {
                     int x = x0 + j % w, z = z0 + j / w;
                     path.add(new BlockPos(view.x(x), view.height(x, z), view.z(z)));
@@ -194,25 +214,26 @@ public final class MountainPeaks {
                 return new Coarse(List.copyOf(path.reversed()), at.cost);
             }
             int x = at.index % w, z = at.index / w, y = view.height(x + x0, z + z0);
-            for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) {
-                int nx = x + dx, nz = z + dz;
-                if ((dx == 0 && dz == 0) || nx < 0 || nx >= w || nz < 0 || nz >= h) continue;
-                int i = nx + nz * w, ix = nx + x0, iz = nz + z0;
-                int ny = view.height(ix, iz), delta = Math.abs(y - ny);
-                double step = TerrainView.CELL * (dx == 0 || dz == 0 ? 1 : Math.sqrt(2)) + 1.35 * delta + Math.max(0, delta - 5) * 2;
-                if (view.water(ix, iz) > ny) step += 16;
-                double next = at.cost + step;
-                if (next >= costs[i]) continue;
-                costs[i] = next;
-                if (parents != null) parents[i] = at.index;
-                int rx = Math.abs(bx - ix), rz = Math.abs(bz - iz);
-                // The eight-neighbor grid pays at least octile distance plus the net climb.
-                // Preserve the original tie order for traced guides used by later routing.
-                double lower = trace ? Math.sqrt(rx * rx + rz * rz) * TerrainView.CELL
-                        : (Math.max(rx, rz) + (Math.sqrt(2) - 1) * Math.min(rx, rz)) * TerrainView.CELL
-                        + 1.35 * Math.abs(ny - view.height(bx, bz));
-                queue.add(new Search(i, next, next + lower));
-            }
+            for (int dz = -1; dz <= 1; dz++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int nx = x + dx, nz = z + dz;
+                    if ((dx == 0 && dz == 0) || nx < 0 || nx >= w || nz < 0 || nz >= h) continue;
+                    int i = nx + nz * w, ix = nx + x0, iz = nz + z0;
+                    int ny = view.height(ix, iz), delta = Math.abs(y - ny);
+                    double step = TerrainView.CELL * (dx == 0 || dz == 0 ? 1 : Math.sqrt(2)) + 1.35 * delta + Math.max(0, delta - 5) * 2;
+                    if (view.water(ix, iz) > ny) step += 16;
+                    double next = at.cost + step;
+                    if (next >= costs[i]) continue;
+                    costs[i] = next;
+                    if (parents != null) parents[i] = at.index;
+                    int rx = Math.abs(bx - ix), rz = Math.abs(bz - iz);
+                    // The eight-neighbor grid pays at least octile distance plus the net climb.
+                    // Preserve the original tie order for traced guides used by later routing.
+                    double lower = trace ? Math.sqrt(rx * rx + rz * rz) * TerrainView.CELL
+                            : (Math.max(rx, rz) + (Math.sqrt(2) - 1) * Math.min(rx, rz)) * TerrainView.CELL
+                            + 1.35 * Math.abs(ny - view.height(bx, bz));
+                    queue.add(new Search(i, next, next + lower));
+                }
         }
         throw new IllegalStateException("Connected coarse grid exhausted");
     }

@@ -7,11 +7,11 @@
     "bridge": "sect:spruce"
   },
   "mountain_peaks": [
-    "alchemy",
-    "sword",
-    "scripture",
-    "meditation",
-    "herbalism"
+    "sect:alchemy",
+    "sect:sword",
+    "sect:scripture",
+    "sect:meditation",
+    "sect:herbalism"
   ],
   "cultivation_siting": {
     "center_chance": 0.65,

@@ -80,7 +80,9 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
         return (HashCommon.murmurHash3(seed ^ root.pack() ^ 0x6ff521b73c89a41dL) >>> 11) * 0x1.0p-53;
     }
 
-    /** Local relief at settlement scale, independent of the orientation of a ridge. */
+    /**
+     * Local relief at settlement scale, independent of the orientation of a ridge.
+     */
     public static double ruggedness(CultivationRealmPlan plan, int x, int z) {
         double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < 8; i++) {
@@ -98,7 +100,7 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
     }
 
     public double chance(ChunkPos root, CultivationRealmPlan plan, CultivationRealmPlan.Column surface) {
-        double chance = domainChance(root, plan);
+        double chance = this.domainChance(root, plan);
         if (chance == 0 || chance == 1) return chance;
         double slope = ruggedness(plan, root.getMiddleBlockX(), root.getMiddleBlockZ());
         double mountain = Math.max(mountainWeight(surface), surface.zone().isHighland() ? .34 : 0);

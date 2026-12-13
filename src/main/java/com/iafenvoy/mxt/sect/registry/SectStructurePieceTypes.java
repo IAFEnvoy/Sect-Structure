@@ -3,9 +3,9 @@ package com.iafenvoy.mxt.sect.registry;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
+import com.iafenvoy.mxt.sect.world.road.SectShortcuts;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
-import com.iafenvoy.mxt.sect.world.structure.enclosure.SectWallPiece;
-import com.iafenvoy.mxt.sect.world.structure.sect.SectFrontage;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectWallPiece;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
@@ -25,6 +25,6 @@ public final class SectStructurePieceTypes {
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> TERRACE_EDGE = REGISTRY.register("terrace_edge", () -> SectTerraceEdge::new);
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> STAIRWAY = REGISTRY.register("stairway", () -> SectStairway::new);
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> WALL = REGISTRY.register("wall", () -> SectWallPiece::new);
-    public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> ROAD_ENTRANCE = REGISTRY.register("road_entrance", () -> SectFrontage.Entrance::new);
+    public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> ROAD_ENTRANCE = REGISTRY.register("road_entrance", () -> SectShortcuts.Entrance::new);
     public static final DeferredHolder<StructurePieceType, StructurePieceType.ContextlessType> ROAD_LAMP = REGISTRY.register("road_lamp", () -> SectRoadLamp::new);
 }

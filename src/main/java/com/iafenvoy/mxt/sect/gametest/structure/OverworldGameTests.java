@@ -29,7 +29,8 @@ import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
 
 import java.util.List;
 
-import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.*;
+import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.piece;
+import static com.iafenvoy.mxt.sect.gametest.GameTestSupport.placeTestPieces;
 
 public final class OverworldGameTests {
     private OverworldGameTests() {
@@ -174,9 +175,9 @@ public final class OverworldGameTests {
         RandomState random = RandomState.create(generator.generatorSettings().value(), registries.lookupOrThrow(Registries.NOISE), seed);
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
                 level.getStructureManager(), seed, new ChunkPos(-238, -74), height, biome -> true);
-        PoolElementStructurePiece street = piece(level, "district_streets", new BlockPos(-3756, 73, -1193), Rotation.CLOCKWISE_90, 3);
+        PoolElementStructurePiece street = piece(level, "roads/district_streets", new BlockPos(-3756, 73, -1193), Rotation.CLOCKWISE_90, 3);
         BlockPos opening = new BlockPos(-3762, 75, -1193);
-        PoolElementStructurePiece court = piece(level, "district_wing", new BlockPos(-3773, 73, -1216), Rotation.NONE, 6);
+        PoolElementStructurePiece court = piece(level, "sect/district_wing", new BlockPos(-3773, 73, -1216), Rotation.NONE, 6);
         SectStreetLayout.End streetEnd = new SectStreetLayout.End(new BlockPos(-3778, 74, -1189), Direction.WEST, true);
         SectStreetLayout.End courtEnd = new SectStreetLayout.End(opening, Direction.NORTH, true);
         PoolElementStructurePiece graded = SectStreetLayout.grade(context, List.of(street, court), street, (SectStreetElement) street.getElement(),
@@ -206,7 +207,7 @@ public final class OverworldGameTests {
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
                 level.getStructureManager(), seed, root, height, biome -> true);
         for (String id : List.of("large", "large_district", "enormous", "enormous_district")) {
-            var structure = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(id))).value();
+            Structure structure = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(id))).value();
             helper.assertTrue(structure.findValidGenerationPoint(context).isEmpty(), "Unexpected overworld campus: " + id);
         }
     }

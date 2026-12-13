@@ -76,7 +76,8 @@ public final class JigsawGameTests {
         for (String type : required) {
             int variants = switch (type) {
                 case "small_plaza", "medium_plaza" -> 1;
-                case "plaza_small_gardens", "plaza_wide_gardens", "plaza_inlays" -> 8;
+                case "plaza_small_gardens" -> 9;
+                case "plaza_wide_gardens", "plaza_inlays" -> 8;
                 default -> 4;
             };
             for (int i = 1; i <= variants; i++) {
@@ -111,7 +112,7 @@ public final class JigsawGameTests {
             for (StructureTemplate.JigsawBlockInfo connector : connectors) {
                 sockets.put(connector.info().pos(), connector);
                 String pool = connector.pool().identifier().getPath();
-                if (pool.equals("gate") || pool.equals("grand_gate") || pool.equals("approach")) {
+                if (pool.equals("sect/gate") || pool.equals("sect/grand_gate") || pool.equals("roads/approach")) {
                     gateConnections.add(connector);
                 }
                 if (type.equals("gate") || type.equals("grand_gate")) {
@@ -120,13 +121,13 @@ public final class JigsawGameTests {
                     helper.assertTrue(JigsawBlock.getFrontFacing(connector.info().state()) == expected,
                             "Gate must connect to the sect from its back for seed " + seed);
                 }
-                if (type.endsWith("_plaza") && (pool.equals("streets") || pool.equals("wing_walk"))) {
+                if (type.endsWith("_plaza") && (pool.equals("roads/streets") || pool.equals("roads/wing_walk"))) {
                     plazaRoads.add(connector);
                 }
                 if (connector.target().equals(PLAZA_DETAIL)) {
                     plazaDetails.add(connector);
                 }
-                if (pool.equals("wing")) {
+                if (pool.equals("sect/wing")) {
                     roadsideLots.add(connector);
                 }
             }

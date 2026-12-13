@@ -21,14 +21,14 @@ import java.util.function.Predicate;
 record MountainPlanting(BlockPos column, Kind kind) {
     private static final int MARGIN = 4;
 
-    enum Kind { SPRUCE, OAK, BAMBOO }
+    enum Kind {SPRUCE, OAK, BAMBOO}
 
     static List<MountainPlanting> plan(MountainShape terrain, Set<BlockPos> roads, BlockPos origin, long seed,
-                                      Predicate<BlockPos> snowy, int limit) {
+                                       Predicate<BlockPos> snowy, int limit) {
         Set<BlockPos> roadColumns = new HashSet<>();
         for (BlockPos road : roads) roadColumns.add(road.atY(0));
         Map<ChunkPos, BlockPos> options = new HashMap<>();
-        for (var span : terrain.spans()) {
+        for (MountainShape.Span span : terrain.spans()) {
             if (span.footpath() && (HashCommon.murmurHash3(seed ^ span.to.asLong()) & 3) != 0) continue;
             double length = Math.hypot(span.dx, span.dz);
             if (length < 1) continue;
@@ -37,14 +37,14 @@ record MountainPlanting(BlockPos column, Kind kind) {
                         (int) Math.round(-offset * span.dx / length));
                 ChunkPos chunk = ChunkPos.containing(sample);
                 long variation = HashCommon.murmurHash3(seed ^ chunk.pack());
-                var position = new BlockPos(chunk.getMinBlockX() + MARGIN + (int) (variation & 7), 0,
+                BlockPos position = new BlockPos(chunk.getMinBlockX() + MARGIN + (int) (variation & 7), 0,
                         chunk.getMinBlockZ() + MARGIN + (int) (variation >>> 3 & 7)).subtract(origin.atY(0));
                 options.put(chunk, position);
             }
         }
-        var ordered = new ArrayList<>(options.values());
+        ArrayList<BlockPos> ordered = new ArrayList<>(options.values());
         ordered.sort(Comparator.comparingLong(p -> HashCommon.murmurHash3(seed ^ p.asLong())));
-        var result = new ArrayList<MountainPlanting>();
+        ArrayList<MountainPlanting> result = new ArrayList<>();
         for (BlockPos p : ordered) {
             int x = p.getX(), z = p.getZ();
             if (result.stream().anyMatch(plant -> plant.column().distSqr(p) < 22 * 22)
@@ -74,24 +74,24 @@ record MountainPlanting(BlockPos column, Kind kind) {
     }
 
     void place(WorldGenLevel level, BoundingBox bounds, BlockPos origin) {
-        int x = origin.getX() + column.getX(), z = origin.getZ() + column.getZ();
+        int x = origin.getX() + this.column.getX(), z = origin.getZ() + this.column.getZ();
         if (!bounds.intersects(x, z, x, z)) return;
-        var heightmap = level instanceof ServerLevel ? Heightmap.Types.WORLD_SURFACE : Heightmap.Types.WORLD_SURFACE_WG;
-        var ground = new BlockPos(x, level.getHeight(heightmap, x, z) - 1, z);
+        Heightmap.Types heightmap = level instanceof ServerLevel ? Heightmap.Types.WORLD_SURFACE : Heightmap.Types.WORLD_SURFACE_WG;
+        BlockPos ground = new BlockPos(x, level.getHeight(heightmap, x, z) - 1, z);
         if (level.getBlockState(ground).is(Blocks.SNOW)) ground = ground.below();
         if (!level.getBlockState(ground).is(BlockTags.DIRT)) return;
         BlockPos base = ground.above();
         long bits = HashCommon.murmurHash3(level.getSeed() ^ base.asLong());
         int height = 4 + (int) (bits & 1);
-        if (kind == Kind.SPRUCE) height += 2;
+        if (this.kind == Kind.SPRUCE) height += 2;
         if (base.getY() + height + 2 > level.getMaxY()) return;
-        if (kind == Kind.BAMBOO) {
+        if (this.kind == Kind.BAMBOO) {
             bamboo(level, base, height);
             return;
         }
         for (int y = 0; y < height + 1; y++)
             if (!replaceable(level, base.above(y))) return;
-        boolean spruce = kind == Kind.SPRUCE;
+        boolean spruce = this.kind == Kind.SPRUCE;
         BlockState leaves = (spruce ? Blocks.SPRUCE_LEAVES : Blocks.OAK_LEAVES)
                 .defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
         for (int layer = spruce ? 2 : height - 2; layer <= height; layer++) {

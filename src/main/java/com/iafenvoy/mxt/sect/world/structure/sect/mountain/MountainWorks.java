@@ -11,7 +11,9 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 
 import java.util.*;
 
-/** Planned construction ranges are inclusive; only explicitly marked surface runs may fit to local terrain. */
+/**
+ * Planned construction ranges are inclusive; only explicitly marked surface runs may fit to local terrain.
+ */
 public final class MountainWorks {
     static final int FIT_DEPTH = 8;
 
@@ -27,9 +29,19 @@ public final class MountainWorks {
         LAMP_BASE(Blocks.STONE_BRICKS), LANTERN(Blocks.LANTERN);
 
         private final BlockState state;
-        Material(Block block) { this.state = block.defaultBlockState(); }
-        Material(Direction direction) { this.state = Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, direction); }
-        public BlockState state() { return this.state; }
+
+        Material(Block block) {
+            this.state = block.defaultBlockState();
+        }
+
+        Material(Direction direction) {
+            this.state = Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, direction);
+        }
+
+        public BlockState state() {
+            return this.state;
+        }
+
         int foundationDepth() {
             return this == ROAD_FOOTING ? 20 : this == FIT_FOUNDATION ? FIT_DEPTH : 0;
         }
@@ -43,21 +55,30 @@ public final class MountainWorks {
         public Run {
             if (low > high) throw new IllegalArgumentException("Reversed mountain construction range");
         }
-        public int volume() { return high - low + 1; }
-        Run embedded() { return new Run(x, z, low - 1, high - 1, material, state); }
+
+        public int volume() {
+            return this.high - this.low + 1;
+        }
+
+        Run embedded() {
+            return new Run(this.x, this.z, this.low - 1, this.high - 1, this.material, this.state);
+        }
+
         public boolean contains(BlockPos p) {
-            return p.getX() == x && p.getZ() == z && p.getY() >= low && p.getY() <= high;
+            return p.getX() == this.x && p.getZ() == this.z && p.getY() >= this.low && p.getY() <= this.high;
         }
     }
 
-    static long volume(Collection<Run> runs) { return runs.stream().mapToLong(Run::volume).sum(); }
+    static long volume(Collection<Run> runs) {
+        return runs.stream().mapToLong(Run::volume).sum();
+    }
 
     static BoundingBox bounds(Collection<Run> runs) {
         BoundingBox box = null;
         for (Run r : runs) {
             int low = r.low - r.material.foundationDepth();
             int high = r.material == Material.FIT_CUT ? r.high + FIT_DEPTH : r.high;
-            var column = new BoundingBox(r.x, low, r.z, r.x, high, r.z);
+            BoundingBox column = new BoundingBox(r.x, low, r.z, r.x, high, r.z);
             if (box == null) box = column;
             else box.encapsulate(column);
         }
@@ -65,7 +86,9 @@ public final class MountainWorks {
     }
 
     static final class Batch {
-        private record Surface(Material material, BlockState state) {}
+        private record Surface(Material material, BlockState state) {
+        }
+
         // Breakpoints hold the surface that starts there; null marks empty space.
         // Keep the envelope as spans, rather than planning individual block writes.
         private final Map<Long, NavigableMap<Integer, Surface>> columns = new LinkedHashMap<>();
@@ -76,10 +99,10 @@ public final class MountainWorks {
 
         void set(int x, int z, int low, int high, Material material, BlockState state) {
             if (low > high) return;
-            var column = columns.computeIfAbsent(ChunkPos.pack(x, z), ignored -> new TreeMap<>());
-            var surface = new Surface(material, state);
-            var before = column.lowerEntry(low);
-            var after = column.floorEntry(high + 1);
+            NavigableMap<Integer, Surface> column = this.columns.computeIfAbsent(ChunkPos.pack(x, z), ignored -> new TreeMap<>());
+            Surface surface = new Surface(material, state);
+            Map.Entry<Integer, Surface> before = column.lowerEntry(low);
+            Map.Entry<Integer, Surface> after = column.floorEntry(high + 1);
             Surface outside = after == null ? null : after.getValue();
             column.subMap(low, true, high + 1, true).clear();
             if (before == null || !surface.equals(before.getValue())) column.put(low, surface);
@@ -87,14 +110,15 @@ public final class MountainWorks {
         }
 
         List<Run> runs() {
-            var result = new ArrayList<Run>();
-            columns.forEach((key, column) -> {
-                var pos = ChunkPos.unpack(key);
+            ArrayList<Run> result = new ArrayList<>();
+            this.columns.forEach((key, column) -> {
+                ChunkPos pos = ChunkPos.unpack(key);
                 int low = 0;
                 Surface previous = null;
-                for (var entry : column.entrySet()) {
+                for (Map.Entry<Integer, Surface> entry : column.entrySet()) {
                     int y = entry.getKey();
-                    if (previous != null) result.add(new Run(pos.x(), pos.z(), low, y - 1, previous.material, previous.state));
+                    if (previous != null)
+                        result.add(new Run(pos.x(), pos.z(), low, y - 1, previous.material, previous.state));
                     previous = entry.getValue();
                     low = y;
                 }
@@ -103,5 +127,6 @@ public final class MountainWorks {
         }
     }
 
-    private MountainWorks() {}
+    private MountainWorks() {
+    }
 }

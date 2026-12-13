@@ -11,6 +11,7 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -72,5 +73,15 @@ public final class AtlasNaming {
         if (prefixes.size() > Pool.MAX_TERMS || roots.size() > Pool.MAX_TERMS || suffixes.size() > Pool.MAX_SUFFIXES)
             throw new IllegalStateException("Atlas name tag " + tag.location() + " exceeds its vocabulary limits");
         return new Pool(List.copyOf(prefixes), List.copyOf(roots), List.copyOf(suffixes.values()));
+    }
+
+    /**
+     * Reads one concrete atlas vocabulary entry rather than a contribution tag.
+     */
+    public static Pool readPoolEntry(Registry<Pool> registry, String name) {
+        ResourceKey<Pool> key = ResourceKey.create(Pool.REGISTRY, Sect.id(name));
+        return registry.get(key)
+                .orElseThrow(() -> new IllegalStateException("Missing atlas name pool " + name))
+                .value();
     }
 }

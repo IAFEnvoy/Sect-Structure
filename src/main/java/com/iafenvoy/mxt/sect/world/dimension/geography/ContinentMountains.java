@@ -80,7 +80,7 @@ final class ContinentMountains {
     }
 
     double height(double blockX, double blockZ) {
-        return height(blockX, blockZ, false);
+        return this.height(blockX, blockZ, false);
     }
 
     double height(double blockX, double blockZ, boolean foothills) {

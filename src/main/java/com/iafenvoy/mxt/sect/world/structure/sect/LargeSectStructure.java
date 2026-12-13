@@ -1,15 +1,18 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
-import com.iafenvoy.mxt.sect.world.road.*;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
+import com.iafenvoy.mxt.sect.world.road.SectStreetElement;
 import com.iafenvoy.mxt.sect.world.structure.SectStructureSpacing;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacementLinks.Link;
@@ -17,24 +20,28 @@ import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainCampus;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainRoadMaterials;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTerraceRailings;
-import net.minecraft.world.level.StructureManager;
-import net.minecraft.world.level.WorldGenLevel;
-import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.structure.*;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureType;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePiecesBuilder;
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
@@ -42,12 +49,16 @@ import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import org.jspecify.annotations.NonNull;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 public final class LargeSectStructure extends Structure {
     private static final Codec<Integer> MAX_PEAKS = Codec.intRange(1, MountainSect.MAX_PEAKS);
-    private record LayoutSettings(double scale, int reach, int hallsPerPeak, int maxPeaks) {}
+
+    private record LayoutSettings(double scale, int reach, int hallsPerPeak, int maxPeaks) {
+    }
 
     private static final MapCodec<LayoutSettings> LAYOUT = RecordCodecBuilder.mapCodec(i -> i.group(
             Codec.doubleRange(0.25, 4.0).fieldOf("scale").forGetter(LayoutSettings::scale),
@@ -61,19 +72,19 @@ public final class LargeSectStructure extends Structure {
             Codec.BOOL.fieldOf("district").forGetter(structure -> !structure.isPrimary()),
             CultivationSiting.FIELD.forGetter(LargeSectStructure::siting),
             LAYOUT.forGetter(structure -> structure.layout),
-            MountainSect.PEAKS.optionalFieldOf("mountain_peaks", List.of(MountainSect.Peak.values())).forGetter(LargeSectStructure::peaks),
+            Identifier.CODEC.listOf().optionalFieldOf("mountain_peaks", List.of()).forGetter(LargeSectStructure::peaks),
             Codec.doubleRange(0.85, 1.5).optionalFieldOf("campus_scale", 1.0).forGetter(LargeSectStructure::campusScale),
             MountainRoadMaterials.CODEC.optionalFieldOf("road_materials").forGetter(structure -> structure.roadMaterials)
     ).apply(i, LargeSectStructure::new));
 
     private final LayoutSettings layout;
-    private final List<MountainSect.Peak> peaks;
+    private final List<Identifier> peaks;
     private final double campusScale;
     private final Optional<MountainRoadMaterials> roadMaterials;
 
     private LargeSectStructure(StructureSettings settings, boolean district, CultivationSiting siting,
-                                  LayoutSettings layout, List<MountainSect.Peak> peaks, double campusScale,
-                                  Optional<MountainRoadMaterials> roadMaterials) {
+                               LayoutSettings layout, List<Identifier> peaks, double campusScale,
+                               Optional<MountainRoadMaterials> roadMaterials) {
         super(settings);
         this.district = district;
         this.siting = siting;
@@ -95,8 +106,8 @@ public final class LargeSectStructure extends Structure {
         return this.layout.hallsPerPeak();
     }
 
-    List<MountainSect.Peak> peaks() {
-        return peaks;
+    List<Identifier> peaks() {
+        return this.peaks;
     }
 
     public int maxPeaks() {
@@ -116,8 +127,8 @@ public final class LargeSectStructure extends Structure {
     }
 
     @Override
-    public void afterPlace(WorldGenLevel level, StructureManager manager, ChunkGenerator generator, RandomSource random,
-                           BoundingBox bounds, ChunkPos chunk, PiecesContainer pieces) {
+    public void afterPlace(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
+                           @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull PiecesContainer pieces) {
         MountainTerraceRailings.finish(level, bounds, pieces);
     }
 
@@ -147,7 +158,7 @@ public final class LargeSectStructure extends Structure {
         Link link = SectPlacementLinks.get(context).forStructure(this);
         if (link == null) return Optional.empty();
         for (ChunkPos root : link.candidateRoots(context.seed(), context.chunkPos(), this.district)) {
-            var start = site(context, root, link).flatMap(plan -> plan.start(context.chunkPos()));
+            Optional<GenerationStub> start = site(context, root, link).flatMap(plan -> plan.start(context.chunkPos()));
             if (start.isPresent()) return start;
         }
         return Optional.empty();
@@ -175,12 +186,13 @@ public final class LargeSectStructure extends Structure {
         if (!allowsRoot(context, root, link)) return Optional.empty();
         return SITES.asMap().computeIfAbsent(key, ignored -> Suppliers.memoize(() -> {
             LargeSectStructure primary = link.primary();
-            var spacing = new SectStructureSpacing(context);
+            SectStructureSpacing spacing = new SectStructureSpacing(context);
             List<BoundingBox> preferred = higherPriorityReservations(context, root.getMiddleBlockPosition(0), link);
             return MountainCampus.plan(context, root, primary.scale() * primary.campusScale(), primary.campusReach(),
                     primary.hallsPerPeak(), primary.peaks(), primary.maxPeaks(), primary.roadMaterials(context.registryAccess()),
                     position -> permitsRoot(context, position, primary),
-                    boxes -> !overlaps(preferred, boxes) && spacing.clearOutposts(boxes));
+                    boxes -> !overlaps(preferred, boxes) && spacing.clearOutposts(boxes),
+                    link.primaryKey().identifier(), ContinentId.DEFAULT_DIMENSION.identifier());
         })).get();
     }
 
@@ -282,14 +294,14 @@ public final class LargeSectStructure extends Structure {
             RandomSource random = bridge ? RandomSource.create(context.seed() ^ path.get(bridgeStart).asLong()) : context.random();
             Direction rise = riseDirection(path, index, direction);
             if (rise != null) {
-                StructurePoolElement ramp = pool(context, "ramp").value().getRandomTemplate(random);
+                StructurePoolElement ramp = pool(context, "roads/ramp").value().getRandomTemplate(random);
                 placeTemplate(context, pieces, ramp, tile, rise, 1, ROAD_HALF_WIDTH, true, bridge, water[index]);
                 index++;
                 continue;
             }
             boolean longSegment = index + ROAD_SEGMENT <= to && isLevelRun(path, direction, spans, water, index, index + ROAD_SEGMENT);
             int length = longSegment ? ROAD_SEGMENT : 1;
-            String pool = bridge ? (longSegment ? "bridge" : "bridge_joint") : (longSegment ? "road" : "road_joint");
+            String pool = bridge ? (longSegment ? "roads/bridge" : "roads/bridge_joint") : (longSegment ? "roads/road" : "roads/road_joint");
             StructurePoolElement element = pool(context, pool).value().getRandomTemplate(random);
             placeTemplate(context, pieces, element, tile, direction, length, ROAD_HALF_WIDTH, true, bridge, water[index]);
             index += length;

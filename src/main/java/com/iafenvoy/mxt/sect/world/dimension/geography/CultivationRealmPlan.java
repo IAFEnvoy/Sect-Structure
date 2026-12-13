@@ -367,7 +367,9 @@ public final class CultivationRealmPlan {
         Column sample(int x, int z);
     }
 
-    /** A single-task sampler. Shares certified inland tiles, never interpolates a column. */
+    /**
+     * A single-task sampler. Shares certified inland tiles, never interpolates a column.
+     */
     public ColumnSurvey columnSurvey(@Nullable Site site) {
         if (site == null) return this::sample;
         return new ColumnSurvey() {
@@ -382,10 +384,11 @@ public final class CultivationRealmPlan {
             @Override
             public Column sample(int x, int z) {
                 if (!site.contains(x, z)) return CultivationRealmPlan.this.sample(x, z);
-                var continent = this.land;
+                Continent continent = this.land;
                 if (continent == null) {
-                    continent = continentAt(x, z);
-                    if (continent == null || !continent.site.equals(site)) return CultivationRealmPlan.this.sample(x, z);
+                    continent = CultivationRealmPlan.this.continentAt(x, z);
+                    if (continent == null || !continent.site.equals(site))
+                        return CultivationRealmPlan.this.sample(x, z);
                     this.land = continent;
                     this.tileMargin = continent.mainland.errorWithin(Math.hypot(HALF, HALF));
                 }
@@ -763,7 +766,7 @@ public final class CultivationRealmPlan {
         }
 
         double naturalFloor(int dx, int dz, double coast, DomainGrid.Sample domain) {
-            return floor(dx, dz, coast, domain, this.mountains.height(dx, dz), false);
+            return this.floor(dx, dz, coast, domain, this.mountains.height(dx, dz), false);
         }
 
         // Watersheds use the continental divides. Local foothills and cuts are resolved against

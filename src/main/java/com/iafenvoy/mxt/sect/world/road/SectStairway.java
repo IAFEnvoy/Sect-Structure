@@ -270,7 +270,8 @@ public final class SectStairway extends StructurePiece {
             tag.putInt("clearance", this.clearance);
         if (!this.villageStreet.isEmpty())
             tag.putLongArray("village_street", this.villageStreet.stream().mapToLong(BlockPos::asLong).toArray());
-        if (this.mountainMaterials != null) tag.store("mountain_materials", CountyRoadMaterials.CODEC, this.mountainMaterials);
+        if (this.mountainMaterials != null)
+            tag.store("mountain_materials", CountyRoadMaterials.CODEC, this.mountainMaterials);
         if (this.countyRoute != null) {
             tag.putLong("county_root", this.countyRoute.county());
             tag.putLong("county_destination", this.countyRoute.destination());
@@ -297,7 +298,8 @@ public final class SectStairway extends StructurePiece {
     private static boolean mountainGap(WorldGenLevel level, BlockPos.MutableBlockPos cursor, int x, int y, int z) {
         // Older road pieces can infer a timber span from the sampled gap.
         for (int depth = 1; depth <= 3; depth++)
-            if (level.getBlockState(cursor.set(x, y - depth, z)).isFaceSturdy(level, cursor, Direction.UP)) return false;
+            if (level.getBlockState(cursor.set(x, y - depth, z)).isFaceSturdy(level, cursor, Direction.UP))
+                return false;
         return true;
     }
 
@@ -334,7 +336,8 @@ public final class SectStairway extends StructurePiece {
                 int upper = upperDecks.getOrDefault(new BlockPos(x, 0, z), Integer.MAX_VALUE);
                 clear = openMountainCut(level, cursor, x, y, z, upper);
             }
-            if (this.countyRoute != null || village || mountainSlabs && !bridge) clearCutStalks(level, cursor, x, y, z, clear);
+            if (this.countyRoute != null || village || mountainSlabs && !bridge)
+                clearCutStalks(level, cursor, x, y, z, clear);
             SectGroundPiece.prepareColumn(level, cursor, x, z, y - 2, y, y + clear, !bridge && !cliffWalk && !mountain);
             BlockPos.MutableBlockPos floor = cursor.set(x, y, z);
             int rise = flags & 7;
@@ -436,7 +439,7 @@ public final class SectStairway extends StructurePiece {
         int clear = Math.min(4, limit);
         if (limit <= clear || upperDeck != Integer.MAX_VALUE) return Math.max(HEADROOM, clear);
         for (int rise = clear + 1; rise <= limit; rise++) {
-            var state = level.getBlockState(cursor.set(x, y + rise, z));
+            BlockState state = level.getBlockState(cursor.set(x, y + rise, z));
             if (state.isAir() || state.is(Blocks.SNOW)) return rise;
             if (!SectTerrain.isNaturalTerrain(state)) break;
         }
@@ -663,7 +666,7 @@ public final class SectStairway extends StructurePiece {
     }
 
     private static Optional<Route> fitGapBridge(BlockPos from, BlockPos to, SectTerrain.Ground terrain,
-                                                 Predicate<BlockPos> allowed, int maxBridge, boolean raisedGate, boolean hillside) {
+                                                Predicate<BlockPos> allowed, int maxBridge, boolean raisedGate, boolean hillside) {
         int dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ(), dy = to.getY() - from.getY();
         int length = Math.max(Math.abs(dx), Math.abs(dz));
         if (length < CountyBridgeSpans.MIN_DRY_SPAN || from.atY(0).distSqr(to.atY(0)) > maxBridge * maxBridge
@@ -708,8 +711,9 @@ public final class SectStairway extends StructurePiece {
                 else if (y > land.low() + COUNTY_BANK_FILL) return Optional.empty();
             }
         }
-        if (hillside && deepestRun < 5 || !CountyBridgeSpans.steepDryGorge(drop, from.atY(0).distSqr(to.atY(0)))) return Optional.empty();
-        var fitted = rasterize(rows, heights, terrain, false, bridge, ledges);
+        if (hillside && deepestRun < 5 || !CountyBridgeSpans.steepDryGorge(drop, from.atY(0).distSqr(to.atY(0))))
+            return Optional.empty();
+        Optional<Route> fitted = rasterize(rows, heights, terrain, false, bridge, ledges);
         return !hillside ? fitted : fitted.map(route -> new Route(route.line(), route.surface().stream().map(tread -> {
             BlockPos pos = tread.position();
             boolean pier = tread.pier() && pos.getY() - terrain.solidAt(pos.getX(), pos.getZ()) <= SectGroundPiece.FOUNDATION_DEPTH - 2;

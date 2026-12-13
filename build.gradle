@@ -47,6 +47,7 @@ neoForge {
         gameTestServer {
             type = "gameTestServer"
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            systemProperty 'sect.mountainDebugDir', file('build/mountain-views').absolutePath
             def selection = providers.gradleProperty('gameTests')
             if (selection.isPresent()) {
                 gameDirectory = file('build/selected-gametests')
@@ -115,6 +116,26 @@ publishing {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
+}
+
+// Mountain GameTests export only compact, world-coordinate JSON snapshots. PNG rendering is
+// intentionally opt-in so image work never runs in the GameTest JVM or in the normal build.
+tasks.register('renderMountainDebug', Exec) {
+    group = 'verification'
+    description = 'Render build/mountain-views/*.json.gz snapshots as PNG files on demand.'
+    def inputDir = file('build/mountain-views')
+    def outputDir = file('build/mountain-views/rendered')
+    def pythonCommand = providers.gradleProperty('pythonCommand').getOrElse('python')
+    def snapshots = fileTree(dir: inputDir, includes: ['*.json.gz'])
+    inputs.files(snapshots).optional()
+    outputs.dir(outputDir)
+    doFirst {
+        if (snapshots.isEmpty()) {
+            throw new GradleException("No mountain debug snapshots found in ${inputDir}. Run the mountain GameTests first.")
+        }
+    }
+    commandLine pythonCommand, file('tools/mountain-debug/render.py'),
+            '--input', inputDir.absolutePath, '--output', outputDir.absolutePath
 }
 
 idea {

@@ -1,9 +1,9 @@
 package com.iafenvoy.mxt.sect.atlas.naming;
 
-import com.google.gson.JsonParser;
-import com.google.gson.JsonPrimitive;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;

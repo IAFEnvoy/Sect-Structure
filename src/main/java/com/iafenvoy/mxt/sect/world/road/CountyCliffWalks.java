@@ -92,14 +92,14 @@ public final class CountyCliffWalks {
         Direction side = heading.getClockWise();
         int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
         for (int lane = -halfWidth; lane <= halfWidth; lane++) {
-            var point = road.relative(side, lane);
+            BlockPos point = road.relative(side, lane);
             if (terrain.waterDepth(point.getX(), point.getZ()) > 0) return null;
             int y = terrain.solidAt(point.getX(), point.getZ());
             low = Math.min(low, y);
             high = Math.max(high, y);
         }
-        var row = new SectStairway.Row(road, heading, List.of(), new SectStairway.Land(low, high, (low + high) / 2, Integer.MIN_VALUE, low), halfWidth);
-        var ledge = candidate(row, terrain);
+        SectStairway.Row row = new SectStairway.Row(road, heading, List.of(), new SectStairway.Land(low, high, (low + high) / 2, Integer.MIN_VALUE, low), halfWidth);
+        Ledge ledge = candidate(row, terrain);
         return ledge != null && road.getY() >= ledge.lower() && road.getY() <= ledge.upper() ? ledge.wall() : null;
     }
 }

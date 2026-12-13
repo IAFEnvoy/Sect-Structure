@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas;
 
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.hash.Hashing;
@@ -17,6 +16,7 @@ import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
@@ -299,11 +299,11 @@ public final class ContinentMapService {
         CompletableFuture<AtlasSettlementPlan> result = new CompletableFuture<>();
         this.pendingPlans.put(id, result);
         CompletableFuture<List<SectForecast.Candidate>> sects = currentSects ? CompletableFuture.completedFuture(saved.plan().sects()) : this.sectDirectory.request(site);
-        var height = LevelHeightAccessor.create(this.level.getMinY(), this.level.getHeight());
-        var templates = this.level.getStructureManager();
+        LevelHeightAccessor height = LevelHeightAccessor.create(this.level.getMinY(), this.level.getHeight());
+        StructureTemplateManager templates = this.level.getStructureManager();
         sects.thenApplyAsync(entries -> {
             WorldgenPriority.checkpoint();
-            var roads = structures ? CountyRoadPlans.gateForecast(this.surveyGenerator, registries, state, height, templates, site) : CountyRoads.Preview.EMPTY;
+            CountyRoads.Preview roads = structures ? CountyRoadPlans.gateForecast(this.surveyGenerator, registries, state, height, templates, site) : CountyRoads.Preview.EMPTY;
             return new AtlasSettlementPlan.Plan(entries, roads, CountyRoads.PLAN_VERSION, SectRetreats.PLACEMENT_VERSION);
         }, this.worker).whenComplete((forecast, failure) -> server.execute(() -> {
             this.pendingPlans.remove(id);
@@ -338,7 +338,7 @@ public final class ContinentMapService {
         CompletableFuture.supplyAsync(() -> {
             try {
                 WorldgenPriority.checkpoint();
-                var survey = plan.independentSurvey();
+                CultivationRealmPlan survey = plan.independentSurvey();
                 AtlasSheetStore.Raster raster = AtlasSheetStore.loadOrDraw(this.dataDirectory, id, this.geographySuffix, survey, site);
                 return new PreparedSheet(id, site, raster, this.neighbors(survey, site));
             } catch (IOException e) {
@@ -535,7 +535,9 @@ public final class ContinentMapService {
             ready.infrastructure.counties().keySet().stream().filter(root -> nearView(ChunkPos.unpack(root), view) && !observedCounty(roadSurvey, root)).forEach(roots::add);
         // A campus marker stays predicted until observe() sees the real start. Exclude the
         // whole root (even a coincident county), since persisted checks apply to both layers.
-        for (var candidate : ready.predicted()) if (candidate.tier() == SectInfo.Tier.LARGE || candidate.tier() == SectInfo.Tier.ENORMOUS) roots.remove(candidate.root().pack());
+        for (SectForecast.Candidate candidate : ready.predicted())
+            if (candidate.tier() == SectInfo.Tier.LARGE || candidate.tier() == SectInfo.Tier.ENORMOUS)
+                roots.remove(candidate.root().pack());
         List<ChunkPos> candidates = roots.stream().filter(root -> !checked.contains(root) && (planned == null || !planned.checked(root)))
                 .sorted(Comparator.comparingLong((Long root) -> viewDistance(ChunkPos.unpack(root), view)).thenComparingLong(Long::longValue))
                 .map(ChunkPos::unpack).toList();
@@ -550,12 +552,12 @@ public final class ContinentMapService {
         LevelHeightAccessor height = LevelHeightAccessor.create(level.getMinY(), level.getHeight());
         MinecraftServer server = level.getServer();
         CompletableFuture.supplyAsync(() -> {
-            var remaining = new ArrayList<>(candidates);
-            var attempted = new ArrayList<ChunkPos>();
-            var readings = new ArrayList<SettlementReading>();
+            ArrayList<ChunkPos> remaining = new ArrayList<>(candidates);
+            ArrayList<ChunkPos> attempted = new ArrayList<>();
+            ArrayList<SettlementReading> readings = new ArrayList<>();
             while (attempted.size() < 4 && !remaining.isEmpty()) {
                 WorldgenPriority.checkpoint();
-                var root = this.priority.nextAvailable(remaining).orElse(null);
+                ChunkPos root = this.priority.nextAvailable(remaining).orElse(null);
                 if (root == null) break;
                 remaining.remove(root);
                 attempted.add(root);
@@ -599,10 +601,10 @@ public final class ContinentMapService {
 
     private SettlementReading checkSite(Ready ready, ContinentId id, ChunkPos root, CultivationSettlements settlements, LevelHeightAccessor height, StructureTemplateManager templates) {
         SettlementCheck key = new SettlementCheck(id, root.pack());
-        var cached = this.checkedSites.getIfPresent(key);
+        SettlementReading cached = this.checkedSites.getIfPresent(key);
         if (cached != null) return cached;
         boolean sect = ready.predicted().stream().anyMatch(candidate -> candidate.root().equals(root));
-        var result = new SettlementReading(root, sect ? settlements.sectsAt(root, height, templates) : List.of(),
+        SettlementReading result = new SettlementReading(root, sect ? settlements.sectsAt(root, height, templates) : List.of(),
                 ready.infrastructure.counties().containsKey(root.pack()) ? settlements.countyPosition(root, height, templates) : Optional.empty());
         this.checkedSites.put(key, result);
         return result;
@@ -667,36 +669,39 @@ public final class ContinentMapService {
             message(p, "no_change");
     }
 
-    private record Warmup(Site site, ChunkPos origin, boolean land) {}
+    private record Warmup(Site site, ChunkPos origin, boolean land) {
+    }
 
     @SubscribeEvent
     public static void resumeSurveys(LevelTickEvent.Post event) {
         if (!(event.getLevel() instanceof ServerLevel level) || level.getGameTime() % 5 != 0) return;
-        var atlas = SERVICES.get(level);
+        ContinentMapService atlas = SERVICES.get(level);
         if (atlas == null) return;
-        for (var uuid : List.copyOf(atlas.retryViews)) {
+        for (UUID uuid : List.copyOf(atlas.retryViews)) {
             atlas.retryViews.remove(uuid);
-            var player = level.getServer().getPlayerList().getPlayer(uuid);
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(uuid);
             if (player != null) atlas.verifyNext(level, player);
         }
         // Explicit map requests don't depend on spare tick time. Background warming does.
         if (atlas.warmups.isEmpty() || !event.hasTime() || atlas.pendingPlans.size() >= 8) return;
-        var it = atlas.warmups.entrySet().iterator();
+        Iterator<Map.Entry<ContinentId, Warmup>> it = atlas.warmups.entrySet().iterator();
         while (it.hasNext()) {
-            var entry = it.next();
-            var task = entry.getValue();
+            Map.Entry<ContinentId, Warmup> entry = it.next();
+            Warmup task = entry.getValue();
             if (atlas.priority.busy(task.origin())) continue;
-            var id = entry.getKey();
+            ContinentId id = entry.getKey();
             it.remove();
             if (!atlas.charted.contains(id) && !atlas.pendingSheets.containsKey(id))
                 atlas.prepareSheet(id, plan(level), task.site()).exceptionally(failure -> {
-                    if (SERVICES.get(level) == atlas) Sect.LOGGER.error("Unable to prepare atlas raster on {}", id, failure);
+                    if (SERVICES.get(level) == atlas)
+                        Sect.LOGGER.error("Unable to prepare atlas raster on {}", id, failure);
                     return null;
                 });
             if (task.land() && atlas.warmed.add(id))
                 atlas.prepareSettlements(id, task.site()).exceptionally(failure -> {
                     atlas.warmed.remove(id);
-                    if (SERVICES.get(level) == atlas) Sect.LOGGER.error("Unable to prepare settlement plan on {}", id, failure);
+                    if (SERVICES.get(level) == atlas)
+                        Sect.LOGGER.error("Unable to prepare settlement plan on {}", id, failure);
                     return null;
                 });
             break;
@@ -714,35 +719,37 @@ public final class ContinentMapService {
         ContinentId id = ContinentId.of(site, level.dimension());
         CultivationRealmBiomeSource source = ((CultivationRealmChunkGenerator) level.getChunkSource().getGenerator()).getBiomeSource();
         AtlasBiomeSurvey.Reading reading = AtlasBiomeSurvey.read(chunk, site, source.biomeIds());
-        level.getServer().executeIfPossible(() -> {
-            ContinentMapService atlas = service(level);
-            // Recording the loaded chunk is cheap. Queue speculative work by continent instead
-            // of racing a teleport with a full raster and a settlement survey on its first chunk.
-            if (!atlas.charted.contains(id) || !atlas.warmed.contains(id)) {
-                var queued = atlas.warmups.get(id);
-                if (queued == null || !queued.land()) {
-                    boolean land = plan.mainlandAt(x, z) != null;
-                    if (land || queued == null && !atlas.charted.contains(id) && plan.chartableAt(x, z) != null)
-                        atlas.warmups.put(id, new Warmup(site, chunk.getPos(), land));
+        MinecraftServer server = level.getServer();
+        if (!server.isStopped())
+            server.executeIfPossible(() -> {
+                ContinentMapService atlas = service(level);
+                // Recording the loaded chunk is cheap. Queue speculative work by continent instead
+                // of racing a teleport with a full raster and a settlement survey on its first chunk.
+                if (!atlas.charted.contains(id) || !atlas.warmed.contains(id)) {
+                    Warmup queued = atlas.warmups.get(id);
+                    if (queued == null || !queued.land()) {
+                        boolean land = plan.mainlandAt(x, z) != null;
+                        if (land || queued == null && !atlas.charted.contains(id) && plan.chartableAt(x, z) != null)
+                            atlas.warmups.put(id, new Warmup(site, chunk.getPos(), land));
+                    }
                 }
-            }
-            if (reading != null) {
-                AtlasSurveyS2CPayload packet = level.getDataStorage().computeIfAbsent(AtlasBiomeSurvey.type(id, atlas.surveySuffix)).record(id, reading);
-                if (packet != null) atlas.broadcast(level, id, packet);
-            }
-            List<AtlasMarker> changes = atlas.sectDirectory.observe(id, chunk);
-            if (!changes.isEmpty()) atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, changes));
-            Optional<AtlasInfrastructure.Reading> infrastructureReading = AtlasInfrastructure.read(chunk, level.registryAccess(), level.getStructureManager());
-            atlas.observeRoadRoute(level, id, chunk, infrastructureReading.flatMap(AtlasInfrastructure.Reading::county).isPresent());
-            infrastructureReading.ifPresent(infrastructure -> {
-                if (!level.getDataStorage().computeIfAbsent(AtlasInfrastructure.type(id, atlas.geographySuffix)).record(infrastructure))
-                    return;
-                AtlasNameRules names = AtlasNaming.get(level).rules();
-                infrastructure.marker(names, atlas.seed, level.dimension().identifier()).ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
-                infrastructure.villageMarker(names, atlas.seed, level.dimension().identifier()).ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
-                sendRoads(id, infrastructure.roads(), packet -> atlas.broadcast(level, id, packet));
+                if (reading != null) {
+                    AtlasSurveyS2CPayload packet = level.getDataStorage().computeIfAbsent(AtlasBiomeSurvey.type(id, atlas.surveySuffix)).record(id, reading);
+                    if (packet != null) atlas.broadcast(level, id, packet);
+                }
+                List<AtlasMarker> changes = atlas.sectDirectory.observe(id, chunk);
+                if (!changes.isEmpty()) atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, changes));
+                Optional<AtlasInfrastructure.Reading> infrastructureReading = AtlasInfrastructure.read(chunk, level.registryAccess(), level.getStructureManager());
+                atlas.observeRoadRoute(level, id, chunk, infrastructureReading.flatMap(AtlasInfrastructure.Reading::county).isPresent());
+                infrastructureReading.ifPresent(infrastructure -> {
+                    if (!level.getDataStorage().computeIfAbsent(AtlasInfrastructure.type(id, atlas.geographySuffix)).record(infrastructure))
+                        return;
+                    AtlasNameRules names = AtlasNaming.get(level).rules();
+                    infrastructure.marker(names, atlas.seed, level.dimension().identifier()).ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
+                    infrastructure.villageMarker(names, atlas.seed, level.dimension().identifier()).ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
+                    sendRoads(id, infrastructure.roads(), packet -> atlas.broadcast(level, id, packet));
+                });
             });
-        });
     }
 
     private void observeRoadRoute(ServerLevel level, ContinentId id, LevelChunk chunk, boolean countyExists) {

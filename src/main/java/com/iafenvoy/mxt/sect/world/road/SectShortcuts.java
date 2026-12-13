@@ -3,25 +3,29 @@ package com.iafenvoy.mxt.sect.world.road;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
-import com.iafenvoy.mxt.sect.world.structure.sect.SectFrontage;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.JigsawBlock;
-import net.minecraft.world.level.block.Mirror;
-import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -52,7 +56,7 @@ public final class SectShortcuts {
             if (!(piece instanceof PoolElementStructurePiece pool) || !(pool.getElement() instanceof SinglePoolElement element))
                 continue;
             Identifier id = element.getTemplateLocation();
-            if (!id.getNamespace().equals(Sect.MOD_ID) || id.getPath().startsWith("plazas/details/")) continue;
+            if (!id.getNamespace().equals(Sect.MOD_ID) || id.getPath().startsWith("sect/plazas/details/")) continue;
             boolean road = id.getPath().startsWith("roads/road_");
             SectStreetElement street = element instanceof SectStreetElement profile ? profile : null;
             if (street != null && street.isBridge()) continue;
@@ -104,7 +108,7 @@ public final class SectShortcuts {
                 result.add(new SectStairway(treads, false));
                 for (Landing landing : List.of(exit, target)) {
                     BlockPos deck = landing.deck();
-                    if (landing.curb()) result.add(new SectFrontage.Entrance(deck, deck.relative(side)));
+                    if (landing.curb()) result.add(new Entrance(deck, deck.relative(side)));
                     used.add(deck.atY(0));
                     used.add(deck.relative(side).atY(0));
                 }
@@ -130,8 +134,7 @@ public final class SectShortcuts {
         }
     }
 
-    private static List<SectStairway.Tread> connect(Landing first, Landing last, List<BoundingBox> occupied,
-                                                    SectTerrain.Ground ground, Predicate<BlockPos> reachable) {
+    private static List<SectStairway.Tread> connect(Landing first, Landing last, List<BoundingBox> occupied, SectTerrain.Ground ground, Predicate<BlockPos> reachable) {
         Direction forward = first.facing();
         BlockPos start = first.deck(), end = last.deck();
         int startRow = row(start, forward), endRow = row(end, forward);
@@ -157,9 +160,7 @@ public final class SectShortcuts {
         Optional<SectStairway.Route> path = SectStairway.compactLink(List.of(start, end), surface, allowed);
         if (path.isEmpty())
             path = SectStairway.shortSwitchbacks(start, end, forward, surface, allowed, _ -> true);
-        return path.map(route -> route.surface().stream()
-                        .filter(tread -> !landingHeights.containsKey(tread.position().atY(0))).toList())
-                .orElseGet(List::of);
+        return path.map(route -> route.surface().stream().filter(tread -> !landingHeights.containsKey(tread.position().atY(0))).toList()).orElseGet(List::of);
     }
 
     private static int row(BlockPos pos, Direction facing) {
@@ -176,7 +177,7 @@ public final class SectShortcuts {
     private static boolean clear(Landing landing, List<StructurePiece> obstacles) {
         for (BlockPos deck : List.of(landing.deck(), landing.deck().relative(across(landing.facing()))))
             for (StructurePiece piece : obstacles) {
-                if (piece == landing.owner() || piece instanceof SectFrontage.Entrance) continue;
+                if (piece == landing.owner() || piece instanceof Entrance) continue;
                 BoundingBox box = piece.getBoundingBox();
                 if (box.minY() <= deck.getY() + 3 && box.maxY() > deck.getY() && box.intersects(deck.getX(), deck.getZ(), deck.getX(), deck.getZ()))
                     return false;
@@ -244,6 +245,33 @@ public final class SectShortcuts {
 
         private BlockPos local(BlockPos pos) {
             return StructureTemplate.transform(pos.subtract(this.owner.getPosition()).atY(DECK), Mirror.NONE, this.inverse, BlockPos.ZERO);
+        }
+    }
+
+    public static final class Entrance extends StructurePiece {
+        private static final int HEADROOM = 3;
+
+        public Entrance(BlockPos first, BlockPos last) {
+            super(SectStructurePieceTypes.ROAD_ENTRANCE.get(), 0, BoundingBox.fromCorners(first, last.above(HEADROOM)));
+        }
+
+        public Entrance(CompoundTag tag) {
+            super(SectStructurePieceTypes.ROAD_ENTRANCE.get(), tag);
+            this.boundingBox = new BoundingBox(this.boundingBox.minX(), this.boundingBox.minY(), this.boundingBox.minZ(), this.boundingBox.maxX(), this.boundingBox.minY() + HEADROOM, this.boundingBox.maxZ());
+        }
+
+        @Override
+        protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
+        }
+
+        @Override
+        public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox chunkBounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+            for (BlockPos deck : BlockPos.betweenClosed(this.boundingBox.minX(), this.boundingBox.minY(), this.boundingBox.minZ(), this.boundingBox.maxX(), this.boundingBox.minY(), this.boundingBox.maxZ()))
+                if (chunkBounds.isInside(deck)) {
+                    level.setBlock(deck, Blocks.POLISHED_ANDESITE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    for (int height = 1; height <= HEADROOM; height++)
+                        level.setBlock(deck.above(height), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
         }
     }
 }

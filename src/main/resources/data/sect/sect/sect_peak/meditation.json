@@ -1,0 +1,22 @@
+{
+  "weight": 10,
+  "matched_weight": 1000,
+  "map_icon": { "id": "minecraft:candle" },
+  "primary_template": {
+    "prefix": "sect:sect/cultivation/pavilion_",
+    "variants": [1, 2, 3, 4]
+  },
+  "auxiliary_template": {
+    "prefix": "sect:sect/cultivation/pavilion_",
+    "variants": [1, 2, 3, 4]
+  },
+  "name_pool": {
+    "roots": ["sect:chan"]
+  },
+  "matches": [
+    {
+      "prefixes": ["sect:mist_lan"],
+      "roots": ["sect:mount"]
+    }
+  ]
+}

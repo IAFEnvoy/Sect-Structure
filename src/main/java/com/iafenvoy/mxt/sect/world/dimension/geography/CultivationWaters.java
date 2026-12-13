@@ -154,7 +154,7 @@ final class CultivationWaters {
     }
 
     double foothillWeight(int x, int z) {
-        var nearby = this.springIndex.get(ChunkPos.pack(Math.floorDiv(x, STREAM_CELL), Math.floorDiv(z, STREAM_CELL)));
+        List<Pond> nearby = this.springIndex.get(ChunkPos.pack(Math.floorDiv(x, STREAM_CELL), Math.floorDiv(z, STREAM_CELL)));
         if (nearby == null) return 1;
         double distance = 96;
         for (Pond spring : nearby) distance = Math.min(distance, Math.hypot(x - spring.x(), z - spring.z()));

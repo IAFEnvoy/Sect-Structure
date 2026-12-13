@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.atlas;
 
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
@@ -14,15 +13,16 @@ import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasSectNames;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasSectSurvey;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
-import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;

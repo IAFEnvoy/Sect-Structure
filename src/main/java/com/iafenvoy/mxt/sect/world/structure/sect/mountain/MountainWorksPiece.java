@@ -17,13 +17,16 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.OptionalLong;
 
-/** Saved construction instructions; courtyard rail candidates are handled by the structure finishing pass. */
+/**
+ * Saved construction instructions; courtyard rail candidates are handled by the structure finishing pass.
+ */
 public final class MountainWorksPiece extends StructurePiece {
     private static final int VERSION = 4;
     private final long fitBudget;
@@ -64,9 +67,9 @@ public final class MountainWorksPiece extends StructurePiece {
 
     private static BoundingBox bounds(List<MountainWorks.Run> runs, BlockPos locator, boolean sculpt) {
         if (runs.isEmpty()) return BoundingBox.fromCorners(locator, locator);
-        var box = MountainWorks.bounds(runs);
+        BoundingBox box = MountainWorks.bounds(runs);
         if (sculpt) {
-            int reach = SectHeightMap.HALO;
+            int reach = SectHeightMap.NEAR;
             box = new BoundingBox(box.minX() - reach, box.minY(), box.minZ() - reach,
                     box.maxX() + reach, box.maxY(), box.maxZ() + reach);
         }
@@ -83,12 +86,12 @@ public final class MountainWorksPiece extends StructurePiece {
         int[] data = tag.getIntArray("columns").orElseThrow();
         if (data.length % stride != 0) throw new IllegalArgumentException("Incomplete mountain works column");
         List<BlockState> palette = version == 1 ? List.of() : tag.read("palette", BlockState.CODEC.listOf()).orElseThrow();
-        var roles = MountainWorks.Material.values();
-        var list = new ArrayList<MountainWorks.Run>(data.length / stride);
+        MountainWorks.Material[] roles = MountainWorks.Material.values();
+        ArrayList<MountainWorks.Run> list = new ArrayList<>(data.length / stride);
         for (int i = 0; i < data.length; i += stride) {
-            var role = roles[data[i + 4]];
-            var state = version == 1 ? role.state() : palette.get(data[i + 5]);
-            var run = new MountainWorks.Run(data[i], data[i + 1], data[i + 2], data[i + 3], role, state);
+            MountainWorks.Material role = roles[data[i + 4]];
+            BlockState state = version == 1 ? role.state() : palette.get(data[i + 5]);
+            MountainWorks.Run run = new MountainWorks.Run(data[i], data[i + 1], data[i + 2], data[i + 3], role, state);
             if (!this.boundingBox.isInside(new BlockPos(run.x(), run.low(), run.z()))
                     || !this.boundingBox.isInside(new BlockPos(run.x(), run.high(), run.z())))
                 throw new IllegalArgumentException("Mountain works column outside saved bounds");
@@ -108,34 +111,64 @@ public final class MountainWorksPiece extends StructurePiece {
         return runs.stream().filter(run -> run.material() == MountainWorks.Material.COURTYARD_RAIL).toList();
     }
 
-    void contribute(ChunkPos chunk, SectHeightMap field) {
-        if (fitBudget < 0) return;
-        int reach = Math.ceilDiv(SectHeightMap.HALO, 16);
-        for (int dz = -reach; dz <= reach; dz++) for (int dx = -reach; dx <= reach; dx++) {
-            var local = runsByChunk.get(ChunkPos.pack(chunk.x() + dx, chunk.z() + dz));
-            if (local != null) field.include(local);
-        }
+    void extendShoulder(ChunkPos anchor, BlockPos center, int reach) {
+        if (this.road || this.fitBudget < 0 || this.runs.isEmpty()) return;
+        int extra = SectHeightMap.HALO - SectHeightMap.NEAR;
+        BoundingBox box = this.boundingBox;
+        // Retain the mandatory apron. Optional blending must never invalidate a district start.
+        box.encapsulate(new BoundingBox(
+                Math.max(box.minX() - extra, Math.max(anchor.getMinBlockX() - 128, center.getX() - reach)), box.minY(),
+                Math.max(box.minZ() - extra, Math.max(anchor.getMinBlockZ() - 128, center.getZ() - reach)),
+                Math.min(box.maxX() + extra, Math.min(anchor.getMaxBlockX() + 128, center.getX() + reach)), box.maxY(),
+                Math.min(box.maxZ() + extra, Math.min(anchor.getMaxBlockZ() + 128, center.getZ() + reach))));
     }
 
-    public List<MountainWorks.Run> runs() { return this.runs; }
-    public boolean hasCampusGate() { return this.campusGate.isPresent(); }
-    List<MountainWorks.Run> railingCandidates() { return this.railingCandidates; }
-    public OptionalLong campusRoot() { return this.campusRoot; }
-    public List<SectMapMarker> mapInterests() { return this.interests; }
-    public boolean road() { return this.road; }
+    void contribute(ChunkPos chunk, SectHeightMap field) {
+        if (this.fitBudget < 0) return;
+        int reach = Math.ceilDiv(SectHeightMap.HALO, 16);
+        for (int dz = -reach; dz <= reach; dz++)
+            for (int dx = -reach; dx <= reach; dx++) {
+                List<MountainWorks.Run> local = this.runsByChunk.get(ChunkPos.pack(chunk.x() + dx, chunk.z() + dz));
+                if (local != null) field.include(local, this.boundingBox);
+            }
+    }
+
+    public List<MountainWorks.Run> runs() {
+        return this.runs;
+    }
+
+    public boolean hasCampusGate() {
+        return this.campusGate.isPresent();
+    }
+
+    List<MountainWorks.Run> railingCandidates() {
+        return this.railingCandidates;
+    }
+
+    public OptionalLong campusRoot() {
+        return this.campusRoot;
+    }
+
+    public List<SectMapMarker> mapInterests() {
+        return this.interests;
+    }
+
+    public boolean road() {
+        return this.road;
+    }
 
     @Override
-    public BlockPos getLocatorPosition() {
+    public @NonNull BlockPos getLocatorPosition() {
         if (this.campusGate.isPresent()) return BlockPos.of(this.campusGate.getAsLong());
         return this.locator == null ? super.getLocatorPosition() : this.locator;
     }
 
     @Override
-    protected void addAdditionalSaveData(StructurePieceSerializationContext context, CompoundTag tag) {
+    protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
         int[] data = new int[this.runs.size() * STRIDE];
-        var palette = new LinkedHashMap<BlockState, Integer>();
+        LinkedHashMap<BlockState, Integer> palette = new LinkedHashMap<>();
         int i = 0;
-        for (var run : this.runs) {
+        for (MountainWorks.Run run : this.runs) {
             data[i++] = run.x();
             data[i++] = run.z();
             data[i++] = run.low();
@@ -155,8 +188,8 @@ public final class MountainWorksPiece extends StructurePiece {
     }
 
     private static Long2ObjectOpenHashMap<List<MountainWorks.Run>> indexRuns(List<MountainWorks.Run> runs) {
-        var index = new Long2ObjectOpenHashMap<List<MountainWorks.Run>>();
-        for (var run : runs) {
+        Long2ObjectOpenHashMap<List<MountainWorks.Run>> index = new Long2ObjectOpenHashMap<>();
+        for (MountainWorks.Run run : runs) {
             long chunk = ChunkPos.pack(Math.floorDiv(run.x(), 16), Math.floorDiv(run.z(), 16));
             index.computeIfAbsent(chunk, ignored -> new ArrayList<>()).add(run);
         }
@@ -164,18 +197,18 @@ public final class MountainWorksPiece extends StructurePiece {
     }
 
     @Override
-    public void postProcess(WorldGenLevel level, StructureManager manager, ChunkGenerator generator, RandomSource random,
-                            BoundingBox bounds, ChunkPos chunk, BlockPos pivot) {
-        var local = bounds.minX() >= chunk.getMinBlockX() && bounds.maxX() <= chunk.getMaxBlockX()
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
+                            BoundingBox bounds, ChunkPos chunk, @NonNull BlockPos pivot) {
+        List<MountainWorks.Run> local = bounds.minX() >= chunk.getMinBlockX() && bounds.maxX() <= chunk.getMaxBlockX()
                 && bounds.minZ() >= chunk.getMinBlockZ() && bounds.maxZ() <= chunk.getMaxBlockZ()
                 ? this.runsByChunk.getOrDefault(chunk.pack(), List.of()) : this.runs;
         if (local.isEmpty()) return;
-        var pos = new BlockPos.MutableBlockPos();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         // Legacy plans already reserved the full depth per adaptive span. New plans
         // share a fixed allowance within this chunk, funding complete footings first.
-        var here = this.runsByChunk.getOrDefault(chunk.pack(), List.of());
+        List<MountainWorks.Run> here = this.runsByChunk.getOrDefault(chunk.pack(), List.of());
         long remaining = this.fitBudget < 0 ? Long.MAX_VALUE : this.fitBudget * here.size() / this.runs.size();
-        for (var run : here) {
+        for (MountainWorks.Run run : here) {
             if (run.material().foundationDepth() == 0 || run.x() < bounds.minX() || run.x() > bounds.maxX()
                     || run.z() < bounds.minZ() || run.z() > bounds.maxZ()) continue;
             remaining -= fitFoundation(level, bounds, pos, run, remaining);
@@ -184,31 +217,35 @@ public final class MountainWorksPiece extends StructurePiece {
         if (planting) {
             // The first run starts at the planned stem. Do not float a tree or overwrite a boulder
             // if the true surface deviates from the cached four-block survey.
-            var stem = this.runs.getFirst();
-            var root = new BlockPos(stem.x(), stem.low(), stem.z());
-            var below = root.below();
-            var support = level.getBlockState(below);
-            if (!support.isFaceSturdy(level, below, Direction.UP) || (!openSoilSpace(level, root) && !level.getBlockState(root).is(stem.state().getBlock()))) return;
+            MountainWorks.Run stem = this.runs.getFirst();
+            BlockPos root = new BlockPos(stem.x(), stem.low(), stem.z());
+            BlockPos below = root.below();
+            BlockState support = level.getBlockState(below);
+            if (!support.isFaceSturdy(level, below, Direction.UP) || (!openSoilSpace(level, root) && !level.getBlockState(root).is(stem.state().getBlock())))
+                return;
         }
-        for (var run : local) {
+        for (MountainWorks.Run run : local) {
             if (run.material() == MountainWorks.Material.COURTYARD_RAIL) continue;
-            if (run.x() < bounds.minX() || run.x() > bounds.maxX() || run.z() < bounds.minZ() || run.z() > bounds.maxZ()) continue;
+            if (run.x() < bounds.minX() || run.x() > bounds.maxX() || run.z() < bounds.minZ() || run.z() > bounds.maxZ())
+                continue;
             if (run.x() >= chunk.getMinBlockX() && run.x() <= chunk.getMaxBlockX()
                     && run.z() >= chunk.getMinBlockZ() && run.z() <= chunk.getMaxBlockZ()) {
                 if (run.material().foundationDepth() != 0) continue;
-                if (run.material() == MountainWorks.Material.FIT_CUT) remaining -= fitCut(level, bounds, pos, run, remaining);
+                if (run.material() == MountainWorks.Material.FIT_CUT)
+                    remaining -= fitCut(level, bounds, pos, run, remaining);
             }
             for (int y = Math.max(run.low(), bounds.minY()); y <= Math.min(run.high(), bounds.maxY()); y++) {
                 pos.set(run.x(), y, run.z());
                 if (level.isOutsideBuildHeight(pos) || planting && !openSoilSpace(level, pos)) continue;
                 if (run.material() == MountainWorks.Material.LAMP_BASE) {
-                    var below = pos.below();
+                    BlockPos below = pos.below();
                     if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)
                             || !openSoilSpace(level, pos) || !openSoilSpace(level, pos.above())) continue;
                 }
                 if (run.material() == MountainWorks.Material.LANTERN
                         && (!openSoilSpace(level, pos) || !run.state().canSurvive(level, pos))) continue;
-                if (run.material() == MountainWorks.Material.RETAINING_FACING && !canFace(level.getBlockState(pos))) continue;
+                if (run.material() == MountainWorks.Material.RETAINING_FACING && !canFace(level.getBlockState(pos)))
+                    continue;
                 level.setBlock(pos, run.state(), 2);
             }
         }
@@ -220,7 +257,7 @@ public final class MountainWorksPiece extends StructurePiece {
         for (int extra = 1; extra <= MountainWorks.FIT_DEPTH && used < remaining; extra++) {
             pos.set(run.x(), run.high() + extra, run.z());
             if (!bounds.isInside(pos) || level.isOutsideBuildHeight(pos)) break;
-            var state = level.getBlockState(pos);
+            BlockState state = level.getBlockState(pos);
             if (!canFace(state) && !state.is(BlockTags.ICE) && !state.is(Blocks.SNOW_BLOCK)
                     && !state.is(Blocks.POWDER_SNOW) && !state.is(Blocks.SNOW)) break;
             level.setBlock(pos, run.state(), 2);
@@ -235,12 +272,13 @@ public final class MountainWorksPiece extends StructurePiece {
         for (int y = run.high(); y >= run.low() - Math.min(remaining, run.material().foundationDepth()) - 1; y--) {
             pos.set(run.x(), y, run.z());
             if (level.isOutsideBuildHeight(pos)) break;
-            var state = level.getBlockState(pos);
+            BlockState state = level.getBlockState(pos);
             if (!state.is(Blocks.POWDER_SNOW) && state.isFaceSturdy(level, pos, Direction.UP)) {
                 bottom = y + 1;
                 break;
             }
-            if (y < run.low() && (!bounds.isInside(pos) || !state.canBeReplaced() && !state.is(Blocks.POWDER_SNOW) || !state.getFluidState().isEmpty())) break;
+            if (y < run.low() && (!bounds.isInside(pos) || !state.canBeReplaced() && !state.is(Blocks.POWDER_SNOW) || !state.getFluidState().isEmpty()))
+                break;
         }
         // Without nearby support, never extend the reserved base into a deep cave.
         for (int y = Math.max(bottom, bounds.minY()); y <= Math.min(run.high(), bounds.maxY()); y++) {
@@ -256,7 +294,7 @@ public final class MountainWorksPiece extends StructurePiece {
     }
 
     private static boolean openSoilSpace(WorldGenLevel level, BlockPos pos) {
-        var current = level.getBlockState(pos);
+        BlockState current = level.getBlockState(pos);
         return current.getFluidState().isEmpty() && current.canBeReplaced();
     }
 }

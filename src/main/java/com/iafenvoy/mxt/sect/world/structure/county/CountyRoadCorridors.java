@@ -153,7 +153,8 @@ final class CountyRoadCorridors {
                 double remaining = CountyRoadCurves.distance(next, b);
                 double best = scores.getOrDefault(next, Double.POSITIVE_INFINITY);
                 double length = CountyRoadCurves.distance(p, next);
-                if (step.travelled + length + remaining >= ceiling || step.travelled + length > best + BOUND_EPSILON) continue;
+                if (step.travelled + length + remaining >= ceiling || step.travelled + length > best + BOUND_EPSILON)
+                    continue;
                 double edgeCap = Math.min(best, ceiling - remaining) - step.travelled;
                 double cost = step.travelled + corridor.cost(p, next, edgeCap);
                 if (cost >= best || cost + remaining >= ceiling) continue;
@@ -176,7 +177,9 @@ final class CountyRoadCorridors {
             this.avoid = avoid;
         }
 
-        double cost(BlockPos a, BlockPos b) { return this.cost(a, b, Double.POSITIVE_INFINITY); }
+        double cost(BlockPos a, BlockPos b) {
+            return this.cost(a, b, Double.POSITIVE_INFINITY);
+        }
 
         double cost(BlockPos a, BlockPos b, double ceiling) {
             for (BoundingBox box : this.avoid)
@@ -189,7 +192,7 @@ final class CountyRoadCorridors {
             for (Cluster cluster : this.interiors) if (cluster.crosses(a, b)) return Double.POSITIVE_INFINITY;
             if (onGrid(a) && onGrid(b)) {
                 CountyRoads.Edge edge = CountyRoads.Edge.between(a.asLong(), b.asLong());
-                var cache = CountyRoadCorridors.this.gridCosts;
+                Map<CountyRoads.Edge, Double> cache = CountyRoadCorridors.this.gridCosts;
                 Double cached = cache.get(edge);
                 if (cached != null) return cached;
                 double cost = CountyRoadCorridors.this.terrainCost(a, b, ceiling);
@@ -225,7 +228,9 @@ final class CountyRoadCorridors {
         return p.getX() % PASS_STEP == 0 && p.getZ() % PASS_STEP == 0;
     }
 
-    double terrainCost(BlockPos a, BlockPos b) { return this.terrainCost(a, b, Double.POSITIVE_INFINITY); }
+    double terrainCost(BlockPos a, BlockPos b) {
+        return this.terrainCost(a, b, Double.POSITIVE_INFINITY);
+    }
 
     private double terrainCost(BlockPos a, BlockPos b, double ceiling) {
         // Canonical orientation also fixes rounding at half-block boundaries.

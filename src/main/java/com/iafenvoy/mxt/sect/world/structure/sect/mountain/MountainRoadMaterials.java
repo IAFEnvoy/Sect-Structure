@@ -6,10 +6,12 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.RegistryFixedCodec;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -23,7 +25,7 @@ public record MountainRoadMaterials(Holder<MaterialSet> road, Holder<MaterialSet
     ).apply(i, MountainRoadMaterials::new));
 
     public static MountainRoadMaterials defaults(RegistryAccess access) {
-        var registry = access.lookupOrThrow(MaterialSet.REGISTRY);
+        Registry<MaterialSet> registry = access.lookupOrThrow(MaterialSet.REGISTRY);
         return new MountainRoadMaterials(registry.getOrThrow(ResourceKey.create(MaterialSet.REGISTRY, Sect.id("weathered_stone"))),
                 registry.getOrThrow(ResourceKey.create(MaterialSet.REGISTRY, Sect.id("spruce"))));
     }
@@ -31,8 +33,8 @@ public record MountainRoadMaterials(Holder<MaterialSet> road, Holder<MaterialSet
     BlockState trail() {
         MaterialSet set = this.road.value();
         // A weathered tread must have a full-height top to meet a half-block step.
-        for (var block : set.weatheredBlocks().reversed()) {
-            var state = block.defaultBlockState();
+        for (Block block : set.weatheredBlocks().reversed()) {
+            BlockState state = block.defaultBlockState();
             if (state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) return state;
         }
         return set.block().defaultBlockState();

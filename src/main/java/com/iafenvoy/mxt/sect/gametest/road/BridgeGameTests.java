@@ -72,7 +72,7 @@ public final class BridgeGameTests {
         BlockPos north = origin.offset(4, LargeSectStructure.DECK_HEIGHT, 0);
         BlockPos south = north.south(12);
         Structure.GenerationContext context = context(level, chunk, level.getSeed());
-        PoolElementStructurePiece street = piece(level, "garden_walk", origin);
+        PoolElementStructurePiece street = piece(level, "roads/garden_walk", origin);
         PoolElementStructurePiece loose = SectStreetLayout.grade(context, List.of(street), street, (SectStreetElement) street.getElement(), brook,
                 List.of(new SectStreetLayout.End(north, Direction.NORTH, true),
                         new SectStreetLayout.End(south, Direction.SOUTH, true)), 0).orElseThrow();
@@ -107,7 +107,7 @@ public final class BridgeGameTests {
         long jointStyles = crossing.stream().filter(PoolElementStructurePiece.class::isInstance)
                 .map(PoolElementStructurePiece.class::cast)
                 .map(piece -> ((SinglePoolElement) piece.getElement()).getTemplateLocation())
-                .filter(id -> id.getPath().startsWith("bridges/bridge_joint_")).distinct().count();
+                .filter(id -> id.getPath().startsWith("roads/bridges/bridge_joint_")).distinct().count();
         helper.assertTrue(jointStyles == 1, "Both districts need the same bridge style");
         placeTestPieces(level, crossing, districtRoad);
         checkBoatClearance(helper, tiles.get(6));
@@ -142,8 +142,8 @@ public final class BridgeGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos deck = origin.above(LargeSectStructure.DECK_HEIGHT);
         ChunkPos chunk = ChunkPos.containing(deck);
-        StructureTemplatePool pool = LargeSectStructure.pool(context(level, chunk, 0), poolName).value();
-        Identifier template = Sect.id("bridges/" + poolName + "_" + variant);
+        StructureTemplatePool pool = LargeSectStructure.pool(context(level, chunk, 0), "roads/" + poolName).value();
+        Identifier template = Sect.id("roads/bridges/" + poolName + "_" + variant);
         RandomSource trials = RandomSource.create(42);
         long seed = IntStream.range(0, 256).mapToLong(_ -> trials.nextLong()).filter(candidate ->
                 pool.getRandomTemplate(RandomSource.create(candidate ^ deck.south(wetFrom).asLong())) instanceof SinglePoolElement element
@@ -215,12 +215,12 @@ public final class BridgeGameTests {
     public static void bridgesBeforeJunctions(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(240, 32, 240);
-        PoolElementStructurePiece plaza = piece(level, "small_plaza", origin, Rotation.CLOCKWISE_90, 0);
+        PoolElementStructurePiece plaza = piece(level, "sect/small_plaza", origin, Rotation.CLOCKWISE_90, 0);
         BlockPos spanOrigin = origin.offset(-19, 0, -19);
-        PoolElementStructurePiece street = piece(level, "streets", spanOrigin, Rotation.NONE, 0);
-        PoolElementStructurePiece bank = piece(level, "streets", spanOrigin.north(19), Rotation.NONE, 0);
-        PoolElementStructurePiece wetExit = piece(level, "wing", origin.offset(12, 0, -24), Rotation.CLOCKWISE_90, 0);
-        PoolElementStructurePiece dryExit = piece(level, "wing", origin.offset(-42, 0, -21), Rotation.COUNTERCLOCKWISE_90, 0);
+        PoolElementStructurePiece street = piece(level, "roads/streets", spanOrigin, Rotation.NONE, 0);
+        PoolElementStructurePiece bank = piece(level, "roads/streets", spanOrigin.north(19), Rotation.NONE, 0);
+        PoolElementStructurePiece wetExit = piece(level, "sect/wing", origin.offset(12, 0, -24), Rotation.CLOCKWISE_90, 0);
+        PoolElementStructurePiece dryExit = piece(level, "sect/wing", origin.offset(-42, 0, -21), Rotation.COUNTERCLOCKWISE_90, 0);
         int deck = origin.getY() + LargeSectStructure.DECK_HEIGHT;
         SectTerrain.Ground brook = new SectTerrain.Ground() {
             private boolean wet(int x, int z) {
@@ -265,9 +265,9 @@ public final class BridgeGameTests {
                 random, level.getStructureManager(), seed, source, level, biome -> true);
         // Fit the original coastal alignment even when the plaza draws a different street layout.
         List<StructurePiece> raw = List.of(
-                piece(level, "streets", new BlockPos(-3852, 66, -3715), Rotation.CLOCKWISE_180, 2),
-                piece(level, "streets", new BlockPos(-3852, 66, -3696), Rotation.CLOCKWISE_180, 0),
-                piece(level, "streets", new BlockPos(-3852, 66, -3677), Rotation.CLOCKWISE_180, 2));
+                piece(level, "roads/streets", new BlockPos(-3852, 66, -3715), Rotation.CLOCKWISE_180, 2),
+                piece(level, "roads/streets", new BlockPos(-3852, 66, -3696), Rotation.CLOCKWISE_180, 0),
+                piece(level, "roads/streets", new BlockPos(-3852, 66, -3677), Rotation.CLOCKWISE_180, 2));
         List<StructurePiece> fitted = SectStreetLayout.fit(context, raw, true, SectTerrain.ground(context))
                 .orElseThrow().build().pieces();
         StructurePieceSerializationContext serialization = StructurePieceSerializationContext.fromLevel(level);

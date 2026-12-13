@@ -29,6 +29,7 @@ import net.minecraft.world.level.*;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeGenerationSettings;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.CarvingMask;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -213,7 +214,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void createStructures(@NonNull RegistryAccess registries, @NonNull ChunkGeneratorStructureState state, @NonNull StructureManager structures, @NonNull ChunkAccess chunk, @NonNull StructureTemplateManager templates, @NonNull ResourceKey<Level> dimension) {
-        try (var ignored = this.priority.generating(chunk.getPos())) {
+        try (WorldgenPriority.Work ignored = this.priority.generating(chunk.getPos())) {
             if (isEndlessSea(state.randomState(), chunk.getPos())) return;
             this.createStarts(registries, state, structures, chunk, templates, dimension);
             if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures() && this.countyRoadMaxDistance != 0)
@@ -272,7 +273,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void createReferences(@NonNull WorldGenLevel level, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
-        try (var ignored = this.priority.generating(chunk.getPos())) {
+        try (WorldgenPriority.Work ignored = this.priority.generating(chunk.getPos())) {
             if (!isEndlessSea(level.getLevel().getChunkSource().randomState(), chunk.getPos()))
                 super.createReferences(level, structures, chunk);
         }
@@ -284,7 +285,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void buildSurface(@NonNull WorldGenRegion region, @NonNull StructureManager structures, @NonNull RandomState random, @NonNull ChunkAccess chunk) {
-        try (var ignored = this.priority.generating(chunk.getPos())) {
+        try (WorldgenPriority.Work ignored = this.priority.generating(chunk.getPos())) {
             MountainLandform.beforeSurface(chunk, structures);
             super.buildSurface(region, structures, random, chunk);
         }
@@ -303,9 +304,9 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     }
 
     private CompletableFuture<ChunkAccess> generatingAsync(ChunkAccess chunk, Supplier<CompletableFuture<ChunkAccess>> generate) {
-        var work = this.priority.generating(chunk.getPos());
+        WorldgenPriority.Work work = this.priority.generating(chunk.getPos());
         try {
-            var result = generate.get();
+            CompletableFuture<ChunkAccess> result = generate.get();
             result.whenComplete((_, _) -> work.close());
             return result;
         } catch (RuntimeException | Error failure) {
@@ -316,7 +317,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void applyBiomeDecoration(@NonNull WorldGenLevel level, @NonNull ChunkAccess chunk, @NonNull StructureManager structures) {
-        try (var ignored = this.priority.generating(chunk.getPos())) {
+        try (WorldgenPriority.Work ignored = this.priority.generating(chunk.getPos())) {
             super.applyBiomeDecoration(level, chunk, structures);
         }
     }
@@ -339,27 +340,30 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
         void accept(int x, int z, int surface, int water, float erosion, boolean highland);
     }
 
-    /** Two-dimensional seeded terrain and planned water. No density-column scan, aquifer, or level access. */
+    /**
+     * Two-dimensional seeded terrain and planned water. No density-column scan, aquifer, or level access.
+     */
     public void samplePlanningGrid(RandomState random, int originX, int originZ, int countX, int countZ, int step,
                                    PlanningColumn output) {
-        var terrain = CultivationRealmTerrain.plan(random.sampler());
-        var columns = terrain.columnSurvey(terrain.siteAt(originX + countX / 2 * step, originZ + countZ / 2 * step));
-        var erosionNoise = random.sampler().erosion();
-        var noise = this.generatorSettings().value().noiseSettings();
+        CultivationRealmPlan terrain = CultivationRealmTerrain.plan(random.sampler());
+        CultivationRealmPlan.ColumnSurvey columns = terrain.columnSurvey(terrain.siteAt(originX + countX / 2 * step, originZ + countZ / 2 * step));
+        DensityFunction erosionNoise = random.sampler().erosion();
+        NoiseSettings noise = this.generatorSettings().value().noiseSettings();
         int min = noise.minY(), max = min + noise.height() - 1;
-        for (int iz = 0; iz < countZ; iz++) for (int ix = 0; ix < countX; ix++) {
-            int x = originX + ix * step, z = originZ + iz * step;
-            var column = columns.sample(x, z);
-            int surface = Math.clamp((int) Math.round(column.floor()), min, max);
-            int water = column.waterLevel() == 0 ? min - 1 : Math.clamp(column.waterLevel() - 1, min - 1, max);
-            float erosion = (float) erosionNoise.compute(new DensityFunction.SinglePointContext(x, surface, z));
-            boolean highland = switch (column.zone()) {
-                case FROSTSTONE_PEAKS, CLOUD_PINE_HIGHLANDS, SUNBAKED_MESA ->
-                        !this.getBiomeSource().biomeForZone(column.zone()).is(net.minecraft.world.level.biome.Biomes.PLAINS);
-                default -> false;
-            };
-            output.accept(x, z, surface, water, erosion, highland);
-        }
+        for (int iz = 0; iz < countZ; iz++)
+            for (int ix = 0; ix < countX; ix++) {
+                int x = originX + ix * step, z = originZ + iz * step;
+                CultivationRealmPlan.Column column = columns.sample(x, z);
+                int surface = Math.clamp((int) Math.round(column.floor()), min, max);
+                int water = column.waterLevel() == 0 ? min - 1 : Math.clamp(column.waterLevel() - 1, min - 1, max);
+                float erosion = (float) erosionNoise.compute(new DensityFunction.SinglePointContext(x, surface, z));
+                boolean highland = switch (column.zone()) {
+                    case FROSTSTONE_PEAKS, CLOUD_PINE_HIGHLANDS, SUNBAKED_MESA ->
+                            !this.getBiomeSource().biomeForZone(column.zone()).is(Biomes.PLAINS);
+                    default -> false;
+                };
+                output.accept(x, z, surface, water, erosion, highland);
+            }
     }
 
     @Override
@@ -402,7 +406,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public void applyCarvers(@NonNull WorldGenRegion region, long seed, @NonNull RandomState random, @NonNull BiomeManager biomes, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
-        try (var ignored = this.priority.generating(chunk.getPos())) {
+        try (WorldgenPriority.Work ignored = this.priority.generating(chunk.getPos())) {
             this.carve(region, seed, random, biomes, structures, chunk);
         }
     }

@@ -4,6 +4,7 @@
   "item.sect.continent_map": "Continent Chart",
   "item.sect.plate_map": "Plate Survey Map",
   "item.sect.sect_map": "Sect Grounds Map",
+  "sect_map.sect.named": "Map of %s",
   "sect_map.sect.outside": "Use a blank grounds map inside a sect to chart it.",
   "sect_map.sect.failed": "The sect grounds could not be charted.",
   "sect_map.sect.marker.gate": "Mountain Gate",

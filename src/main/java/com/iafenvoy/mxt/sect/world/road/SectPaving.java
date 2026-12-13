@@ -74,7 +74,8 @@ public final class SectPaving {
                     vegetationAt(pos.getY(), growth, ground.deckY(), ground.getBoundingBox().maxY(), footing);
             case MountainLandform mountain -> mountain.plazaAt(pos, PLANT_CLEARANCE + (footing ? 1 : 0),
                     growth + (footing ? 2 : 0));
-            case MountainHall hall -> vegetationAt(pos.getY(), growth, hall.getBoundingBox().minY(), hall.getBoundingBox().maxY(), footing);
+            case MountainHall hall ->
+                    vegetationAt(pos.getY(), growth, hall.getBoundingBox().minY(), hall.getBoundingBox().maxY(), footing);
             case PoolElementStructurePiece template when template.getElement() instanceof SectStreetElement street ->
                     street.deckAt(template.getPosition(), pos).filter(deck ->
                             vegetationAt(pos.getY(), growth, deck.getY(), deck.getY() + PLANT_CLEARANCE, footing)).isPresent();

@@ -2,8 +2,8 @@ package com.iafenvoy.mxt.sect.gametest;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.gametest.cultivation.CityGameTests;
-import com.iafenvoy.mxt.sect.gametest.cultivation.MountainPhaseGameTests;
 import com.iafenvoy.mxt.sect.gametest.cultivation.CultivationRealmGameTests;
+import com.iafenvoy.mxt.sect.gametest.cultivation.MountainPhaseGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.BridgeGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.CountyNetworkGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.RoadGameTests;
@@ -44,15 +44,16 @@ public final class SectGameTests {
             new Test("cultivation_realm_sect_retreat", CultivationRealmGameTests::sectRetreat),
             new Test("cultivation_realm_highland_retreat", CultivationRealmGameTests::highlandRetreat),
             new Test("mountain_phase_0", MountainPhaseGameTests::phase0),
+            new Test("mountain_peak_data", MountainPhaseGameTests::peakData),
             new Test("mountain_phase_1", MountainPhaseGameTests::phase1),
             new Test("mountain_phase_2", MountainPhaseGameTests::phase2),
             new Test("mountain_phase_3", MountainPhaseGameTests::phase3),
             new Test("mountain_phase_4", MountainPhaseGameTests::phase4),
             new Test("mountain_phase_5", MountainPhaseGameTests::phase5),
-            new Test("mountain_terrace_railings", "halls/hall_1", MountainPhaseGameTests::terraceRailings),
-            new Test("mountain_retaining_wall", "halls/hall_1", MountainPhaseGameTests::retainingWall),
+            new Test("mountain_terrace_railings", "sect/halls/hall_1", MountainPhaseGameTests::terraceRailings),
+            new Test("mountain_retaining_wall", "sect/halls/hall_1", MountainPhaseGameTests::retainingWall),
             new Test("mountain_phase_6", MountainPhaseGameTests::phase6),
-            new Test("mountain_surface_fit", "halls/hall_1", MountainPhaseGameTests::surfaceFit),
+            new Test("mountain_surface_fit", "sect/halls/hall_1", MountainPhaseGameTests::surfaceFit),
             new Test("mountain_road_finish", MountainPhaseGameTests::roadFinish),
             new Test("mountain_campus_enormous_start", MountainPhaseGameTests::campusStart),
             new Test("mountain_campus_large_start", MountainPhaseGameTests::campusLargeStart),
@@ -65,7 +66,7 @@ public final class SectGameTests {
             new Test("cultivation_realm_atlas", CultivationRealmGameTests::atlas),
             new Test("cultivation_realm_names", CultivationRealmGameTests::names),
             new Test("cultivation_realm_exclusive_names", CultivationRealmGameTests::exclusiveNames),
-            new Test("cultivation_realm_grotto", "halls/hall_1", CultivationRealmGameTests::grotto),
+            new Test("cultivation_realm_grotto", "sect/halls/hall_1", CultivationRealmGameTests::grotto),
             new Test("template_assets", TemplateGameTests::templateAssets),
             new Test("building_clearance_and_lighting", TemplateGameTests::buildingClearanceAndLighting),
             new Test("lantern_slab_supports", TemplateGameTests::lanternSlabSupports),

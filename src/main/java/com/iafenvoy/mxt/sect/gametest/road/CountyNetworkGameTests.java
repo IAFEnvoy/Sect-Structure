@@ -89,17 +89,18 @@ public final class CountyNetworkGameTests {
 
     public static void parallelNetwork(GameTestHelper helper) {
         SequencedMap<Long, BlockPos> towns = new LinkedHashMap<>();
-        for (int z = 0; z < 3; z++) for (int x = 0; x < 4; x++)
-            towns.put(1L + x + z * 4, new BlockPos(-1400 + x * 770 + z * 37, 0, -900 + z * 641 + x * 83));
+        for (int z = 0; z < 3; z++)
+            for (int x = 0; x < 4; x++)
+                towns.put(1L + x + z * 4, new BlockPos(-1400 + x * 770 + z * 37, 0, -900 + z * 641 + x * 83));
         Function<BlockPos, CountyRoadNetwork.Surface> terrain = p -> {
             double x = p.getX(), z = p.getZ();
             if (Math.abs(x - .27 * z) < 34) return new CountyRoadNetwork.Surface(FRESHWATER, 59, false, true);
             double relief = 12 * Math.sin(z / 110) + 24 * Math.cos(x / 220);
             return new CountyRoadNetwork.Surface(Math.abs(z) < 400 ? 1.5 : 1, 92 + relief);
         };
-        var expected = CountyRoadNetwork.planTerrain(towns, 1600, 4, ForkSettings.DEFAULT, List.of(), terrain);
+        Map<CountyRoads.Edge, CountyRoads.Link> expected = CountyRoadNetwork.planTerrain(towns, 1600, 4, ForkSettings.DEFAULT, List.of(), terrain);
         AtomicInteger samplers = new AtomicInteger();
-        var actual = CountyRoadNetwork.survey(towns.reversed(), 1600, 4, ForkSettings.DEFAULT, List.of(), () -> {
+        Map<CountyRoads.Edge, CountyRoads.Link> actual = CountyRoadNetwork.survey(towns.reversed(), 1600, 4, ForkSettings.DEFAULT, List.of(), () -> {
             samplers.incrementAndGet();
             Map<BlockPos, CountyRoadNetwork.Surface> local = new HashMap<>();
             return p -> local.computeIfAbsent(p, terrain);
