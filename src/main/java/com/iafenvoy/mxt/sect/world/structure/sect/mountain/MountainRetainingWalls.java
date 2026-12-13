@@ -1,5 +1,9 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
@@ -20,13 +24,11 @@ public final class MountainRetainingWalls {
 
     public static List<MountainWorks.Run> plan(TerrainView view, List<MountainEarthworks.Site> sites, Set<Long> roads, long budget) {
         if (budget <= 0) return List.of();
-        LinkedHashMap<Long, Integer> paving = new LinkedHashMap<>();
-        HashSet<Long> occupied = new HashSet<>();
-        HashSet<Long> reserved = new HashSet<>(roads);
+        Long2IntMap paving = new Long2IntLinkedOpenHashMap();
+        Set<Long> reserved = new HashSet<>(roads);
         for (MountainEarthworks.Site site : sites) {
             for (MountainWorks.Run run : site.runs()) {
                 long col = ChunkPos.pack(run.x(), run.z());
-                occupied.add(col);
                 if (run.material() == COURTYARD) paving.put(col, run.high());
                 if (run.material() == PATH || run.material() == PAVING) reserved.add(col);
             }
@@ -41,8 +43,7 @@ public final class MountainRetainingWalls {
                         reserved.add(ChunkPos.pack(x, z));
             }
         }
-        LinkedHashMap<Long, MountainWorks.Run> joints = new LinkedHashMap<>();
-        LinkedHashMap<Long, MountainWorks.Run> faces = new LinkedHashMap<>();
+        Long2ObjectMap<MountainWorks.Run> joints = new Long2ObjectLinkedOpenHashMap<>();
         paving.forEach((column, y) -> {
             if (reserved.contains(column)) return;
             ChunkPos p = ChunkPos.unpack(column);
@@ -50,41 +51,21 @@ public final class MountainRetainingWalls {
                 int x = p.x() + side.getStepX(), z = p.z() + side.getStepZ();
                 long next = ChunkPos.pack(x, z);
                 if (reserved.contains(next) || !view.contains(x, z)) continue;
-                Integer upper = paving.get(next);
-                if (upper != null) {
-                    // Write directly under the high shelf, down into the low shelf's floor course.
-                    if (upper >= y + 2)
-                        keep(joints, next, x, z, y, Math.min(upper - 1, y + MAX_FACE - 1), RETAINING_JOINT);
-                } else if (!occupied.contains(next)) {
-                    int ground = view.sample(x, z);
-                    if (view.fluid(x, z) > ground) continue;
-                    Integer beyond = paving.get(ChunkPos.pack(x + side.getStepX(), z + side.getStepZ()));
-                    if (beyond != null && beyond >= y + 2 && beyond - y <= MAX_FACE && ground >= y - 1) {
-                        // A one-block seam is safe to key into the next shelf, up to one block under its cap.
-                        keep(joints, next, x, z, y, beyond - 1, RETAINING_JOINT);
-                    } else if (ground <= y - 2) {
-                        // Key the projecting coping into the sculpted lip, not the original valley floor.
-                        keep(joints, next, x, z, y - 2, y - 1, RETAINING_JOINT);
-                    } else if (ground >= y + 2) {
-                        keep(faces, next, x, z, y, Math.min(ground, y + MAX_FACE - 1), RETAINING_FACING);
-                    }
-                }
+                int upper = paving.get(next);
+                // Write directly under the high shelf, down into the low shelf's floor course.
+                if (upper >= y + 2)
+                    keep(joints, next, x, z, y, Math.min(upper - 1, y + MAX_FACE - 1), RETAINING_JOINT);
             }
         });
-        ArrayList<MountainWorks.Run> runs = new ArrayList<>();
-        long left = budget;
-        for (LinkedHashMap<Long, MountainWorks.Run> group : List.of(joints, faces))
-            for (Map.Entry<Long, MountainWorks.Run> entry : group.entrySet()) {
-                MountainWorks.Run run = entry.getValue();
-                if ((group == faces && joints.containsKey(entry.getKey())) || run.volume() > left) continue;
-                runs.add(run);
-                left -= run.volume();
-            }
+        List<MountainWorks.Run> runs = new ArrayList<>();
+        for (Long2ObjectMap.Entry<MountainWorks.Run> entry : joints.long2ObjectEntrySet()) {
+            MountainWorks.Run run = entry.getValue();
+            runs.add(run);
+        }
         return List.copyOf(runs);
     }
 
-    private static void keep(Map<Long, MountainWorks.Run> runs, long col, int x, int z, int low, int high,
-                             MountainWorks.Material material) {
+    private static void keep(Map<Long, MountainWorks.Run> runs, long col, int x, int z, int low, int high, MountainWorks.Material material) {
         // At a corner prefer the face that reaches the lower paving; do not stack duplicate writes.
         MountainWorks.Run old = runs.get(col);
         if (old == null || low < old.low() || low == old.low() && high > old.high())

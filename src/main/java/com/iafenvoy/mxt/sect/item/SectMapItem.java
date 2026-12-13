@@ -21,7 +21,6 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jspecify.annotations.NonNull;
 
-import java.nio.ByteBuffer;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.Set;
@@ -62,8 +61,7 @@ public final class SectMapItem extends Item {
             stack.set(SectDataComponents.SECT_MAP_CHART.get(), drawn);
             if (survey.id() != null) {
                 ChunkPos root = survey.id().startChunk();
-                stack.set(SectDataComponents.ATLAS_NAME, AtlasNaming.get(level).rules().sect(level.getSeed(),
-                        level.dimension().identifier(), survey.id().structure(), root.x(), root.z()));
+                stack.set(SectDataComponents.ATLAS_NAME, AtlasNaming.get(level).rules().sect(level.getSeed(), level.dimension().identifier(), survey.id().structure(), root.x(), root.z()));
             }
             open(player, drawn, stack);
         }, level.getServer()).whenCompleteAsync((ignored, error) -> {
@@ -77,14 +75,6 @@ public final class SectMapItem extends Item {
     }
 
     private static void open(ServerPlayer player, SectMapChart chart, ItemStack stack) {
-        PacketDistributor.sendToPlayer(player, new SectMapS2CPayload(chart.dimension(), chart.centerX(), chart.centerZ(),
-                chart.unitsPerPixel(), bytes(chart.pixels()), chart.markers(), bytes(chart.elevations()),
-                Optional.ofNullable(stack.get(SectDataComponents.ATLAS_NAME))));
-    }
-
-    private static byte[] bytes(ByteBuffer buffer) {
-        byte[] data = new byte[buffer.remaining()];
-        buffer.get(data);
-        return data;
+        PacketDistributor.sendToPlayer(player, new SectMapS2CPayload(chart, Optional.ofNullable(stack.get(SectDataComponents.ATLAS_NAME))));
     }
 }

@@ -64,8 +64,7 @@ public final class StructureSnow {
     }
 
     public static void keepClear(WorldGenLevel level, BlockPos floor) {
-        if (level instanceof WorldGenRegion region && region.getCenter().equals(ChunkPos.containing(floor))
-                && !region.isOutsideBuildHeight(floor)) {
+        if (level instanceof WorldGenRegion region && region.getCenter().equals(ChunkPos.containing(floor)) && !region.isOutsideBuildHeight(floor)) {
             Placement placement = REGIONS.getIfPresent(region);
             if (placement != null && placement.recording && !region.isEmptyBlock(floor))
                 placement.blocks.set(blockIndex(region, floor));

@@ -21,10 +21,7 @@ import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
 import net.minecraft.world.level.material.MapColor;
 
 import java.nio.ByteBuffer;
-import java.util.Arrays;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 public final class SectMapDrawing {
     private static final int SIDE = SectMapChart.SIDE;
@@ -40,8 +37,8 @@ public final class SectMapDrawing {
         this.cx = bounds.getCenter().getX();
         this.cz = bounds.getCenter().getZ();
         int spacing = 1;
-        while (spacing < SectMapChart.MAX_UNITS_PER_PIXEL
-                && 112 * spacing < Math.max(bounds.getXSpan(), bounds.getZSpan())) spacing *= 2;
+        while (spacing < SectMapChart.MAX_UNITS_PER_PIXEL && 112 * spacing < Math.max(bounds.getXSpan(), bounds.getZSpan()))
+            spacing *= 2;
         this.step = spacing;
         Arrays.fill(this.colors, PAPER);
     }
@@ -83,7 +80,7 @@ public final class SectMapDrawing {
                 else if (path.startsWith("sect/plazas/bases/")) map.fill(piece.getBoundingBox(), PLAZA);
             }
         }
-        LinkedHashMap<BlockPos, SectMapMarker> markers = new LinkedHashMap<>();
+        Map<BlockPos, SectMapMarker> markers = new LinkedHashMap<>();
         for (StructurePiece piece : pieces) {
             List<SectMapMarker> interests = switch (piece) {
                 case MountainLandform land -> land.mapInterests();
@@ -131,15 +128,15 @@ public final class SectMapDrawing {
                 int x = cx + ((2 * col + 1) - SIDE / 2) * step;
                 CultivationRealmPlan.Column column = terrain.sample(x, z);
                 int natural = (int) Math.round(column.floor());
+                //noinspection MathRoundingWithIntArgument
                 int y = column.waterLevel() > 0 ? Math.round(column.waterLevel()) : natural;
-                if (column.waterLevel() <= 0) {
+                if (column.waterLevel() <= 0)
                     for (MountainLandform district : districts) {
                         if (!district.getBoundingBox().intersects(x, z, x, z)) continue;
                         int built = district.mapSurface(x, z, natural);
                         if (built != Integer.MIN_VALUE) y = built;
                         break;
                     }
-                }
                 result.putShort((short) y);
             }
         }
@@ -214,5 +211,4 @@ public final class SectMapDrawing {
     private int worldZ(int pixel) {
         return this.cz + (pixel - 64) * this.step + this.step / 2;
     }
-
 }

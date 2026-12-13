@@ -11,12 +11,13 @@ import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasRoadSurvey;
 import com.iafenvoy.mxt.sect.network.payload.AtlasMarksS2CPayload;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.registry.tag.SectMaterialSetTags;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Theme;
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
 import com.iafenvoy.mxt.sect.world.road.CountyDock;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
@@ -115,7 +116,7 @@ public final class CityGameTests {
         helper.assertTrue(placement.isStructureChunk(state, root.x(), root.z()), "Reference county is outside its placement grid");
         helper.assertFalse(placement.isStructureChunk(level.getChunkSource().getGeneratorState(), root.x(), root.z()),
                 "County placement must be limited to cultivation terrain");
-        Registry<MaterialSet> materialSets = registries.lookupOrThrow(MaterialSet.REGISTRY);
+        Registry<MaterialSet> materialSets = registries.lookupOrThrow(SectResourceKeys.MATERIAL_SET);
         for (SectMaterialSetTags use : SectMaterialSetTags.values()) {
             HashSet<Identifier> chosen = new HashSet<>();
             for (Theme theme : List.of(Theme.TEMPERATE, Theme.FROZEN, Theme.DESERT)) {
@@ -133,7 +134,7 @@ public final class CityGameTests {
         ChunkPos twoGate = new ChunkPos(-368, -651);
         for (ChunkPos endpoint : List.of(root, destination, branch, twoGate)) {
             ProtoChunk chunk = new ProtoChunk(endpoint, UpgradeData.EMPTY, height, containers, null);
-            generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+            generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
             StructureStart start = chunk.getStartForStructure(county.value());
             helper.assertTrue(start != null && start.isValid() && templatePieces(start).size() >= 27,
                     "Road endpoint must create a complete county at " + endpoint);
@@ -200,7 +201,7 @@ public final class CityGameTests {
         for (ChunkPos roadChunk : generated) {
             if (roadChunk.equals(root) || roadChunk.equals(destination)) continue;
             ProtoChunk road = new ProtoChunk(roadChunk, UpgradeData.EMPTY, height, containers, null);
-            generator.createStructures(registries, state, manager, road, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+            generator.createStructures(registries, state, manager, road, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
             StructureStart start = road.getStartForStructure(roadStructure);
             if (start == null) continue;
             for (StructurePiece piece : start.getPieces()) {
@@ -247,7 +248,7 @@ public final class CityGameTests {
         for (ChunkPos pos : ChunkPos.rangeClosed(new ChunkPos(bounds.minX() >> 4, bounds.minZ() >> 4),
                 new ChunkPos(bounds.maxX() >> 4, bounds.maxZ() >> 4)).toList()) {
             ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, containers, null);
-            generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+            generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
             StructureStart start = chunk.getStartForStructure(roadStructure);
             if (start == null) continue;
             for (StructurePiece piece : start.getPieces()) {
@@ -358,7 +359,7 @@ public final class CityGameTests {
         boolean reachesGate = false;
         for (int x = (gateX - 1) >> 4; x <= gateX >> 4; x++) {
             ProtoChunk chunk = new ProtoChunk(new ChunkPos(x, apronZ >> 4), UpgradeData.EMPTY, height, containers, null);
-            generator.createStructures(registries, state, manager, chunk, templates, ContinentId.DEFAULT_DIMENSION);
+            generator.createStructures(registries, state, manager, chunk, templates, SectResourceKeys.CULTIVATION_DIMENSION);
             StructureStart start = chunk.getStartForStructure(road);
             if (start == null) continue;
             for (StructurePiece piece : start.getPieces()) {
@@ -461,7 +462,7 @@ public final class CityGameTests {
         helper.assertTrue(generator.settlements(registries, state).countyPosition(rejected, height, templates).isEmpty(),
                 "The settlement plan must reject the false county report");
         ProtoChunk rejectedChunk = new ProtoChunk(rejected, UpgradeData.EMPTY, height, containers, null);
-        generator.createStructures(registries, state, manager, rejectedChunk, templates, ContinentId.DEFAULT_DIMENSION);
+        generator.createStructures(registries, state, manager, rejectedChunk, templates, SectResourceKeys.CULTIVATION_DIMENSION);
         helper.assertTrue(rejectedChunk.getStartForStructure(county) == null, "A rejected atlas county must also be absent from world generation");
 
         ChunkPos villageRoot = new ChunkPos(-538, -623);
@@ -470,7 +471,7 @@ public final class CityGameTests {
         helper.assertTrue(sets.getOrThrow(BuiltinStructureSets.VILLAGES).value().placement().isStructureChunk(state, villageRoot.x(), villageRoot.z()),
                 "Expected the reference village placement");
         ProtoChunk villageChunk = new ProtoChunk(villageRoot, UpgradeData.EMPTY, height, containers, null);
-        generator.createStructures(registries, state, manager, villageChunk, templates, ContinentId.DEFAULT_DIMENSION);
+        generator.createStructures(registries, state, manager, villageChunk, templates, SectResourceKeys.CULTIVATION_DIMENSION);
         StructureStart start = villageChunk.getStartForStructure(village);
         helper.assertTrue(start != null && start.isValid() && start.getPieces().size() >= 100,
                 "The unified planner must generate the complete vanilla desert village");
@@ -534,7 +535,7 @@ public final class CityGameTests {
                     return structure.findValidGenerationPoint(context).filter(stub -> !stub.getPiecesBuilder().isEmpty()).isPresent();
                 })) continue;
                 ProtoChunk chunk = new ProtoChunk(root, UpgradeData.EMPTY, height, containers, null);
-                generator.createStructures(registries, state, manager, chunk, templates, ContinentId.DEFAULT_DIMENSION);
+                generator.createStructures(registries, state, manager, chunk, templates, SectResourceKeys.CULTIVATION_DIMENSION);
                 boolean generated = portals.structures().stream().map(entry -> chunk.getStartForStructure(entry.structure().value()))
                         .anyMatch(start -> start != null && start.isValid());
                 helper.assertTrue(generated == allowed, "Vanilla portal disagrees with the domain roll at " + root);
@@ -552,7 +553,7 @@ public final class CityGameTests {
                         QuartPos.fromBlock(root.getMinBlockX()), 0, QuartPos.fromBlock(root.getMinBlockZ()), random.sampler())))
                 .findFirst().orElseThrow();
         ProtoChunk strongholdChunk = new ProtoChunk(strongholdRoot, UpgradeData.EMPTY, height, containers, null);
-        generator.createStructures(registries, state, manager, strongholdChunk, templates, ContinentId.DEFAULT_DIMENSION);
+        generator.createStructures(registries, state, manager, strongholdChunk, templates, SectResourceKeys.CULTIVATION_DIMENSION);
         StructureStart strongholdStart = strongholdChunk.getStartForStructure(stronghold.value());
         helper.assertTrue(strongholdStart != null && strongholdStart.isValid(),
                 "Vanilla strongholds must generate at the original state's ring positions");
@@ -996,10 +997,10 @@ public final class CityGameTests {
         AtlasMarksS2CPayload pins = new AtlasMarksS2CPayload(continent, List.of(new AtlasMarker(12, 34, AtlasMarker.PIN, "Ferry")));
         ByteBuf buffer = Unpooled.buffer();
         try {
-            AtlasRoadPreviewsS2CPayload.STREAM.encode(buffer, roads);
-            AtlasMarksS2CPayload.STREAM.encode(buffer, pins);
-            helper.assertTrue(roads.equals(AtlasRoadPreviewsS2CPayload.STREAM.decode(buffer))
-                            && pins.equals(AtlasMarksS2CPayload.STREAM.decode(buffer)) && !buffer.isReadable(),
+            AtlasRoadPreviewsS2CPayload.STREAM_CODEC.encode(buffer, roads);
+            AtlasMarksS2CPayload.STREAM_CODEC.encode(buffer, pins);
+            helper.assertTrue(roads.equals(AtlasRoadPreviewsS2CPayload.STREAM_CODEC.decode(buffer))
+                            && pins.equals(AtlasMarksS2CPayload.STREAM_CODEC.decode(buffer)) && !buffer.isReadable(),
                     "The current atlas packets must retain observed ferries, predictions and pins");
         } finally {
             buffer.release();

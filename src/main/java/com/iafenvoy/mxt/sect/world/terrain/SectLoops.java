@@ -62,18 +62,15 @@ final class SectLoops {
         int rise = Math.abs(start.getY() - end.getY());
         if (rise < 3 || rise > 15 || candidate.length() > 96) return null;
         ChunkPos from = ChunkPos.containing(fromPlaza), to = ChunkPos.containing(toPlaza);
-        Predicate<BlockPos> clear = pos -> (SectStairway.canReach(from, pos) || SectStairway.canReach(to, pos))
-                && occupied.stream().noneMatch(box -> box.intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ()));
+        Predicate<BlockPos> clear = pos -> (SectStairway.canReach(from, pos) || SectStairway.canReach(to, pos)) && occupied.stream().noneMatch(box -> box.intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ()));
         Optional<SectStairway.Route> compact = SectStairway.compactLink(candidate.waypoints(), ground, clear);
         RoadSplit split = compact.map(route -> candidate.split(route, from, to, 2)).orElse(null);
         if (split == null && candidate.waypoints().size() == 2) {
             Direction heading = candidate.departure();
-            compact = SectStairway.shortSwitchbacks(start, end, heading, ground, clear,
-                    route -> SectTerrain.stairwaySplit(route, from, to, heading) != null);
+            compact = SectStairway.shortSwitchbacks(start, end, heading, ground, clear, route -> SectTerrain.stairwaySplit(route, from, to, heading) != null);
             split = compact.map(route -> SectTerrain.stairwaySplit(route, from, to, heading)).orElse(null);
         }
-        return split == null ? null : new Road(candidate.from(), candidate.to(), candidate.departure(),
-                candidate.destinationExit(), compact.orElseThrow().line(), compact, split, true, true);
+        return split == null ? null : new Road(candidate.from(), candidate.to(), candidate.departure(), candidate.destinationExit(), compact.orElseThrow().line(), compact, split, true, true);
     }
 
     static @Nullable Road connectStraight(List<BlockPos> plazas, int from, int to, Direction departure, SectTerrain.Ground ground) {
@@ -122,7 +119,7 @@ final class SectLoops {
 
     private static List<Candidate> candidates(List<BlockPos> plazas, List<EnumSet<Direction>> occupiedExits, int[] roots, long seed) {
         List<Candidate> candidates = new ArrayList<>();
-        for (int from = 0; from < plazas.size(); from++) {
+        for (int from = 0; from < plazas.size(); from++)
             for (int to = from + 1; to < plazas.size(); to++) {
                 boolean crossBranch = crossesBranches(roots, from, to);
                 int maxLength = crossBranch ? CROSS_BRANCH_MAX_LENGTH : MAX_LENGTH;
@@ -149,7 +146,6 @@ final class SectLoops {
                     }
                 }
             }
-        }
         candidates.sort(Comparator.comparingInt(candidate -> candidate.length() - (crossesBranches(roots, candidate.from(), candidate.to()) ? CROSS_BRANCH_PREFERENCE : 0)));
         return candidates;
     }
@@ -162,8 +158,7 @@ final class SectLoops {
             int firstLeg = along / 2 + offset;
             int lastLeg = along - firstLeg;
             if (firstLeg < MIN_LEG_LENGTH || lastLeg < MIN_LEG_LENGTH) continue;
-            BlockPos firstTurn = start.relative(heading, firstLeg).atY(0);
-            BlockPos lastTurn = end.relative(heading.getOpposite(), lastLeg).atY(0);
+            BlockPos firstTurn = start.relative(heading, firstLeg).atY(0), lastTurn = end.relative(heading.getOpposite(), lastLeg).atY(0);
             candidates.add(new Candidate(from, to, heading, heading.getOpposite(), List.of(start, firstTurn, lastTurn, end), along + across));
         }
     }

@@ -76,8 +76,7 @@ public final class ContinentCompassItem extends Item {
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(level);
         boolean binding = !this.automatic && id == null;
         int x = player.getBlockX(), z = player.getBlockZ();
-        Site site = this.automatic ? nearest(player, plan, x, z)
-                : binding ? ContinentMapService.nearbyContinent(x, z, plan) : boundSite(plan, id);
+        Site site = this.automatic ? nearest(player, plan, x, z) : binding ? ContinentMapService.nearbyContinent(x, z, plan) : boundSite(plan, id);
         if (site == null) {
             setTarget(stack, level.dimension(), null);
             player.sendOverlayMessage(text(this.automatic ? "no_neighbor" : binding ? "no_continent" : "missing"));
@@ -101,7 +100,8 @@ public final class ContinentCompassItem extends Item {
     public void inventoryTick(@NonNull ItemStack stack, @NonNull ServerLevel level, @NonNull Entity owner, @Nullable EquipmentSlot slot) {
         if (!(owner instanceof ServerPlayer player)) return;
         if (this.automatic) {
-            if (!CultivationRealmChunkGenerator.supports(level)) setTarget(stack, level.dimension(), null);
+            if (!CultivationRealmChunkGenerator.supports(level))
+                setTarget(stack, level.dimension(), null);
             else if ((level.getGameTime() + player.getId()) % UPDATE_INTERVAL == 0)
                 setTarget(stack, level.dimension(), nearest(player, CultivationRealmTerrain.plan(level), player.getBlockX(), player.getBlockZ()));
             return;

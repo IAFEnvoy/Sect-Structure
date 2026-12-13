@@ -12,32 +12,13 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 /**
  * An empty reading is a surveyed root where no primary sect generated.
  */
 public final class AtlasSectSurvey extends SavedData {
-    public record Start(Tier tier, BlockPos position, boolean district,
-                        Optional<AtlasFootprint> footprint, Optional<Long> campusRoot) {
-        private static final Codec<Start> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Tier.CODEC.fieldOf("tier").forGetter(Start::tier),
-                BlockPos.CODEC.fieldOf("position").forGetter(Start::position),
-                Codec.BOOL.optionalFieldOf("district", false).forGetter(Start::district),
-                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Start::footprint),
-                Codec.LONG.optionalFieldOf("campus_root").forGetter(Start::campusRoot)
-        ).apply(i, Start::new));
-    }
-
-    private record Reading(long root, List<Start> starts) {
-        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.LONG.fieldOf("root").forGetter(Reading::root),
-                Start.CODEC.listOf(0, Tier.values().length + 2).fieldOf("starts").forGetter(Reading::starts)
-        ).apply(i, Reading::new));
-    }
-
-    private static final Codec<AtlasSectSurvey> CODEC = Reading.CODEC.listOf().xmap(AtlasSectSurvey::new, survey -> survey.readings.entrySet().stream().map(e -> new Reading(e.getKey(), e.getValue())).toList());
+    private static final Codec<AtlasSectSurvey> CODEC = Reading.CODEC.listOf().xmap(AtlasSectSurvey::new, survey -> survey.readings.long2ObjectEntrySet().stream().map(e -> new Reading(e.getLongKey(), e.getValue())).toList());
     private final Long2ObjectMap<List<Start>> readings = new Long2ObjectOpenHashMap<>();
 
     private AtlasSectSurvey() {
@@ -58,7 +39,26 @@ public final class AtlasSectSurvey extends SavedData {
         return true;
     }
 
-    public Map<Long, List<Start>> readings() {
+    public Long2ObjectMap<List<Start>> readings() {
         return this.readings;
+    }
+
+    public record Start(Tier tier, BlockPos position, boolean district,
+                        Optional<AtlasFootprint> footprint, Optional<Long> campusRoot) {
+        private static final Codec<Start> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Tier.CODEC.fieldOf("tier").forGetter(Start::tier),
+                BlockPos.CODEC.fieldOf("position").forGetter(Start::position),
+                Codec.BOOL.optionalFieldOf("district", false).forGetter(Start::district),
+                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Start::footprint),
+                Codec.LONG.optionalFieldOf("campus_root").forGetter(Start::campusRoot)
+        ).apply(i, Start::new));
+    }
+
+    //FIXME::
+    private record Reading(long root, List<Start> starts) {
+        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.LONG.fieldOf("root").forGetter(Reading::root),
+                Start.CODEC.listOf(0, Tier.values().length + 2).fieldOf("starts").forGetter(Reading::starts)
+        ).apply(i, Reading::new));
     }
 }

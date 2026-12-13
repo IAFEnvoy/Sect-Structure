@@ -23,12 +23,12 @@ public record AtlasMarker(int x, int z, int kind, String label, Optional<AtlasNa
             Codec.intRange(PIN, PIN).fieldOf("kind").forGetter(AtlasMarker::kind),
             Codec.string(0, LABEL_LIMIT).fieldOf("label").forGetter(AtlasMarker::label)
     ).apply(i, AtlasMarker::new));
-    public static final StreamCodec<ByteBuf, AtlasMarker> STREAM = StreamCodec.composite(
+    public static final StreamCodec<ByteBuf, AtlasMarker> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.INT, AtlasMarker::x,
             ByteBufCodecs.INT, AtlasMarker::z,
             ByteBufCodecs.VAR_INT, AtlasMarker::kind,
             ByteBufCodecs.stringUtf8(LABEL_LIMIT), AtlasMarker::label,
-            ByteBufCodecs.optional(AtlasName.STREAM), AtlasMarker::name,
+            ByteBufCodecs.optional(AtlasName.STREAM_CODEC), AtlasMarker::name,
             ByteBufCodecs.LONG, AtlasMarker::root,
             ByteBufCodecs.BOOL, AtlasMarker::estimated,
             ByteBufCodecs.BOOL, AtlasMarker::removed,

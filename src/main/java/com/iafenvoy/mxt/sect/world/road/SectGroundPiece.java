@@ -47,10 +47,7 @@ public final class SectGroundPiece extends StructurePiece {
     }
 
     private SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis, int clearanceFromBase, boolean county) {
-        super(SectStructurePieceTypes.GROUND.get(), 0, new BoundingBox(template.minX(), template.minY() - FOUNDATION_DEPTH,
-                template.minZ(), template.maxX(), Math.max(template.maxY(), template.minY()
-                + (county ? Math.max(clearanceFromBase, LargeSectStructure.DECK_HEIGHT + SectTerrain.COUNTY_CUT_HEIGHT) : clearanceFromBase)),
-                template.maxZ()));
+        super(SectStructurePieceTypes.GROUND.get(), 0, new BoundingBox(template.minX(), template.minY() - FOUNDATION_DEPTH, template.minZ(), template.maxX(), Math.max(template.maxY(), template.minY() + (county ? Math.max(clearanceFromBase, LargeSectStructure.DECK_HEIGHT + SectTerrain.COUNTY_CUT_HEIGHT) : clearanceFromBase)), template.maxZ()));
         this.bottom = template.minY();
         this.deck = template.minY() + LargeSectStructure.DECK_HEIGHT;
         this.clearance = Math.max(template.maxY(), template.minY() + clearanceFromBase);
@@ -72,6 +69,7 @@ public final class SectGroundPiece extends StructurePiece {
         return this.districtRoot;
     }
 
+    //FIXME::?
     public void setDistrictRoot(long root) {
         this.districtRoot = OptionalLong.of(root);
     }
@@ -114,8 +112,8 @@ public final class SectGroundPiece extends StructurePiece {
         if (top <= this.clearance || top > this.boundingBox.maxY()) return;
         for (int y = top; y > this.clearance; y--) {
             BlockState block = level.getBlockState(pos.set(x, y, z));
-            if (!block.isAir() && !block.is(Blocks.SNOW) && !block.is(Blocks.GLOW_LICHEN)
-                    && !SectTerrain.isNaturalTerrain(block)) return;
+            if (!block.isAir() && !block.is(Blocks.SNOW) && !block.is(Blocks.GLOW_LICHEN) && !SectTerrain.isNaturalTerrain(block))
+                return;
         }
         for (int y = top; y > this.clearance; y--)
             level.setBlock(pos.set(x, y, z), Blocks.AIR.defaultBlockState(), pavingUpdates(level));

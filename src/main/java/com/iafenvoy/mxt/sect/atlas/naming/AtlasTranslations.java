@@ -30,48 +30,7 @@ public record AtlasTranslations(Map<String, Words> languages) {
     private static final int MAX_TERM_LENGTH = 24;
     private static final Words EMPTY = new Words(Map.of(), Optional.empty(), Optional.empty());
 
-    public record Words(Map<Identifier, String> terms, Optional<String> format, Optional<String> qualifiedFormat) {
-        private static final Codec<String> TERM = Codec.string(1, MAX_TERM_LENGTH).validate(text ->
-                !text.isBlank() && text.equals(text.strip()) && plain(text) && text.indexOf('{') < 0 && text.indexOf('}') < 0
-                        ? DataResult.success(text) : DataResult.error(() -> "Atlas terms must be plain text without braces or outer spaces"));
-        private static final Codec<Words> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.unboundedMap(Identifier.CODEC, TERM).optionalFieldOf("terms", Map.of()).forGetter(Words::terms),
-                Codec.string(1, 70).validate(text -> validateFormat(text, false)).optionalFieldOf("format").forGetter(Words::format),
-                Codec.string(1, 70).validate(text -> validateFormat(text, true)).optionalFieldOf("qualified_format").forGetter(Words::qualifiedFormat)
-        ).apply(i, Words::new));
-
-        public Words {
-            terms = Map.copyOf(terms);
-        }
-
-        private Words overlay(Words newer) {
-            Map<Identifier, String> combined = new HashMap<>(this.terms);
-            combined.putAll(newer.terms);
-            return new Words(combined, newer.format.or(() -> this.format), newer.qualifiedFormat.or(() -> this.qualifiedFormat));
-        }
-
-        private boolean complete(Name name) {
-            return this.terms.containsKey(name.prefix()) && this.terms.containsKey(name.root()) && this.terms.containsKey(name.suffix());
-        }
-
-        private String render(Name name) {
-            String template = name.qualifier().isEmpty() ? this.format.orElse(DEFAULT_FORMAT) : this.qualifiedFormat.orElse(DEFAULT_QUALIFIED);
-            return template.replace("{prefix}", this.term(name.prefix())).replace("{root}", this.term(name.root()))
-                    .replace("{suffix}", this.term(name.suffix())).replace("{qualifier}", name.qualifier());
-        }
-
-        private String term(Identifier id) {
-            String text = this.terms.get(id);
-            if (text != null) return text;
-            String path = id.getPath();
-            String last = path.substring(path.lastIndexOf('/') + 1).replace('_', ' ');
-            return last.isBlank() ? id.toString().substring(0, Math.min(id.toString().length(), MAX_TERM_LENGTH))
-                    : last.substring(0, Math.min(last.length(), MAX_TERM_LENGTH));
-        }
-    }
-
     public AtlasTranslations {
-        languages = Map.copyOf(languages);
         if (!languages.containsKey(AtlasName.DEFAULT_LANGUAGE) || languages.size() > AtlasName.MAX_LANGUAGES)
             throw new IllegalArgumentException("Atlas vocabulary requires en_us and at most " + AtlasName.MAX_LANGUAGES + " languages");
     }
@@ -129,11 +88,47 @@ public record AtlasTranslations(Map<String, Words> languages) {
                 return DataResult.error(() -> "Expected exactly one " + field);
             remainder = remainder.replace(field, "");
         }
-        return plain(text) && remainder.indexOf('{') < 0 && remainder.indexOf('}') < 0
-                ? DataResult.success(text) : DataResult.error(() -> "Invalid atlas name format");
+        return plain(text) && remainder.indexOf('{') < 0 && remainder.indexOf('}') < 0 ? DataResult.success(text) : DataResult.error(() -> "Invalid atlas name format");
     }
 
     private static boolean plain(String text) {
         return text.chars().noneMatch(ch -> Character.isISOControl(ch) || ch == '§');
+    }
+
+    public record Words(Map<Identifier, String> terms, Optional<String> format, Optional<String> qualifiedFormat) {
+        private static final Codec<String> TERM = Codec.string(1, MAX_TERM_LENGTH).validate(text ->
+                !text.isBlank() && text.equals(text.strip()) && plain(text) && text.indexOf('{') < 0 && text.indexOf('}') < 0
+                        ? DataResult.success(text) : DataResult.error(() -> "Atlas terms must be plain text without braces or outer spaces"));
+        private static final Codec<Words> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.unboundedMap(Identifier.CODEC, TERM).optionalFieldOf("terms", Map.of()).forGetter(Words::terms),
+                Codec.string(1, 70).validate(text -> validateFormat(text, false)).optionalFieldOf("format").forGetter(Words::format),
+                Codec.string(1, 70).validate(text -> validateFormat(text, true)).optionalFieldOf("qualified_format").forGetter(Words::qualifiedFormat)
+        ).apply(i, Words::new));
+
+        private Words overlay(Words newer) {
+            Map<Identifier, String> combined = new HashMap<>(this.terms);
+            combined.putAll(newer.terms);
+            return new Words(combined, newer.format.or(() -> this.format), newer.qualifiedFormat.or(() -> this.qualifiedFormat));
+        }
+
+        private boolean complete(Name name) {
+            return this.terms.containsKey(name.prefix()) && this.terms.containsKey(name.root()) && this.terms.containsKey(name.suffix());
+        }
+
+        private String render(Name name) {
+            return (name.qualifier().isEmpty() ? this.format.orElse(DEFAULT_FORMAT) : this.qualifiedFormat.orElse(DEFAULT_QUALIFIED))
+                    .replace("{prefix}", this.term(name.prefix()))
+                    .replace("{root}", this.term(name.root()))
+                    .replace("{suffix}", this.term(name.suffix()))
+                    .replace("{qualifier}", name.qualifier());
+        }
+
+        private String term(Identifier id) {
+            String text = this.terms.get(id);
+            if (text != null) return text;
+            String path = id.getPath();
+            String last = path.substring(path.lastIndexOf('/') + 1).replace('_', ' ');
+            return last.isBlank() ? id.toString().substring(0, Math.min(id.toString().length(), MAX_TERM_LENGTH)) : last.substring(0, Math.min(last.length(), MAX_TERM_LENGTH));
+        }
     }
 }

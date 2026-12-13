@@ -8,12 +8,10 @@ import net.minecraft.resources.Identifier;
 import java.nio.ByteBuffer;
 import java.util.List;
 
-public record SectMapChart(Identifier dimension, int centerX, int centerZ, int unitsPerPixel,
-                           ByteBuffer pixels, List<SectMapMarker> markers, ByteBuffer elevations) {
-    public static final int SIDE = 128;
-    public static final int ELEVATION_SIDE = 64;
-    public static final int ELEVATION_BYTES = Short.BYTES * ELEVATION_SIDE * ELEVATION_SIDE;
-    public static final int MAX_UNITS_PER_PIXEL = 16;
+//FIXME::Buffer?
+public record SectMapChart(Identifier dimension, int centerX, int centerZ, int unitsPerPixel, ByteBuffer pixels,
+                           List<SectMapMarker> markers, ByteBuffer elevations) {
+    public static final int SIDE = 128, ELEVATION_SIDE = 64, ELEVATION_BYTES = Short.BYTES * ELEVATION_SIDE * ELEVATION_SIDE, MAX_UNITS_PER_PIXEL = 16;
     public static final Codec<SectMapChart> CODEC = RecordCodecBuilder.create(i -> i.group(
             Identifier.CODEC.fieldOf("dimension").forGetter(SectMapChart::dimension),
             Codec.INT.fieldOf("center_x").forGetter(SectMapChart::centerX),
@@ -21,13 +19,11 @@ public record SectMapChart(Identifier dimension, int centerX, int centerZ, int u
             Codec.intRange(1, MAX_UNITS_PER_PIXEL).fieldOf("units_per_pixel").forGetter(SectMapChart::unitsPerPixel),
             bufferCodec(SIDE * SIDE, false).fieldOf("pixels").forGetter(SectMapChart::pixels),
             SectMapMarker.LIST_CODEC.fieldOf("markers").forGetter(SectMapChart::markers),
-            bufferCodec(ELEVATION_BYTES, true).optionalFieldOf("elevations", ByteBuffer.allocate(0).asReadOnlyBuffer())
-                    .forGetter(SectMapChart::elevations)
+            bufferCodec(ELEVATION_BYTES, true).optionalFieldOf("elevations", ByteBuffer.allocate(0).asReadOnlyBuffer()).forGetter(SectMapChart::elevations)
     ).apply(i, SectMapChart::new));
 
     public SectMapChart {
         pixels = copy(pixels);
-        markers = List.copyOf(markers);
         elevations = copy(elevations);
     }
 

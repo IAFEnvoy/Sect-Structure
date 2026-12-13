@@ -270,11 +270,8 @@ public final class SectStreetElement extends SinglePoolElement {
         }
 
         private boolean isPier(BlockPos origin, Direction.Axis axis, int x, int z) {
-            if (!SectGroundPiece.isPierRow(axis, x, z)) {
-                return false;
-            }
-            return axis == Direction.Axis.X ? !this.hasDeck(origin, x, z - 1) || !this.hasDeck(origin, x, z + 1)
-                    : !this.hasDeck(origin, x - 1, z) || !this.hasDeck(origin, x + 1, z);
+            if (!SectGroundPiece.isPierRow(axis, x, z)) return false;
+            return axis == Direction.Axis.X ? !this.hasDeck(origin, x, z - 1) || !this.hasDeck(origin, x, z + 1) : !this.hasDeck(origin, x - 1, z) || !this.hasDeck(origin, x + 1, z);
         }
     }
 
@@ -298,9 +295,7 @@ public final class SectStreetElement extends SinglePoolElement {
             if (y == LargeSectStructure.DECK_HEIGHT && isPaving(state) && (!span || this.surface.bridgeDeck() != BridgeDeck.TEMPLATE)) {
                 boolean timber = span && this.surface.bridgeDeck() == BridgeDeck.WOOD;
                 if (this.surface.stairs() && (column & (FILL | FENCE)) == FILL && this.hasLowerNeighbor(origin, pos, shift)) {
-                    state = span
-                            ? (timber ? Blocks.DARK_OAK_SLAB : Blocks.STONE_BRICK_SLAB).defaultBlockState()
-                            : matchingSlab(state).defaultBlockState();
+                    state = span ? (timber ? Blocks.DARK_OAK_SLAB : Blocks.STONE_BRICK_SLAB).defaultBlockState() : matchingSlab(state).defaultBlockState();
                 }
                 if (span && isPaving(state))
                     state = (timber ? Blocks.DARK_OAK_PLANKS : Blocks.STONE_BRICKS).defaultBlockState();

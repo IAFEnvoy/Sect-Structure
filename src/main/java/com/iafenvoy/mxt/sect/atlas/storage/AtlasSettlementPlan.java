@@ -8,12 +8,18 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast.Candidate;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreats;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
-import java.util.*;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 public final class AtlasSettlementPlan extends SavedData {
     private static final Codec<Candidate> SECT = RecordCodecBuilder.create(i -> i.group(
@@ -21,40 +27,11 @@ public final class AtlasSettlementPlan extends SavedData {
             ChunkPos.CODEC.fieldOf("root").forGetter(Candidate::root),
             BlockPos.CODEC.fieldOf("position").forGetter(Candidate::position)
     ).apply(i, Candidate::new));
-
-    private record County(long root, BlockPos center) {
-        private static final Codec<County> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.LONG.fieldOf("root").forGetter(County::root),
-                BlockPos.CODEC.fieldOf("center").forGetter(County::center)
-        ).apply(i, County::new));
-    }
-
     private static final Codec<CountyRoads.Link> ROAD = RecordCodecBuilder.create(i -> i.group(
             Codec.LONG.fieldOf("county").forGetter(CountyRoads.Link::county),
             Codec.LONG.fieldOf("destination").forGetter(CountyRoads.Link::destination),
             AtlasRoadSegment.CODEC.listOf().fieldOf("segments").forGetter(CountyRoads.Link::segments)
     ).apply(i, CountyRoads.Link::new));
-
-    public record Plan(List<Candidate> sects, CountyRoads.Preview infrastructure, int roadVersion,
-                       int sectPlacementVersion) {
-        private static final Codec<Plan> CODEC = RecordCodecBuilder.create(i -> i.group(
-                SECT.listOf().fieldOf("sects").forGetter(Plan::sects),
-                County.CODEC.listOf().fieldOf("counties").forGetter(p -> p.infrastructure.counties().entrySet().stream()
-                        .map(entry -> new County(entry.getKey(), entry.getValue())).toList()),
-                ROAD.listOf().fieldOf("roads").forGetter(p -> List.copyOf(p.infrastructure.roads().values())),
-                Codec.INT.fieldOf("road_version").forGetter(Plan::roadVersion),
-                Codec.INT.fieldOf("sect_placement_version").forGetter(Plan::sectPlacementVersion)
-        ).apply(i, Plan::decode));
-
-        private static Plan decode(List<Candidate> sects, List<County> counties, List<CountyRoads.Link> links, int roadVersion, int sectVersion) {
-            Map<Long, BlockPos> sites = new HashMap<>();
-            counties.forEach(county -> sites.put(county.root, county.center));
-            Map<CountyRoads.Edge, CountyRoads.Link> roads = new HashMap<>();
-            links.forEach(link -> roads.put(CountyRoads.Edge.between(link.county(), link.destination()), link));
-            return new Plan(sects, new CountyRoads.Preview(Map.copyOf(sites), Map.copyOf(roads)), roadVersion, sectVersion);
-        }
-    }
-
     private static final Codec<AtlasSettlementPlan> CODEC = RecordCodecBuilder.create(i -> i.group(
             Plan.CODEC.fieldOf("plan").forGetter(AtlasSettlementPlan::plan),
             Codec.LONG.listOf().optionalFieldOf("rejected_sects", List.of()).forGetter(data -> List.copyOf(data.rejectedSects)),
@@ -63,14 +40,14 @@ public final class AtlasSettlementPlan extends SavedData {
             SECT.listOf().optionalFieldOf("checked_sects", List.of()).forGetter(data -> List.copyOf(data.checkedSects.values()))
     ).apply(i, AtlasSettlementPlan::new));
     private Plan plan;
-    private final Set<Long> rejectedSects, rejectedCounties, checkedRoots;
-    private final Map<Long, Candidate> checkedSects = new HashMap<>();
+    private final LongSet rejectedSects, rejectedCounties, checkedRoots;
+    private final Long2ObjectMap<Candidate> checkedSects = new Long2ObjectOpenHashMap<>();
 
     private AtlasSettlementPlan(Plan plan, List<Long> rejectedSects, List<Long> rejectedCounties, List<Long> checkedRoots, List<Candidate> checkedSects) {
         this.plan = plan;
-        this.rejectedSects = new HashSet<>(rejectedSects);
-        this.rejectedCounties = new HashSet<>(rejectedCounties);
-        this.checkedRoots = new HashSet<>(checkedRoots);
+        this.rejectedSects = new LongOpenHashSet(rejectedSects);
+        this.rejectedCounties = new LongOpenHashSet(rejectedCounties);
+        this.checkedRoots = new LongOpenHashSet(checkedRoots);
         checkedSects.forEach(candidate -> this.checkedSects.put(candidate.root().pack(), candidate));
     }
 
@@ -81,9 +58,7 @@ public final class AtlasSettlementPlan extends SavedData {
     }
 
     public static SavedDataType<AtlasSettlementPlan> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(id.storageId("settlements" + suffix + "_v1"),
-                () -> new AtlasSettlementPlan(new Plan(List.of(), CountyRoads.Preview.EMPTY, CountyRoads.PLAN_VERSION, SectRetreats.PLACEMENT_VERSION),
-                        List.of(), List.of(), List.of(), List.of()), CODEC);
+        return new SavedDataType<>(id.storageId("settlements" + suffix + "_v1"), () -> new AtlasSettlementPlan(new Plan(List.of(), CountyRoads.Preview.EMPTY, CountyRoads.PLAN_VERSION, SectRetreats.PLACEMENT_VERSION), List.of(), List.of(), List.of(), List.of()), CODEC);
     }
 
     public Plan plan() {
@@ -123,5 +98,33 @@ public final class AtlasSettlementPlan extends SavedData {
         if (missingCounty) this.rejectedCounties.add(root);
         actual.forEach(candidate -> this.checkedSects.put(root, candidate));
         this.setDirty();
+    }
+
+    //FIXME::
+    private record County(long root, BlockPos center) {
+        private static final Codec<County> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.LONG.fieldOf("root").forGetter(County::root),
+                BlockPos.CODEC.fieldOf("center").forGetter(County::center)
+        ).apply(i, County::new));
+    }
+
+    public record Plan(List<Candidate> sects, CountyRoads.Preview infrastructure, int roadVersion,
+                       int sectPlacementVersion) {
+        private static final Codec<Plan> CODEC = RecordCodecBuilder.create(i -> i.group(
+                SECT.listOf().fieldOf("sects").forGetter(Plan::sects),
+                County.CODEC.listOf().fieldOf("counties").forGetter(p -> p.infrastructure.counties().entrySet().stream()
+                        .map(entry -> new County(entry.getKey(), entry.getValue())).toList()),
+                ROAD.listOf().fieldOf("roads").forGetter(p -> List.copyOf(p.infrastructure.roads().values())),
+                Codec.INT.fieldOf("road_version").forGetter(Plan::roadVersion),
+                Codec.INT.fieldOf("sect_placement_version").forGetter(Plan::sectPlacementVersion)
+        ).apply(i, Plan::decode));
+
+        private static Plan decode(List<Candidate> sects, List<County> counties, List<CountyRoads.Link> links, int roadVersion, int sectVersion) {
+            Long2ObjectMap<BlockPos> sites = new Long2ObjectOpenHashMap<>();
+            counties.forEach(county -> sites.put(county.root, county.center));
+            Map<CountyRoads.Edge, CountyRoads.Link> roads = new HashMap<>();
+            links.forEach(link -> roads.put(CountyRoads.Edge.between(link.county(), link.destination()), link));
+            return new Plan(sects, new CountyRoads.Preview(Map.copyOf(sites), Map.copyOf(roads)), roadVersion, sectVersion);
+        }
     }
 }

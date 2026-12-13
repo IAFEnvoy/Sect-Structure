@@ -8,8 +8,8 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-public record SectJigsawStart(PoolElementStructurePiece center, Consumer<StructurePiecesBuilder> generator)
-        implements Consumer<StructurePiecesBuilder> {
+public record SectJigsawStart(PoolElementStructurePiece center,
+                              Consumer<StructurePiecesBuilder> generator) implements Consumer<StructurePiecesBuilder> {
     private static final ScopedValue<Structure.GenerationContext> CAPTURE = ScopedValue.newInstance();
 
     public static Optional<Structure.GenerationStub> capture(Structure.GenerationContext context, Supplier<Optional<Structure.GenerationStub>> place) {

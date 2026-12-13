@@ -31,25 +31,6 @@ final class CountyVillagePaths {
     private CountyVillagePaths() {
     }
 
-    private record Exit(BlockPos position, Direction outward) {
-    }
-
-    private record Street(BoundingBox bounds, Map<BlockPos, Integer> surface, Set<BlockPos> solid) {
-    }
-
-    private record Junction(Exit exit, BlockPos road, double distance) implements Comparable<Junction> {
-        @Override
-        public int compareTo(Junction other) {
-            int order = Double.compare(this.distance, other.distance);
-            if (order != 0) return order;
-            order = this.road.compareTo(other.road);
-            return order != 0 ? order : this.exit.position().compareTo(other.exit.position());
-        }
-    }
-
-    record Through(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, List<BlockPos> street) {
-    }
-
     static List<Through> through(Structure.GenerationContext context, List<StructurePiece> village, BlockPos from, BlockPos to, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
         List<Street> streets = streets(context, village, terrain);
         Map<BlockPos, Integer> network = new HashMap<>();
@@ -85,9 +66,7 @@ final class CountyVillagePaths {
                         queue.add(next);
                 }
             }
-            exits.stream().filter(exit -> !exit.equals(entry) && exit.outward() != entry.outward()
-                            && CountyRoadDetours.onOutwardSide(exit.position(), exit.outward(), to)
-                            && previous.containsKey(inside(exit)))
+            exits.stream().filter(exit -> !exit.equals(entry) && exit.outward() != entry.outward() && CountyRoadDetours.onOutwardSide(exit.position(), exit.outward(), to) && previous.containsKey(inside(exit)))
                     .sorted(Comparator.comparingDouble(exit -> CountyRoadCurves.distance(exit.position(), to))).limit(3).forEach(exit -> {
                         List<BlockPos> path = new ArrayList<>();
                         BlockPos point = inside(exit);
@@ -226,5 +205,24 @@ final class CountyVillagePaths {
             }
         }
         return List.copyOf(exits);
+    }
+
+    private record Exit(BlockPos position, Direction outward) {
+    }
+
+    private record Street(BoundingBox bounds, Map<BlockPos, Integer> surface, Set<BlockPos> solid) {
+    }
+
+    private record Junction(Exit exit, BlockPos road, double distance) implements Comparable<Junction> {
+        @Override
+        public int compareTo(Junction other) {
+            int order = Double.compare(this.distance, other.distance);
+            if (order != 0) return order;
+            order = this.road.compareTo(other.road);
+            return order != 0 ? order : this.exit.position().compareTo(other.exit.position());
+        }
+    }
+
+    record Through(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, List<BlockPos> street) {
     }
 }

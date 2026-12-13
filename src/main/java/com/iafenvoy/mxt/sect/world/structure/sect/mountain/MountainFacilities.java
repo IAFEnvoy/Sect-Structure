@@ -1,5 +1,9 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
@@ -12,53 +16,8 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTopolo
  * Phase 3: the spine owns the candidate positions; facilities don't get to move it.
  */
 public final class MountainFacilities {
-    public static final int SEARCH_RADIUS = 16;
-    public static final int DISTRICT_SPUR_LIMIT = 144;
-    private static final int SPACING = 28;
-    private static final int ORDINARY_LIMIT = 18;
-    private static final int HILLTOP_LIMIT = 4;
-
-    public enum Kind {
-        COURT(7, Grade.BRANCH), GROTTO(5, Grade.BRANCH), LOOKOUT(6, Grade.BRANCH),
-        PAVILION(6, Grade.TRAIL), TEA_SHELTER(6, Grade.TRAIL), SHRINE(5, Grade.TRAIL),
-        ARENA(17, Grade.BRANCH), RESIDENCE(16, Grade.BRANCH), HERB_GARDEN(16, Grade.BRANCH);
-
-        public final int radius;
-        public final Grade grade;
-
-        Kind(int radius, Grade grade) {
-            this.radius = radius;
-            this.grade = grade;
-        }
-    }
-
-    public record Facility(Node node, Kind kind, Edge host, Node junction, Direction entrance, int shapeCost,
-                           boolean hilltop) {
-    }
-
-    public record Satellite(Facility facility, Edge feeder, Edge terminal) {
-    }
-
-    public record Plan(Network topology, List<Facility> facilities, List<Edge> edges, List<Satellite> satellites,
-                       List<BlockPos> eligibleShelves, Set<Node> infill) {
-    }
-
-    private record Site(BlockPos pos, Direction entrance, int earth, double score) {
-    }
-
-    private record Hill(Site site, Kind kind, Edge host, BlockPos junction) {
-    }
-
-    private record Sample(Edge edge, BlockPos pos) {
-    }
-
-    private record Shelf(BlockPos center, Sample dock, int volume, int distance) {
-    }
-
-    private record Pocket(Site site, Kind kind, Sample host) {
-    }
-
-    private static final int INFILL_LIMIT = 42;
+    public static final int SEARCH_RADIUS = 16, DISTRICT_SPUR_LIMIT = 144, SPACING = 28;
+    private static final int ORDINARY_LIMIT = 18, HILLTOP_LIMIT = 4, INFILL_LIMIT = 42;
 
     private MountainFacilities() {
     }
@@ -68,14 +27,14 @@ public final class MountainFacilities {
     }
 
     public static Plan place(TerrainView view, Network network, long facilityBudget, int hallsPerPeak) {
-        ArrayList<Facility> facilities = new ArrayList<>();
-        ArrayList<Edge> edges = new ArrayList<>(network.edges());
-        ArrayList<Node> busy = new ArrayList<>(network.nodes());
+        List<Facility> facilities = new LinkedList<>();
+        List<Edge> edges = new LinkedList<>(network.edges());
+        List<Node> busy = new LinkedList<>(network.nodes());
         GateLine entrance = network.entrance();
         EnumMap<Kind, Integer> counts = new EnumMap<>(Kind.class);
         int nextId = network.nodes().size();
         long cost = 0;
-        ArrayList<Satellite> satelliteList = new ArrayList<>();
+        List<Satellite> satelliteList = new LinkedList<>();
         for (Hill hill : hilltops(view, network, busy)) {
             Site site = hill.site;
             if (!entrance.fits(site.pos, hill.kind.radius) || cost + site.earth > facilityBudget || covered(site.pos, hill.kind.radius, busy))
@@ -91,8 +50,8 @@ public final class MountainFacilities {
         }
         // A clipped perpendicular bisector is a Voronoi edge only while no third cluster is closer.
         for (Edge edge : network.edges()) {
-            if (network.plains() || satelliteList.size() >= 4 || edge.grade() != Grade.MAIN
-                    || edge.a().type() == Type.JUNCTION || edge.b().type() == Type.JUNCTION) continue;
+            if (network.plains() || satelliteList.size() >= 4 || edge.grade() != Grade.MAIN || edge.a().type() == Type.JUNCTION || edge.b().type() == Type.JUNCTION)
+                continue;
             BlockPos a = edge.a().pos();
             BlockPos b = edge.b().pos();
             double length = MountainPeaks.planarDistance(a, b);
@@ -171,7 +130,7 @@ public final class MountainFacilities {
             Kind kind = pick % 3 == 0 ? Kind.ARENA : pick % 3 == 1 ? Kind.RESIDENCE : Kind.HERB_GARDEN;
             long remaining = facilityBudget - cost;
             int preferredDistance = pick < 4 ? 54 : 102;
-            ArrayList<Shelf> chosen = new ArrayList<>(shelves);
+            List<Shelf> chosen = new LinkedList<>(shelves);
             chosen.removeIf(shelf -> shelf.volume > remaining || covered(shelf.center, kind.radius, busy));
             chosen.sort(Comparator.comparingDouble(shelf -> shelf.volume * .024 + Math.abs(shelf.distance - preferredDistance) * 1.35
                     + Math.abs(shelf.center.getY() - shelf.dock.pos.getY()) * 1.5
@@ -213,20 +172,20 @@ public final class MountainFacilities {
             }
         }
         // Separate districts can share a scenic branch in addition to their primary access.
-        ArrayList<Edge> links = new ArrayList<>();
+        List<Edge> links = new LinkedList<>();
         for (int i = 0; i < facilities.size(); i++)
             for (int j = 0; j < i; j++) {
                 Facility a = facilities.get(j), b = facilities.get(i);
-                if (a.kind.grade != Grade.BRANCH || b.kind.grade != Grade.BRANCH
-                        || a.kind == Kind.GROTTO || b.kind == Kind.GROTTO) continue;
-                if (!a.hilltop && !b.hilltop && a.host.equals(b.host)
-                        && a.junction.pos().distManhattan(b.junction.pos()) < 32) continue;
+                if (a.kind.grade != Grade.BRANCH || b.kind.grade != Grade.BRANCH || a.kind == Kind.GROTTO || b.kind == Kind.GROTTO)
+                    continue;
+                if (!a.hilltop && !b.hilltop && a.host.equals(b.host) && a.junction.pos().distManhattan(b.junction.pos()) < 32)
+                    continue;
                 double length = MountainPeaks.planarDistance(a.node.pos(), b.node.pos());
                 if (length < 29 || length > 125) continue;
                 links.add(new Edge(a.node, b.node, Grade.BRANCH, MountainPeaks.coarse(view, a.node.pos(), b.node.pos(), true)));
             }
         links.sort(Comparator.comparingDouble(e -> e.guide().cost()));
-        HashMap<Node, Integer> branchDegree = new HashMap<>();
+        Object2IntMap<Node> branchDegree = new Object2IntOpenHashMap<>();
         int branches = 0;
         for (Edge link : links) {
             if (branchDegree.getOrDefault(link.a(), 0) >= 2 || branchDegree.getOrDefault(link.b(), 0) >= 2) continue;
@@ -235,11 +194,11 @@ public final class MountainFacilities {
             branchDegree.merge(link.b(), 1, Integer::sum);
             if (++branches >= 9) break;
         }
-        ArrayList<Edge> accessEdges = new ArrayList<>(network.edges());
+        List<Edge> accessEdges = new LinkedList<>(network.edges());
         satelliteList.forEach(satellite -> accessEdges.add(satellite.feeder()));
         List<Pocket> pockets = pockets(view, accessEdges, busy);
         pockets.removeIf(p -> !entrance.fits(p.site.pos, p.kind.radius));
-        LinkedHashSet<Node> infill = new LinkedHashSet<>();
+        Set<Node> infill = new LinkedHashSet<>();
         // Variable-radius Poisson-style best-candidate sampling. Existing sites seed the sample;
         // choose among valid dry pockets by clearance from selected footprints, then cost.
         for (int n = 0; n < Math.min(INFILL_LIMIT, Math.max(2, hallsPerPeak * 4)); n++) {
@@ -260,7 +219,7 @@ public final class MountainFacilities {
         }
         // Add cross-links between nearby POIs with different host routes, not redundant branches
         // between points already sharing the same short section of spine.
-        ArrayList<Edge> connectors = new ArrayList<>();
+        List<Edge> connectors = new LinkedList<>();
         for (int i = 0; i < facilities.size(); i++)
             for (int j = 0; j < i; j++) {
                 Facility a = facilities.get(j);
@@ -272,7 +231,7 @@ public final class MountainFacilities {
                 if (distance < 13 || distance > 68) continue;
                 connectors.add(new Edge(a.node, b.node, Grade.TRAIL, MountainPeaks.coarse(view, a.node.pos(), b.node.pos(), true)));
             }
-        HashMap<Node, Integer> degree = new HashMap<>();
+        Object2IntMap<Node> degree = new Object2IntOpenHashMap<>();
         connectors.sort(Comparator.comparingDouble(e -> e.guide().cost()));
         int count = 0;
         for (Edge edge : connectors) {
@@ -282,12 +241,11 @@ public final class MountainFacilities {
             degree.merge(edge.b(), 1, Integer::sum);
             if (++count >= 24) break;
         }
-        return new Plan(network, List.copyOf(facilities), List.copyOf(edges), List.copyOf(satelliteList),
-                shelves.stream().map(Shelf::center).toList(), Set.copyOf(infill));
+        return new Plan(network, List.copyOf(facilities), List.copyOf(edges), List.copyOf(satelliteList), shelves.stream().map(Shelf::center).toList(), Set.copyOf(infill));
     }
 
     private static List<Pocket> pockets(TerrainView view, List<Edge> hosts, List<Node> busy) {
-        LinkedHashMap<Long, Sample> candidates = new LinkedHashMap<>();
+        Long2ObjectMap<Sample> candidates = new Long2ObjectLinkedOpenHashMap<>();
         for (Edge edge : hosts)
             for (BlockPos sample : edge.guide().points()) {
                 int baseX = Math.floorDiv(sample.getX(), 5) * 5, baseZ = Math.floorDiv(sample.getZ(), 5) * 5;
@@ -304,9 +262,9 @@ public final class MountainFacilities {
                             candidates.put(column, new Sample(edge, sample));
                     }
             }
-        ArrayList<Pocket> result = new ArrayList<>();
-        for (Map.Entry<Long, Sample> entry : candidates.entrySet()) {
-            ChunkPos column = ChunkPos.unpack(entry.getKey());
+        List<Pocket> result = new LinkedList<>();
+        for (Long2ObjectMap.Entry<Sample> entry : candidates.long2ObjectEntrySet()) {
+            ChunkPos column = ChunkPos.unpack(entry.getLongKey());
             int x = column.x(), z = column.z();
             if (!view.contains(x - 8, z - 8) || !view.contains(x + 8, z + 8)) continue;
             Sample dock = entry.getValue();
@@ -315,13 +273,13 @@ public final class MountainFacilities {
             int y = natural;
             BlockPos pos = new BlockPos(x, y, z);
             int horizontal = Math.abs(source.getX() - x) + Math.abs(source.getZ() - z), distance = pos.distManhattan(source);
-            Kind kind = switch ((int) Math.floorMod(mix(entry.getKey()), 3L)) {
+            Kind kind = switch ((int) Math.floorMod(mix(entry.getLongKey()), 3L)) {
                 case 0 -> Kind.SHRINE;
                 case 1 -> Kind.TEA_SHELTER;
                 default -> Kind.PAVILION;
             };
-            if (horizontal <= kind.radius + 3 || distance > 31 || y > view.maxY() - 18
-                    || view.fluid(x, z) > natural || view.slope(view.cellX(x), view.cellZ(z)) > 1.65f) continue;
+            if (horizontal <= kind.radius + 3 || distance > 31 || y > view.maxY() - 18 || view.fluid(x, z) > natural || view.slope(view.cellX(x), view.cellZ(z)) > 1.65f)
+                continue;
             int earth = MountainPeaks.shapeCost(view, x, z, y, kind.radius + 1) + 24;
             // A small shoulder can be a useful terrace without needing its crest as the floor.
             // Keep the cut local, and rank the cut together with the climb from the dock.
@@ -331,8 +289,8 @@ public final class MountainFacilities {
                 distance = pos.distManhattan(source);
                 earth = MountainPeaks.shapeCost(view, x, z, y, kind.radius + 1) + 24;
             }
-            if (distance > 29 || Math.abs(y - source.getY()) > 10 || earth > 350
-                    || !dryPad(view, pos, kind.radius)) continue;
+            if (distance > 29 || Math.abs(y - source.getY()) > 10 || earth > 350 || !dryPad(view, pos, kind.radius))
+                continue;
             Pocket pocket = new Pocket(new Site(pos, front(pos, source), earth, earth * .15 + distance), kind, dock);
             if (freeRadius(pocket, busy) >= 0) result.add(pocket);
         }
@@ -409,7 +367,7 @@ public final class MountainFacilities {
         // may be outside SEARCH_RADIUS so long as its entire spur still fits the 32-block limit.
         record Dock(Edge edge, BlockPos anchor, int distance) {
         }
-        LinkedHashMap<BlockPos, Dock> docks = new LinkedHashMap<>();
+        Map<BlockPos, Dock> docks = new LinkedHashMap<>();
         for (Edge edge : network.edges())
             for (BlockPos anchor : edge.guide().points()) {
                 for (int dz = -28; dz <= 28; dz += TerrainView.CELL)
@@ -426,7 +384,7 @@ public final class MountainFacilities {
                             docks.put(p, new Dock(edge, anchor, distance));
                     }
             }
-        ArrayList<Hill> hills = new ArrayList<>();
+        List<Hill> hills = new ArrayList<>();
         for (Map.Entry<BlockPos, Dock> entry : docks.entrySet()) {
             BlockPos p = entry.getKey();
             Dock dock = entry.getValue();
@@ -455,9 +413,7 @@ public final class MountainFacilities {
     }
 
     private static Direction front(BlockPos p, BlockPos anchor) {
-        return Math.abs(anchor.getX() - p.getX()) >= Math.abs(anchor.getZ() - p.getZ())
-                ? (anchor.getX() < p.getX() ? Direction.WEST : Direction.EAST)
-                : (anchor.getZ() < p.getZ() ? Direction.NORTH : Direction.SOUTH);
+        return Math.abs(anchor.getX() - p.getX()) >= Math.abs(anchor.getZ() - p.getZ()) ? (anchor.getX() < p.getX() ? Direction.WEST : Direction.EAST) : (anchor.getZ() < p.getZ() ? Direction.NORTH : Direction.SOUTH);
     }
 
     private static Site find(TerrainView view, BlockPos anchor, double dx, double dz, Kind kind, List<Node> busy, GateLine line) {
@@ -501,5 +457,45 @@ public final class MountainFacilities {
 
     private static boolean covered(BlockPos p, int radius, List<Node> busy) {
         return busy.stream().anyMatch(n -> MountainPeaks.planarDistance(p, n.pos()) < radius + n.radius() * 1.2 + 5);
+    }
+
+    public enum Kind {
+        COURT(7, Grade.BRANCH), GROTTO(5, Grade.BRANCH), LOOKOUT(6, Grade.BRANCH),
+        PAVILION(6, Grade.TRAIL), TEA_SHELTER(6, Grade.TRAIL), SHRINE(5, Grade.TRAIL),
+        ARENA(17, Grade.BRANCH), RESIDENCE(16, Grade.BRANCH), HERB_GARDEN(16, Grade.BRANCH);
+
+        public final int radius;
+        public final Grade grade;
+
+        Kind(int radius, Grade grade) {
+            this.radius = radius;
+            this.grade = grade;
+        }
+    }
+
+    public record Facility(Node node, Kind kind, Edge host, Node junction, Direction entrance, int shapeCost,
+                           boolean hilltop) {
+    }
+
+    public record Satellite(Facility facility, Edge feeder, Edge terminal) {
+    }
+
+    public record Plan(Network topology, List<Facility> facilities, List<Edge> edges, List<Satellite> satellites,
+                       List<BlockPos> eligibleShelves, Set<Node> infill) {
+    }
+
+    private record Site(BlockPos pos, Direction entrance, int earth, double score) {
+    }
+
+    private record Hill(Site site, Kind kind, Edge host, BlockPos junction) {
+    }
+
+    private record Sample(Edge edge, BlockPos pos) {
+    }
+
+    private record Shelf(BlockPos center, Sample dock, int volume, int distance) {
+    }
+
+    private record Pocket(Site site, Kind kind, Sample host) {
     }
 }

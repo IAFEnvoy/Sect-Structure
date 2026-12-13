@@ -1,5 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import it.unimi.dsi.fastutil.objects.Object2DoubleLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2DoubleMap;
 import net.minecraft.core.BlockPos;
 
 import java.util.*;
@@ -14,23 +16,11 @@ public final class MountainPeaks {
     private MountainPeaks() {
     }
 
-    public record Cluster(BlockPos pos, int ground, int radius, boolean mountain, int relief, int shapeCost) {
-        double merit() {
-            return (this.mountain ? 1.25 : 1) - .025 * this.relief - this.shapeCost * .000008;
-        }
-    }
-
-    public record Selection(List<Cluster> candidates, List<Cluster> peaks, Cluster main, int mainRadius,
-                            long peakBudget, long facilityBudget, long roadBudget, double initialScore,
-                            double objective, Map<Cluster, Double> connectionCost, boolean plains) {
-    }
-
     public static Optional<Selection> select(TerrainView view, BlockPos root, int reach, double scale, int wanted, long seed) {
         return select(view, root, reach, scale, wanted, seed, Set.of(), new HashMap<>());
     }
 
-    static Optional<Selection> select(TerrainView view, BlockPos root, int reach, double scale, int wanted, long seed,
-                                      Set<BlockPos> unbuildable, Map<Pair, Double> estimates) {
+    static Optional<Selection> select(TerrainView view, BlockPos root, int reach, double scale, int wanted, long seed, Set<BlockPos> unbuildable, Map<Pair, Double> estimates) {
         if (wanted < 1) throw new IllegalArgumentException("No peaks requested");
         int nearby = Math.min(reach, (int) Math.round(280 * Math.sqrt(scale)));
         List<Cluster> candidates = scatter(view, root, nearby, seed, unbuildable);
@@ -38,20 +28,20 @@ public final class MountainPeaks {
         List<Cluster> flat = candidates.stream().filter(p -> !p.mountain).toList();
         if (flat.size() >= wanted && !view.mountainSite(root.getX(), root.getZ())) candidates = flat;
         List<Cluster> pool = candidates.stream().sorted(Comparator.comparingDouble((Cluster peak) -> rank(peak, root)).reversed()).toList();
-        ArrayList<Cluster> shortlist = new ArrayList<>();
+        List<Cluster> shortlist = new ArrayList<>();
         for (Cluster p : pool) {
             if (shortlist.stream().anyMatch(q -> planarDistance(p.pos, q.pos) < 25)) continue;
             shortlist.add(p);
             if (shortlist.size() == SHORTLIST) break;
         }
-        ArrayList<Cluster> best = new ArrayList<>();
+        List<Cluster> best = new ArrayList<>();
         for (Cluster p : shortlist) {
             if (best.stream().allMatch(q -> compatible(p, q))) best.add(p);
             if (best.size() == wanted) break;
         }
         int count = best.size();
         double initial = objective(view, root, count, best, estimates), score = initial;
-        ArrayList<Cluster> current = new ArrayList<>(best);
+        List<Cluster> current = new ArrayList<>(best);
         double currentScore = initial;
         Random random = new Random(seed ^ 0x0ac3181b929d1c6fL);
         for (int i = 0; i < 680; i++) {
@@ -76,7 +66,7 @@ public final class MountainPeaks {
                 .mapToDouble(q -> connection(view, p, q, estimates)).average().orElse(0) * .006)).orElseThrow();
         int mainRadius = (int) Math.ceil(main.radius * 1.3);
         long peakBudget = 0;
-        LinkedHashMap<Cluster, Double> costs = new LinkedHashMap<>();
+        Object2DoubleMap<Cluster> costs = new Object2DoubleLinkedOpenHashMap<>();
         for (Cluster p : best) {
             // Include the stepped apron and construction clearance. This allocation is never increased downstream.
             int r = p == main ? mainRadius : p.radius;
@@ -101,8 +91,7 @@ public final class MountainPeaks {
             boolean accepted = false;
             for (int i = 0; i < (index < 0 ? 1 : 24); i++) {
                 double angle = random.nextDouble() * Math.TAU;
-                double distance = index < 0 ? (starts == 1 ? 0 : reach * Math.sqrt(random.nextDouble()))
-                        : MIN_GAP * Math.sqrt(1 + 3 * random.nextDouble());
+                double distance = index < 0 ? (starts == 1 ? 0 : reach * Math.sqrt(random.nextDouble())) : MIN_GAP * Math.sqrt(1 + 3 * random.nextDouble());
                 int x = center.getX() + (int) Math.round(Math.cos(angle) * distance);
                 int z = center.getZ() + (int) Math.round(Math.sin(angle) * distance);
                 BlockPos point = new BlockPos(x, 0, z);
@@ -173,18 +162,9 @@ public final class MountainPeaks {
         return result;
     }
 
-    record Pair(BlockPos a, BlockPos b) {
-    }
-
     private static double connection(TerrainView view, Cluster a, Cluster b, Map<Pair, Double> estimates) {
         return estimates.computeIfAbsent(a.pos.compareTo(b.pos) < 0 ? new Pair(a.pos, b.pos) : new Pair(b.pos, a.pos),
                 pair -> planarDistance(pair.a, pair.b) + 1.35 * Math.abs(pair.a.getY() - pair.b.getY()));
-    }
-
-    public record Coarse(List<BlockPos> points, double cost) {
-    }
-
-    private record Search(int index, double cost, double priority) {
     }
 
     static Coarse coarse(TerrainView view, BlockPos a, BlockPos b, boolean trace) {
@@ -240,5 +220,25 @@ public final class MountainPeaks {
 
     static double planarDistance(BlockPos a, BlockPos b) {
         return Math.hypot((double) a.getX() - b.getX(), (double) a.getZ() - b.getZ());
+    }
+
+    public record Cluster(BlockPos pos, int ground, int radius, boolean mountain, int relief, int shapeCost) {
+        double merit() {
+            return (this.mountain ? 1.25 : 1) - .025 * this.relief - this.shapeCost * .000008;
+        }
+    }
+
+    public record Selection(List<Cluster> candidates, List<Cluster> peaks, Cluster main, int mainRadius,
+                            long peakBudget, long facilityBudget, long roadBudget, double initialScore,
+                            double objective, Map<Cluster, Double> connectionCost, boolean plains) {
+    }
+
+    record Pair(BlockPos a, BlockPos b) {
+    }
+
+    public record Coarse(List<BlockPos> points, double cost) {
+    }
+
+    private record Search(int index, double cost, double priority) {
     }
 }

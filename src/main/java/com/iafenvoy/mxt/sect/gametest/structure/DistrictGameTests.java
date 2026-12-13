@@ -39,9 +39,9 @@ public final class DistrictGameTests {
                 if (!a.equals(b))
                     helper.assertTrue(a.pos().atY(0).distSqr(b.pos().atY(0)) >= 100 * 100, "Poisson centers overlap");
             }
-        MountainTopology.Network topology = MountainTopology.build(view, root, selection, p -> true).orElseThrow();
+        MountainTopology.Network topology = MountainTopology.build(view, selection, p -> true).orElseThrow();
         BlockPos gate = topology.gate().pos();
-        MountainTopology.Network retry = MountainTopology.build(view, root, selection, p -> p.atY(0).distSqr(gate.atY(0)) >= 1024).orElseThrow();
+        MountainTopology.Network retry = MountainTopology.build(view, selection, p -> p.atY(0).distSqr(gate.atY(0)) >= 1024).orElseThrow();
         helper.assertTrue(!retry.gate().equals(topology.gate()), "Invalid gate was reused");
         if (plains) {
             MountainFacilities.Plan layout = MountainFacilities.place(view, topology, selection.facilityBudget());

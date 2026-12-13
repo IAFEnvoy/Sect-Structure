@@ -87,8 +87,7 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
         double low = Double.POSITIVE_INFINITY, high = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < 8; i++) {
             double angle = i * Math.PI / 4;
-            double y = plan.sample(x + (int) Math.round(80 * Math.cos(angle)),
-                    z + (int) Math.round(80 * Math.sin(angle))).floor();
+            double y = plan.sample(x + (int) Math.round(80 * Math.cos(angle)), z + (int) Math.round(80 * Math.sin(angle))).floor();
             low = Math.min(low, y);
             high = Math.max(high, y);
         }
@@ -110,10 +109,6 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
 
     public static double mountainWeight(CultivationRealmPlan.Column surface) {
         return CultivationRealmPlan.smooth((surface.mountainRelief() - 8) / 52);
-    }
-
-    public static boolean mountainCampusTerrain(CultivationRealmPlan.Column surface) {
-        return surface.zone().isHighland() && !surface.island() && surface.waterLevel() == 0;
     }
 
     private double domainChance(ChunkPos root, CultivationRealmPlan plan) {

@@ -16,6 +16,7 @@ import com.iafenvoy.mxt.sect.gametest.GameTestSupport;
 import com.iafenvoy.mxt.sect.network.payload.PlateMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.*;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
@@ -90,6 +91,7 @@ import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 
+@SuppressWarnings("NullableProblems")
 public final class CultivationRealmGameTests {
     public static void names(GameTestHelper helper) {
         AtlasNameRules rules = AtlasNaming.get(helper.getLevel()).rules();
@@ -131,8 +133,8 @@ public final class CultivationRealmGameTests {
                 "A newly added language must translate a name already encoded as term IDs");
         ByteBuf nameBuffer = Unpooled.buffer();
         try {
-            AtlasName.STREAM.encode(nameBuffer, frenchName);
-            helper.assertTrue(AtlasName.STREAM.decode(nameBuffer).equals(frenchName), "Atlas name lost a translation on the wire");
+            AtlasName.STREAM_CODEC.encode(nameBuffer, frenchName);
+            helper.assertTrue(AtlasName.STREAM_CODEC.decode(nameBuffer).equals(frenchName), "Atlas name lost a translation on the wire");
         } finally {
             nameBuffer.release();
         }
@@ -359,8 +361,8 @@ public final class CultivationRealmGameTests {
         }
         ByteBuf buffer = Unpooled.buffer();
         try {
-            ContinentId.STREAM.encode(buffer, other);
-            helper.assertTrue(other.equals(ContinentId.STREAM.decode(buffer)), "A remote continent lost its dimension in transit");
+            ContinentId.STREAM_CODEC.encode(buffer, other);
+            helper.assertTrue(other.equals(ContinentId.STREAM_CODEC.decode(buffer)), "A remote continent lost its dimension in transit");
         } finally {
             buffer.release();
         }
@@ -808,7 +810,7 @@ public final class CultivationRealmGameTests {
         ChunkPos root = new ChunkPos(1035, 154);
         Holder<Structure> medium = level.registryAccess().lookupOrThrow(Registries.STRUCTURE)
                 .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("medium")));
-        StructureStart start = medium.value().generate(medium, ContinentId.DEFAULT_DIMENSION, level.registryAccess(), generator,
+        StructureStart start = medium.value().generate(medium, SectResourceKeys.CULTIVATION_DIMENSION, level.registryAccess(), generator,
                 generator.getBiomeSource(), random, level.getStructureManager(), 41777, root, 0, level, medium.value().biomes()::contains);
         helper.assertTrue(start.isValid() && start.getPieces().size() >= 20,
                 "Expected a complete medium sect to fit the reference lowland at " + root);
@@ -1068,10 +1070,10 @@ public final class CultivationRealmGameTests {
                 if (!placement.isStructureChunk(state, pos.x(), pos.z()) || !plan.isEndlessSea(pos.getMiddleBlockX(), pos.getMiddleBlockZ()))
                     continue;
                 ProtoChunk proto = new ProtoChunk(pos, UpgradeData.EMPTY, level, containers, null);
-                StructureStart otherwise = mineshaft.value().generate(mineshaft, ContinentId.DEFAULT_DIMENSION, registries, generator,
+                StructureStart otherwise = mineshaft.value().generate(mineshaft, SectResourceKeys.CULTIVATION_DIMENSION, registries, generator,
                         generator.getBiomeSource(), random, level.getStructureManager(), seed, pos, 0, level, mineshaft.value().biomes()::contains);
                 if (!otherwise.isValid()) continue;
-                generator.createStructures(registries, state, manager, proto, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+                generator.createStructures(registries, state, manager, proto, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
                 helper.assertTrue(proto.getAllStarts().isEmpty() && !CultivationSiting.permitsNaturalStructure(seed, pos, plan),
                         "Endless sea must block a valid vanilla structure placement at " + pos);
                 return;
@@ -1480,7 +1482,7 @@ public final class CultivationRealmGameTests {
 
         // The GameTest level disables structure starts. Use an enabled manager for this isolated protochunk.
         StructureManager structureManager = new StructureManager(level, new WorldOptions(seed, true, false), null);
-        generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+        generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
         StructureStart start = chunk.getStartForStructure(small);
         helper.assertTrue(start != null && start.isValid()
                         && start.getPieces().stream().filter(PoolElementStructurePiece.class::isInstance).count() > 3,
@@ -1493,7 +1495,7 @@ public final class CultivationRealmGameTests {
                         && restored.getPieces().size() == start.getPieces().size()
                         && restored.getStructure() == small,
                 "Small fallback lost its identity or layout when saved");
-        generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+        generator.createStructures(registries, state, structureManager, chunk, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
         helper.assertTrue(chunk.getStartForStructure(small) == start, "Retried generation replaced an existing retreat");
         RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) state.getPlacementsForStructure(mediumHolder).getFirst();
         RegistryOps<JsonElement> ops = registries.createSerializationContext(JsonOps.INSTANCE);
@@ -1511,7 +1513,7 @@ public final class CultivationRealmGameTests {
                 }).findFirst().orElseThrow();
         helper.assertTrue(placement.isStructureChunk(state, sparseRoot.x(), sparseRoot.z()), "Expected a natural medium placement before the domain roll");
         ProtoChunk skipped = new ProtoChunk(sparseRoot, UpgradeData.EMPTY, height, containers, null);
-        generator.createStructures(registries, state, structureManager, skipped, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+        generator.createStructures(registries, state, structureManager, skipped, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
         helper.assertTrue(skipped.getStartForStructure(small) == null && skipped.getStartForStructure(medium) == null,
                 "A rejected domain roll must suppress both the normal sect and its fallback");
         helper.succeed();
@@ -1636,8 +1638,8 @@ public final class CultivationRealmGameTests {
         TerrainView view = MountainPhaseGameTests.districtTerrain(helper, new ChunkPos(405, -177));
         BlockPos root = new ChunkPos(405, -177).getMiddleBlockPosition(0);
         MountainPeaks.Selection selection = MountainPeaks.select(view, root, 480, 1, 6, 41777L).orElseThrow();
-        MountainTopology.Network first = MountainTopology.build(view, root, selection, p -> true).orElseThrow();
-        MountainTopology.Network retry = MountainTopology.build(view, root, selection,
+        MountainTopology.Network first = MountainTopology.build(view, selection, p -> true).orElseThrow();
+        MountainTopology.Network retry = MountainTopology.build(view, selection,
                 p -> p.atY(0).distSqr(first.gate().pos().atY(0)) >= 32 * 32).orElseThrow();
         helper.assertTrue(retry.hall().equals(first.hall()) && !retry.gate().equals(first.gate()), "A blocked gate must move without changing the main hall");
         helper.succeed();
@@ -1731,7 +1733,7 @@ public final class CultivationRealmGameTests {
         }
 
         ItemStack stack = SectItems.CONTINENT_COMPASS.toStack();
-        GlobalPos target = GlobalPos.of(ContinentId.DEFAULT_DIMENSION,
+        GlobalPos target = GlobalPos.of(SectResourceKeys.CULTIVATION_DIMENSION,
                 new BlockPos((int) origin.centerX(), CultivationRealmPlan.SEA, (int) origin.centerZ()));
         stack.set(SectDataComponents.CONTINENT, new ContinentId(0, 0));
         stack.set(DataComponents.LODESTONE_TRACKER, new LodestoneTracker(Optional.of(target), false));
@@ -1943,8 +1945,8 @@ public final class CultivationRealmGameTests {
         ByteBuf plateBuffer = Unpooled.buffer();
         try {
             PlateMapS2CPayload packet = new PlateMapS2CPayload(x, z, chart.reach(), chart.land(), chart.edges(), List.of());
-            PlateMapS2CPayload.STREAM.encode(plateBuffer, packet);
-            PlateMapS2CPayload decoded = PlateMapS2CPayload.STREAM.decode(plateBuffer);
+            PlateMapS2CPayload.STREAM_CODEC.encode(plateBuffer, packet);
+            PlateMapS2CPayload decoded = PlateMapS2CPayload.STREAM_CODEC.decode(plateBuffer);
             helper.assertTrue(decoded.reach() == chart.reach() && Arrays.equals(decoded.land(), chart.land())
                     && decoded.edges().equals(chart.edges()), "The larger plate map must survive the network codec");
         } finally {

@@ -11,6 +11,8 @@ import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
+import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
+import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
@@ -31,7 +33,9 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.function.BiPredicate;
 import java.util.function.Supplier;
@@ -39,26 +43,19 @@ import java.util.function.Supplier;
 public final class SectStructureSpacing {
     private static final int VILLAGE_BUFFER = 48;
     public static final int COUNTY_SECT_BUFFER = 192;
-    private static final List<ResourceKey<StructureSet>> LOCAL_SECTS = List.of(
-            ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("small")),
-            ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("medium")));
-    private static final int JIGSAW_REACH = 8 * 16;
-    private static final int ROAD_STRUCTURE_BUFFER = 4;
+    private static final List<ResourceKey<StructureSet>> LOCAL_SECTS = List.of(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("small")), ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("medium")));
+    private static final int JIGSAW_REACH = 8 * 16, ROAD_STRUCTURE_BUFFER = 4;
     private static final Cache<FootprintKey, List<BoundingBox>> FOOTPRINTS = CacheBuilder.newBuilder().maximumSize(2_048).expireAfterAccess(Duration.ofMinutes(5)).build();
-    private static final Cache<FootprintKey, List<BoundingBox>> ROAD_FOOTPRINTS = CacheBuilder.newBuilder()
-            .maximumSize(16_384).expireAfterAccess(Duration.ofMinutes(5)).build();
+    private static final Cache<FootprintKey, List<BoundingBox>> ROAD_FOOTPRINTS = CacheBuilder.newBuilder().maximumSize(16_384).expireAfterAccess(Duration.ofMinutes(5)).build();
     private final Structure.GenerationContext context;
     private final TerrainKey terrain;
     private final Registry<StructureSet> sets;
     private final Supplier<ChunkGeneratorStructureState> placementState;
-    private final Map<HorizontalBounds, Boolean> clearAreas = new HashMap<>();
-    private final Map<HorizontalBounds, Boolean> clearOutpostAreas = new HashMap<>();
+    private final Object2BooleanMap<HorizontalBounds> clearAreas = new Object2BooleanOpenHashMap<>(), clearOutpostAreas = new Object2BooleanOpenHashMap<>();
 
     public SectStructureSpacing(Structure.GenerationContext context) {
         this.context = context;
-        this.terrain = new TerrainKey(context.registryAccess(), context.chunkGenerator(), context.biomeSource(),
-                context.randomState(), context.structureTemplateManager(), context.seed(),
-                context.heightAccessor().getMinY(), context.heightAccessor().getHeight());
+        this.terrain = new TerrainKey(context.registryAccess(), context.chunkGenerator(), context.biomeSource(), context.randomState(), context.structureTemplateManager(), context.seed(), context.heightAccessor().getMinY(), context.heightAccessor().getHeight());
         this.sets = context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET);
         this.placementState = Suppliers.memoize(() -> context.chunkGenerator().createState(this.sets, context.randomState(), context.seed()));
     }
@@ -69,23 +66,17 @@ public final class SectStructureSpacing {
 
     public static boolean clearCity(Structure.GenerationContext context, List<BoundingBox> footprint) {
         SectStructureSpacing spacing = new SectStructureSpacing(context);
-        return footprint.stream().allMatch(box -> spacing.clear(box, BuiltinStructureSets.VILLAGES, 0)
-                && spacing.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0));
+        return footprint.stream().allMatch(box -> spacing.clear(box, BuiltinStructureSets.VILLAGES, 0) && spacing.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0));
     }
 
-    public static List<BoundingBox> cityObstacles(Structure.GenerationContext context, BoundingBox area) {
-        return obstacles(context, area, List.of(BuiltinStructureSets.VILLAGES, BuiltinStructureSets.PILLAGER_OUTPOSTS));
-    }
-
-    public static List<BoundingBox> roadObstacles(Structure.GenerationContext context, ChunkGeneratorStructureState state,
-                                                  BoundingBox area, @Nullable ChunkPos ignoredVillage) {
+    public static List<BoundingBox> roadObstacles(Structure.GenerationContext context, ChunkGeneratorStructureState state, BoundingBox area, @Nullable ChunkPos ignoredVillage) {
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         List<BoundingBox> occupied = new ArrayList<>();
         BoundingBox search = area.inflatedBy(ROAD_STRUCTURE_BUFFER, 0, ROAD_STRUCTURE_BUFFER);
         for (Holder<StructureSet> set : state.possibleStructureSets()) {
             boolean village = set.is(BuiltinStructureSets.VILLAGES);
-            if (set.value().structures().stream().allMatch(entry -> entry.structure().value() instanceof CityStructure
-                    || entry.structure().value() instanceof LargeSectStructure)) continue;
+            if (set.value().structures().stream().allMatch(entry -> entry.structure().value() instanceof CityStructure || entry.structure().value() instanceof LargeSectStructure))
+                continue;
             for (ChunkPos root : roots(search, set.value().placement(), state)) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                 if (village && root.equals(ignoredVillage)) continue;
@@ -124,12 +115,10 @@ public final class SectStructureSpacing {
     }
 
     private List<BoundingBox> roadFootprints(Holder<StructureSet> set, ChunkGeneratorStructureState state, ChunkPos root) {
-        if (!set.value().placement().isStructureChunk(state, root.x(), root.z())
-                || !CultivationSiting.permitsNaturalStructure(this.context, root)) return List.of();
-        Optional<CultivationSettlements.Choice> choice = this.context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm
-                && CultivationSettlements.managed(set)
-                ? realm.settlements(this.context.registryAccess(), state).roadObstacle(set, root,
-                this.context.heightAccessor(), this.context.structureTemplateManager())
+        if (!set.value().placement().isStructureChunk(state, root.x(), root.z()) || !CultivationSiting.permitsNaturalStructure(this.context, root))
+            return List.of();
+        Optional<CultivationSettlements.Choice> choice = this.context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm && CultivationSettlements.managed(set)
+                ? realm.settlements(this.context.registryAccess(), state).roadObstacle(set, root, this.context.heightAccessor(), this.context.structureTemplateManager())
                 : CultivationSettlements.select(set.value(), this.context.seed(), root, structure -> this.candidate(root, structure));
         return choice.map(selected -> {
             if (selected.structure() instanceof CityStructure || selected.structure() instanceof LargeSectStructure)
@@ -148,20 +137,6 @@ public final class SectStructureSpacing {
             for (int z : new int[]{box.minZ(), box.getCenter().getZ(), box.maxZ()})
                 minSurface = Math.min(minSurface, geography.sample(x, z).floor());
         return box.maxY() >= minSurface - 12;
-    }
-
-    private static List<BoundingBox> obstacles(Structure.GenerationContext context, BoundingBox area,
-                                               List<ResourceKey<StructureSet>> keys) {
-        SectStructureSpacing spacing = new SectStructureSpacing(context);
-        List<BoundingBox> occupied = new ArrayList<>();
-        for (ResourceKey<StructureSet> key : keys)
-            spacing.forEachNear(area, key, null, (set, chunk) -> {
-                spacing.cachedFootprints(set, chunk).stream()
-                        .filter(box -> area.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ()))
-                        .forEach(occupied::add);
-                return false;
-            });
-        return List.copyOf(occupied);
     }
 
     public static boolean clearVillagePath(Structure.GenerationContext context, List<BoundingBox> footprint) {
@@ -184,8 +159,8 @@ public final class SectStructureSpacing {
         // During expansion, most boxes are shared with the last accepted plan.
         for (BoundingBox box : footprint) {
             HorizontalBounds area = new HorizontalBounds(box.minX(), box.minZ(), box.maxX(), box.maxZ());
-            if (!this.clearAreas.computeIfAbsent(area, ignored -> this.clear(box, BuiltinStructureSets.VILLAGES, VILLAGE_BUFFER)
-                    && this.clearOutposts(box))) return false;
+            if (!this.clearAreas.computeIfAbsent(area, ignored -> this.clear(box, BuiltinStructureSets.VILLAGES, VILLAGE_BUFFER) && this.clearOutposts(box)))
+                return false;
         }
         return true;
     }
@@ -205,12 +180,10 @@ public final class SectStructureSpacing {
 
     private boolean clear(BoundingBox footprint, ResourceKey<StructureSet> key, int buffer, ChunkPos ignored) {
         BoundingBox reserved = buffer == 0 ? footprint : footprint.inflatedBy(buffer, 0, buffer);
-        return !this.forEachNear(reserved, key, ignored, (set, chunk) -> this.cachedFootprints(set, chunk).stream()
-                .anyMatch(box -> reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ())));
+        return !this.forEachNear(reserved, key, ignored, (set, chunk) -> this.cachedFootprints(set, chunk).stream().anyMatch(box -> reserved.intersects(box.minX(), box.minZ(), box.maxX(), box.maxZ())));
     }
 
-    private boolean forEachNear(BoundingBox area, ResourceKey<StructureSet> key, ChunkPos ignored,
-                                BiPredicate<Holder<StructureSet>, ChunkPos> matches) {
+    private boolean forEachNear(BoundingBox area, ResourceKey<StructureSet> key, ChunkPos ignored, BiPredicate<Holder<StructureSet>, ChunkPos> matches) {
         Holder<StructureSet> set = this.sets.get(key).orElse(null);
         if (set == null || !(set.value().placement() instanceof RandomSpreadStructurePlacement placement)) return false;
         BoundingBox search = area.inflatedBy(JIGSAW_REACH, 0, JIGSAW_REACH);
@@ -235,14 +208,13 @@ public final class SectStructureSpacing {
 
     private List<BoundingBox> footprints(Holder<StructureSet> set, ChunkPos chunk) {
         StructurePlacement placement = set.value().placement();
-        if (!placement.applyAdditionalChunkRestrictions(chunk.x(), chunk.z(), this.context.seed())
-                || !CultivationSiting.permitsNaturalStructure(this.context, chunk)) return List.of();
+        if (!placement.applyAdditionalChunkRestrictions(chunk.x(), chunk.z(), this.context.seed()) || !CultivationSiting.permitsNaturalStructure(this.context, chunk))
+            return List.of();
         boolean outpost = set.is(BuiltinStructureSets.PILLAGER_OUTPOSTS);
         if (set.is(BuiltinStructureSets.VILLAGES) && this.context.chunkGenerator() instanceof CultivationRealmChunkGenerator) {
             if (!placement.applyInteractionsWithOtherStructures(this.placementState.get(), chunk.x(), chunk.z()))
                 return List.of();
-            return CultivationSettlements.select(set.value(), this.context.seed(), chunk, structure -> this.candidate(chunk, structure))
-                    .map(choice -> List.of(choice.pieces().calculateBoundingBox())).orElseGet(List::of);
+            return CultivationSettlements.select(set.value(), this.context.seed(), chunk, structure -> this.candidate(chunk, structure)).map(choice -> List.of(choice.pieces().calculateBoundingBox())).orElseGet(List::of);
         }
         if (outpost) {
             ChunkGeneratorStructureState state = this.placementState.get();

@@ -1,5 +1,7 @@
 package com.iafenvoy.mxt.sect.atlas.model;
 
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
+import it.unimi.dsi.fastutil.doubles.DoubleList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 
@@ -9,22 +11,19 @@ import java.util.function.Predicate;
 
 public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegment> unpaved,
                                 List<AtlasRoadSegment> ferries) {
-    private static final int MAX_FIT_SHIFT = 128;
-    private static final int SHORE_SAMPLE_STEP = 8;
+    private static final int MAX_FIT_SHIFT = 128, SHORE_SAMPLE_STEP = 8;
 
-    public static AtlasRoadCoverage forDisplay(List<AtlasRoadSegment> trace, List<AtlasRoadSegment> forecast,
-                                               Collection<AtlasFootprint> villages, LongPredicate checked) {
+    public static AtlasRoadCoverage forDisplay(List<AtlasRoadSegment> trace, List<AtlasRoadSegment> forecast, Collection<AtlasFootprint> villages, LongPredicate checked) {
         List<AtlasRoadSegment> connected = AtlasVillageRoads.connect(trace, villages);
         List<AtlasRoadSegment> pending = remainingForecast(uncheckedCrossings(forecast, checked), connected);
-        ArrayList<AtlasRoadSegment> pale = new ArrayList<>();
+        List<AtlasRoadSegment> pale = new LinkedList<>();
         for (AtlasRoadSegment segment : pending)
             appendUnchecked(segment, checked, pale);
-        return new AtlasRoadCoverage(connected.stream().filter(segment -> !segment.ferry()).toList(),
-                List.copyOf(pale), trace.stream().filter(AtlasRoadSegment::ferry).toList());
+        return new AtlasRoadCoverage(connected.stream().filter(segment -> !segment.ferry()).toList(), List.copyOf(pale), trace.stream().filter(AtlasRoadSegment::ferry).toList());
     }
 
     private static List<AtlasRoadSegment> uncheckedCrossings(List<AtlasRoadSegment> forecast, LongPredicate checked) {
-        ArrayList<AtlasRoadSegment> remaining = new ArrayList<>();
+        List<AtlasRoadSegment> remaining = new LinkedList<>();
         for (int i = 0; i < forecast.size(); ) {
             AtlasRoadSegment first = forecast.get(i);
             if (!first.ferry()) {
@@ -48,7 +47,7 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
     }
 
     public static List<AtlasRoadSegment> markFerryCrossings(List<AtlasRoadSegment> route, Predicate<BlockPos> ferryWater) {
-        ArrayList<AtlasRoadSegment> marked = new ArrayList<>();
+        List<AtlasRoadSegment> marked = new LinkedList<>();
         for (AtlasRoadSegment leg : route) {
             if (leg.ferry()) {
                 marked.add(leg);
@@ -86,12 +85,6 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
     private static void addMarkedLeg(List<AtlasRoadSegment> legs, BlockPos start, BlockPos end, boolean ferry) {
         if (!start.equals(end))
             legs.add(new AtlasRoadSegment(start.getX(), start.getZ(), end.getX(), end.getZ(), ferry));
-    }
-
-    private record Projection(int leg, double progress, int x, int z) {
-    }
-
-    private record BuiltInterval(Projection start, Projection end) {
     }
 
     private static List<AtlasRoadSegment> remainingForecast(List<AtlasRoadSegment> forecast, List<AtlasRoadSegment> built) {
@@ -157,13 +150,13 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
 
     public static Map<Long, AtlasRoadSegment> byChunk(AtlasRoadSegment segment) {
         int dx = segment.toX() - segment.fromX(), dz = segment.toZ() - segment.fromZ();
-        ArrayList<Double> boundaries = new ArrayList<>(List.of(0.0, 1.0));
+        DoubleList boundaries = new DoubleArrayList(new double[]{0.0, 1.0});
         crossings(segment.fromX(), segment.toX(), boundaries);
         crossings(segment.fromZ(), segment.toZ(), boundaries);
         boundaries.sort(Double::compare);
         Map<Long, AtlasRoadSegment> result = new LinkedHashMap<>();
         for (int i = 1; i < boundaries.size(); i++) {
-            double from = boundaries.get(i - 1), to = boundaries.get(i);
+            double from = boundaries.getDouble(i - 1), to = boundaries.getDouble(i);
             if (to <= from) continue;
             double middle = (from + to) * .5;
             int x = (int) Math.floor(segment.fromX() + dx * middle), z = (int) Math.floor(segment.fromZ() + dz * middle);
@@ -182,14 +175,14 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
         }
         int dx = segment.toX() - segment.fromX(), dz = segment.toZ() - segment.fromZ();
         if (dx == 0 && dz == 0) return;
-        ArrayList<Double> boundaries = new ArrayList<>(List.of(0.0, 1.0));
+        DoubleList boundaries = new DoubleArrayList(new double[]{0.0, 1.0});
         crossings(segment.fromX(), segment.toX(), boundaries);
         crossings(segment.fromZ(), segment.toZ(), boundaries);
         boundaries.sort(Double::compare);
         double start = 0;
         boolean covered = false;
         for (int i = 1; i < boundaries.size(); i++) {
-            double from = boundaries.get(i - 1), to = boundaries.get(i);
+            double from = boundaries.getDouble(i - 1), to = boundaries.getDouble(i);
             if (to <= from) continue;
             double middle = (from + to) * .5;
             int x = (int) Math.floor(segment.fromX() + dx * middle), z = (int) Math.floor(segment.fromZ() + dz * middle);
@@ -218,5 +211,11 @@ public record AtlasRoadCoverage(List<AtlasRoadSegment> paved, List<AtlasRoadSegm
         int x1 = segment.fromX() + (int) Math.round(dx * from), z1 = segment.fromZ() + (int) Math.round(dz * from);
         int x2 = segment.fromX() + (int) Math.round(dx * to), z2 = segment.fromZ() + (int) Math.round(dz * to);
         if (x1 != x2 || z1 != z2) output.add(new AtlasRoadSegment(x1, z1, x2, z2, segment.ferry()));
+    }
+
+    private record Projection(int leg, double progress, int x, int z) {
+    }
+
+    private record BuiltInterval(Projection start, Projection end) {
     }
 }

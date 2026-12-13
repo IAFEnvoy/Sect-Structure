@@ -10,15 +10,11 @@ import org.jspecify.annotations.NonNull;
 
 public record AtlasSurveyS2CPayload(ContinentId id, int tile, byte[] samples) implements CustomPacketPayload {
     public static final Type<AtlasSurveyS2CPayload> TYPE = new Type<>(Sect.id("atlas_survey"));
-    public static final StreamCodec<ByteBuf, AtlasSurveyS2CPayload> STREAM =
-            StreamCodec.composite(
-                    ContinentId.STREAM,
-                    AtlasSurveyS2CPayload::id,
-                    ByteBufCodecs.VAR_INT,
-                    AtlasSurveyS2CPayload::tile,
-                    ByteBufCodecs.byteArray(1024),
-                    AtlasSurveyS2CPayload::samples,
-                    AtlasSurveyS2CPayload::new);
+    public static final StreamCodec<ByteBuf, AtlasSurveyS2CPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasSurveyS2CPayload::id,
+            ByteBufCodecs.VAR_INT, AtlasSurveyS2CPayload::tile,
+            ByteBufCodecs.byteArray(1024), AtlasSurveyS2CPayload::samples,
+            AtlasSurveyS2CPayload::new);
 
     @Override
     public @NonNull Type<AtlasSurveyS2CPayload> type() {

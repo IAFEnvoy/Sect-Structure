@@ -13,22 +13,19 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+//FIXME::
 public record AtlasName(Map<String, String> translations) {
     public static final String DEFAULT_LANGUAGE = "en_us";
-    public static final int MAX_LANGUAGES = 128;
-    public static final int MAX_LENGTH = 160;
+    public static final int MAX_LANGUAGES = 128, MAX_LENGTH = 160;
     private static final Pattern LOCALE = Pattern.compile("[a-z0-9]+(?:_[a-z0-9]+)*");
     public static final Codec<String> LANGUAGE = Codec.string(2, 16).validate(code -> LOCALE.matcher(code).matches() ? DataResult.success(code) : DataResult.error(() -> "Invalid atlas language " + code));
     public static final Codec<AtlasName> CODEC = Codec.unboundedMap(LANGUAGE, Codec.string(1, MAX_LENGTH))
             .validate(names -> names.containsKey(DEFAULT_LANGUAGE) && names.size() <= MAX_LANGUAGES ? DataResult.success(names) : DataResult.error(() -> "Atlas name needs en_us and at most " + MAX_LANGUAGES + " languages"))
             .xmap(AtlasName::new, AtlasName::translations);
-    private static final StreamCodec<ByteBuf, Map<String, String>> TRANSLATIONS_STREAM = ByteBufCodecs.map(HashMap::new, ByteBufCodecs.stringUtf8(16), ByteBufCodecs.stringUtf8(MAX_LENGTH), MAX_LANGUAGES);
-    public static final StreamCodec<ByteBuf, AtlasName> STREAM = TRANSLATIONS_STREAM.map(AtlasName::new, AtlasName::translations);
+    public static final StreamCodec<ByteBuf, AtlasName> STREAM_CODEC = StreamCodec.composite(
+            ByteBufCodecs.map(HashMap::new, ByteBufCodecs.stringUtf8(16), ByteBufCodecs.stringUtf8(MAX_LENGTH), MAX_LANGUAGES), AtlasName::translations,
+            AtlasName::new);
     private static Supplier<String> displayLanguage = () -> DEFAULT_LANGUAGE;
-
-    public AtlasName {
-        translations = Map.copyOf(translations);
-    }
 
     public static void setDisplayLanguage(Supplier<String> language) {
         displayLanguage = language;

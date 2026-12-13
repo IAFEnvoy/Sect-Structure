@@ -13,13 +13,10 @@ import java.util.List;
 
 public record AtlasMarksS2CPayload(ContinentId id, List<AtlasMarker> entries) implements CustomPacketPayload {
     public static final Type<AtlasMarksS2CPayload> TYPE = new Type<>(Sect.id("atlas_marks"));
-    public static final StreamCodec<ByteBuf, AtlasMarksS2CPayload> STREAM =
-            StreamCodec.composite(
-                    ContinentId.STREAM,
-                    AtlasMarksS2CPayload::id,
-                    AtlasMarker.STREAM.apply(ByteBufCodecs.list(256)),
-                    AtlasMarksS2CPayload::entries,
-                    AtlasMarksS2CPayload::new);
+    public static final StreamCodec<ByteBuf, AtlasMarksS2CPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasMarksS2CPayload::id,
+            AtlasMarker.STREAM_CODEC.apply(ByteBufCodecs.list(256)), AtlasMarksS2CPayload::entries,
+            AtlasMarksS2CPayload::new);
 
     @Override
     public @NonNull Type<AtlasMarksS2CPayload> type() {

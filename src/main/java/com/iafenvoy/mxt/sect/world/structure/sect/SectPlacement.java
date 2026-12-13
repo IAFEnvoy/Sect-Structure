@@ -1,6 +1,5 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
@@ -25,13 +24,10 @@ import java.util.Objects;
 import java.util.Optional;
 
 public final class SectPlacement extends RandomSpreadStructurePlacement {
-    public static final int MAX_DISTRICT_SPACING = 10;
-    public static final int MIN_DISTRICT_SPACING = 5;
-    public static final int MAIN_DISTRICT_COUNT = 4;
+    public static final int MAX_DISTRICT_SPACING = 10, MIN_DISTRICT_SPACING = 5, MAIN_DISTRICT_COUNT = 4;
     public static final int DISTRICT_OFFSET = 2;
     public static final int DEFAULT_EXPANSION_ITERATIONS = 1;
     public static final int MAIN_REACH = MAX_DISTRICT_SPACING * (MAIN_DISTRICT_COUNT - 1);
-    static final ResourceKey<Structure> DEFAULT_PRIMARY = ResourceKey.create(Registries.STRUCTURE, Sect.id("large"));
     public static final MapCodec<SectPlacement> CODEC = RecordCodecBuilder.<SectPlacement>mapCodec(i -> i.group(
             ResourceKey.codec(Registries.STRUCTURE).fieldOf("distinct").forGetter(SectPlacement::distinctStructure),
             Codec.intRange(1, 4096).fieldOf("spacing").forGetter(SectPlacement::spacing),
@@ -41,9 +37,7 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
             Codec.INT.optionalFieldOf("priority", 0).forGetter(SectPlacement::priority),
             Codec.intRange(1, 4096).optionalFieldOf("cultivation_spacing").forGetter(p -> p.cultivationSpacing)
     ).apply(i, SectPlacement::new)).validate(placement -> placement.spacing() > placement.separation() && placement.cultivationGrid.spacing() > placement.separation() ? DataResult.success(placement) : DataResult.error(() -> "Sect placement spacing must be greater than separation"));
-    public static final MapCodec<SectPlacement> DISTINCT_CODEC = MapCodec.unit(() ->
-            new SectPlacement(null, 1, 0, 0, RandomSpreadType.LINEAR, 0, Optional.empty()));
-
+    public static final MapCodec<SectPlacement> DISTINCT_CODEC = MapCodec.unit(() -> new SectPlacement(null, 1, 0, 0, RandomSpreadType.LINEAR, 0, Optional.empty()));
     private final @Nullable ResourceKey<Structure> distinct;
     private final int priority;
     private final Optional<Integer> cultivationSpacing;
@@ -76,10 +70,6 @@ public final class SectPlacement extends RandomSpreadStructurePlacement {
 
     public static int districtReach(int iterations) {
         return Math.max(MAIN_REACH, (iterations + 1) * MAX_DISTRICT_SPACING + DISTRICT_OFFSET);
-    }
-
-    public static List<ChunkPos> districtStarts(ServerLevel level, long seed, ChunkPos root) {
-        return SectPlacementLinks.get(level.registryAccess(), level.getChunkSource().randomState()).forPrimary(DEFAULT_PRIMARY).map(link -> link.district().districtStartsAt(level, seed, root)).orElseGet(List::of);
     }
 
     public List<ChunkPos> districtStartsAt(ServerLevel level, long seed, ChunkPos root) {

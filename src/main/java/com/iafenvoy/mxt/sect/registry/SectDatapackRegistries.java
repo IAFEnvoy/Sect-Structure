@@ -1,8 +1,8 @@
 package com.iafenvoy.mxt.sect.registry;
 
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.SectPeak;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.registries.DataPackRegistryEvent;
@@ -11,8 +11,8 @@ import net.neoforged.neoforge.registries.DataPackRegistryEvent;
 public final class SectDatapackRegistries {
     @SubscribeEvent
     public static void register(DataPackRegistryEvent.NewRegistry event) {
-        event.dataPackRegistry(MaterialSet.REGISTRY, MaterialSet.CODEC);
-        event.dataPackRegistry(Pool.REGISTRY, Pool.CONTRIBUTION_CODEC);
-        event.dataPackRegistry(SectPeak.REGISTRY, SectPeak.CODEC, SectPeak.CODEC);
+        event.dataPackRegistry(SectResourceKeys.MATERIAL_SET, MaterialSet.CODEC);
+        event.dataPackRegistry(SectResourceKeys.ATLAS_NAME_POOL, Pool.CODEC);
+        event.dataPackRegistry(SectResourceKeys.SECT_PEAK, SectPeak.CODEC, SectPeak.CODEC);
     }
 }

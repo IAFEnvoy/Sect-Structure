@@ -1,5 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
+import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.ListMultimap;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.world.road.CountyDock;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
@@ -18,28 +20,6 @@ public final class CountyRoadFallbacks {
     private static final int SHORE_APPROACH_REACH = 64, FERRY_PROBE_STEP = 4;
     private static final int SHORE_GAP = 32, SHORE_SPAN = 192;
 
-    public record Section(BlockPos from, BlockPos to, List<AtlasRoadSegment> trace, List<SectStairway.Tread> treads,
-                          List<CountyDock.Boat> boats, List<BlockPos> villageStreet) {
-        public Section(BlockPos from, BlockPos to, List<AtlasRoadSegment> trace, List<SectStairway.Tread> treads) {
-            this(from, to, trace, treads, List.of());
-        }
-
-        public Section(BlockPos from, BlockPos to, List<AtlasRoadSegment> trace, List<SectStairway.Tread> treads,
-                       List<CountyDock.Boat> boats) {
-            this(from, to, trace, treads, boats, List.of());
-        }
-    }
-
-    private record Crossing(int start, int end, List<Section> sections) {
-    }
-
-    private record Landing(int anchor, Section dock, Optional<Section> approach) {
-    }
-
-    private enum Grade {
-        SURFACE, SURFACE_SWITCHBACK, DETOUR, MOUNTAIN, ROUGH, DOCK_APPROACH
-    }
-
     private CountyRoadFallbacks() {
     }
 
@@ -51,18 +31,11 @@ public final class CountyRoadFallbacks {
         return divide(controls, terrain, clear, maxBridge, seed, false, false);
     }
 
-    static List<Section> divide(List<BlockPos> controls, Ground terrain, Predicate<BlockPos> clear, int maxBridge,
-                                long seed, boolean firstGate, boolean lastGate) {
-        return anchored(survey(controls, terrain, terrain, clear, maxBridge, seed, firstGate, lastGate),
-                controls.getFirst(), controls.getLast());
+    static List<Section> divide(List<BlockPos> controls, Ground terrain, Predicate<BlockPos> clear, int maxBridge, long seed, boolean firstGate, boolean lastGate) {
+        return anchored(survey(controls, terrain, terrain, clear, maxBridge, seed, firstGate, lastGate), controls.getFirst(), controls.getLast());
     }
 
-    static List<Section> survey(List<BlockPos> controls, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge, long seed) {
-        return survey(controls, terrain, guide, clear, maxBridge, seed, false, false);
-    }
-
-    private static List<Section> survey(List<BlockPos> controls, Ground terrain, Ground guide, Predicate<BlockPos> clear,
-                                        int maxBridge, long seed, boolean firstGate, boolean lastGate) {
+    private static List<Section> survey(List<BlockPos> controls, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge, long seed, boolean firstGate, boolean lastGate) {
         List<BlockPos> line = sample(controls);
         int size = line.size();
         if (size < 2) return List.of();
@@ -107,14 +80,12 @@ public final class CountyRoadFallbacks {
         return sections;
     }
 
-    private static void land(List<Section> sections, List<BlockPos> line, int start, int end, Ground terrain, Ground guide,
-                             Predicate<BlockPos> clear, int maxBridge, boolean firstGate, boolean lastGate) {
+    private static void land(List<Section> sections, List<BlockPos> line, int start, int end, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge, boolean firstGate, boolean lastGate) {
         for (int first = start; first < end; ) {
             int last = Math.min(end, first + LAND_SPAN);
             boolean fromGate = firstGate && first == 0, toGate = lastGate && last == line.size() - 1;
             List<BlockPos> waypoints = surveyed(line, first, last, start, end, terrain);
-            Optional<Section> section = fitLand(waypoints, terrain, guide, clear, maxBridge, fromGate, toGate)
-                    .or(() -> shoreRoad(waypoints.getFirst(), waypoints.getLast(), terrain, clear));
+            Optional<Section> section = fitLand(waypoints, terrain, guide, clear, maxBridge, fromGate, toGate).or(() -> shoreRoad(waypoints.getFirst(), waypoints.getLast(), terrain, clear));
             if (section.isPresent()) sections.add(section.get());
             else if (last - first >= 2 * MIN_STUB) {
                 int mid = (first + last) / 2;
@@ -146,20 +117,16 @@ public final class CountyRoadFallbacks {
         }
     }
 
-    private static List<Section> repairGap(List<BlockPos> line, int first, int last, int landStart, int landEnd, int middle,
-                                           Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge,
-                                           boolean firstGate, boolean lastGate) {
+    private static List<Section> repairGap(List<BlockPos> line, int first, int last, int landStart, int landEnd, int middle, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge, boolean firstGate, boolean lastGate) {
         for (int center : new int[]{middle, (first + middle) / 2, (middle + last) / 2}) {
             for (int radius : new int[]{6, 12, 20, 32}) {
                 int left = Math.max(first + 4, center - radius), right = Math.min(last - 4, center + radius);
                 BlockPos from = landJoint(line, left, landStart, landEnd, terrain), to = landJoint(line, right, landStart, landEnd, terrain);
                 Optional<SectStairway.Route> deck = SectStairway.fitCountyGapBridge(from, to, terrain, clear, maxBridge);
                 if (deck.isEmpty()) continue;
-                Optional<Section> before = fitLand(surveyed(line, first, left, landStart, landEnd, terrain), terrain, guide, clear,
-                        maxBridge, firstGate, false).filter(road -> bridgeFitsSeam(deck.get(), road));
+                Optional<Section> before = fitLand(surveyed(line, first, left, landStart, landEnd, terrain), terrain, guide, clear, maxBridge, firstGate, false).filter(road -> bridgeFitsSeam(deck.get(), road));
                 if (before.isEmpty()) continue;
-                Optional<Section> after = fitLand(surveyed(line, right, last, landStart, landEnd, terrain), terrain, guide, clear,
-                        maxBridge, false, lastGate).filter(road -> bridgeFitsSeam(deck.get(), road));
+                Optional<Section> after = fitLand(surveyed(line, right, last, landStart, landEnd, terrain), terrain, guide, clear, maxBridge, false, lastGate).filter(road -> bridgeFitsSeam(deck.get(), road));
                 if (after.isPresent())
                     return List.of(before.get(), new Section(from, to, trace(List.of(from, to)), deck.get().surface()), after.get());
             }
@@ -167,15 +134,13 @@ public final class CountyRoadFallbacks {
         return List.of();
     }
 
-    private static Optional<Section> fitLand(List<BlockPos> points, Ground terrain, Ground guide, Predicate<BlockPos> clear,
-                                             int maxBridge, boolean firstGate, boolean lastGate) {
+    private static Optional<Section> fitLand(List<BlockPos> points, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge, boolean firstGate, boolean lastGate) {
         Optional<Section> road = fit(points, terrain, guide, clear, maxBridge, true);
         if (road.isPresent() || !firstGate && !lastGate) return road;
         return fitGate(points, terrain, clear, maxBridge, firstGate, lastGate);
     }
 
-    static Optional<Section> fitGate(List<BlockPos> points, Ground terrain, Predicate<BlockPos> clear,
-                                     int maxBridge, boolean firstGate, boolean lastGate) {
+    static Optional<Section> fitGate(List<BlockPos> points, Ground terrain, Predicate<BlockPos> clear, int maxBridge, boolean firstGate, boolean lastGate) {
         List<BlockPos> controls = CountyRoadCurves.openCorners(points);
         if (!CountyRoadCurves.reasonable(controls)) return Optional.empty();
         List<BlockPos> curve = CountyRoadCurves.round(controls, 8);
@@ -202,8 +167,7 @@ public final class CountyRoadFallbacks {
         Predicate<BlockPos> dry = pos -> clear.test(pos) && terrain.waterDepth(pos.getX(), pos.getZ()) == 0;
         for (int offset : new int[]{-8, 8, -16, 16}) {
             if (Math.abs(offset) > length * .4) continue;
-            List<BlockPos> controls = List.of(from, between(from, to, .33).relative(side, offset),
-                    between(from, to, .67).relative(side, offset), to);
+            List<BlockPos> controls = List.of(from, between(from, to, .33).relative(side, offset), between(from, to, .67).relative(side, offset), to);
             if (!surveySwitchback(controls, dry)) continue;
             Optional<Section> section = fitDirect(controls, terrain, dry, 0, Grade.SURFACE_SWITCHBACK);
             if (section.isPresent()) return section;
@@ -220,8 +184,7 @@ public final class CountyRoadFallbacks {
         return lastWet;
     }
 
-    private static @Nullable Crossing alongShore(List<BlockPos> line, int[] kinds, int first, int last, int previous,
-                                                 Ground terrain, Predicate<BlockPos> clear, int maxBridge) {
+    private static @Nullable Crossing alongShore(List<BlockPos> line, int[] kinds, int first, int last, int previous, Ground terrain, Predicate<BlockPos> clear, int maxBridge) {
         if (first < previous || last >= line.size() || last - first > SHORE_SPAN || kinds[first] != 0 || kinds[last] != 0)
             return null;
         int start = first, end = last;
@@ -231,21 +194,18 @@ public final class CountyRoadFallbacks {
         List<BlockPos> path = CountyRoadDetours.alongShore(from, to, line.subList(first, last + 1), terrain, clear);
         if (path.isEmpty()) return null;
         Predicate<BlockPos> dry = pos -> clear.test(pos) && terrain.waterDepth(pos.getX(), pos.getZ()) == 0;
-        Optional<Section> road = fitDirect(path, terrain, dry, maxBridge, Grade.SURFACE_SWITCHBACK)
-                .or(() -> fitDirect(path, terrain, dry, maxBridge, Grade.DETOUR));
+        Optional<Section> road = fitDirect(path, terrain, dry, maxBridge, Grade.SURFACE_SWITCHBACK).or(() -> fitDirect(path, terrain, dry, maxBridge, Grade.DETOUR));
         return road.isEmpty() ? null : new Crossing(start, end, List.of(road.get()));
     }
 
-    private static @Nullable Crossing crossing(List<BlockPos> line, int[] kinds, int first, int last,
-                                               int previous, Ground terrain, Predicate<BlockPos> clear, int maxBridge, long seed) {
+    private static @Nullable Crossing crossing(List<BlockPos> line, int[] kinds, int first, int last, int previous, Ground terrain, Predicate<BlockPos> clear, int maxBridge, long seed) {
         boolean fromLand = first >= 0 && first >= previous && kinds[first] == 0;
         boolean toLand = last < line.size() && kinds[last] == 0;
         if (!fromLand && !toLand) return null;
         List<BlockPos> wetGuide = line.subList(first + 1, last);
         BlockPos from = fromLand ? ground(line.get(first), terrain) : wetGuide.getFirst();
         BlockPos to = toLand ? ground(line.get(last), terrain) : wetGuide.getLast();
-        if (fromLand && toLand && maxBridge > 0 && CountyRoadCurves.distance(from, to) <= maxBridge + 1
-                && wetGuide.stream().allMatch(point -> terrain.allowsCountyBridge(point.getX(), point.getZ()))) {
+        if (fromLand && toLand && maxBridge > 0 && CountyRoadCurves.distance(from, to) <= maxBridge + 1 && wetGuide.stream().allMatch(point -> terrain.allowsCountyBridge(point.getX(), point.getZ()))) {
             boolean shortRiver = wetGuide.size() <= Math.min(SHORT_RIVER_SPAN, maxBridge);
             int previousWest = -1, previousEast = -1;
             for (int reach : shortRiver ? new int[]{BRIDGE_APPROACH_REACH, 36, 20, 12} : new int[]{BRIDGE_APPROACH_REACH, 20}) {
@@ -257,14 +217,11 @@ public final class CountyRoadFallbacks {
                 previousEast = east;
                 List<BlockPos> approach = surveyed(line, west, east, west, east, terrain);
                 List<BlockPos> crossing = Stream.of(approach.getFirst(), from.atY(0), to.atY(0), approach.getLast())
-                        .filter(point -> (point == approach.getFirst() || !point.atY(0).equals(approach.getFirst().atY(0)))
-                                && (point == approach.getLast() || !point.atY(0).equals(approach.getLast().atY(0)))).toList();
+                        .filter(point -> (point == approach.getFirst() || !point.atY(0).equals(approach.getFirst().atY(0))) && (point == approach.getLast() || !point.atY(0).equals(approach.getLast().atY(0)))).toList();
                 Optional<Section> bridge = fit(crossing, terrain, clear, maxBridge).filter(CountyRoadFallbacks::hasBridge);
                 if (shortRiver) {
-                    bridge = bridge.or(() -> fitDirect(approach, terrain, clear, maxBridge, Grade.DETOUR)
-                                    .filter(CountyRoadFallbacks::hasBridge))
-                            .or(() -> fitDirect(List.of(approach.getFirst(), approach.getLast()), terrain, clear, maxBridge, Grade.DETOUR)
-                                    .filter(CountyRoadFallbacks::hasBridge));
+                    bridge = bridge.or(() -> fitDirect(approach, terrain, clear, maxBridge, Grade.DETOUR).filter(CountyRoadFallbacks::hasBridge))
+                            .or(() -> fitDirect(List.of(approach.getFirst(), approach.getLast()), terrain, clear, maxBridge, Grade.DETOUR).filter(CountyRoadFallbacks::hasBridge));
                 }
                 if (bridge.isPresent()) return new Crossing(west, east, List.of(bridge.get()));
             }
@@ -284,19 +241,16 @@ public final class CountyRoadFallbacks {
             Crossing crossing = ferryCrossing(nearAccess.get(), farAccess.get(), wetGuide, terrain);
             if (crossing != null) return crossing;
         }
-        List<Landing> near = fromLand ? landings(line, kinds, first, -1, previous, wetGuide.getFirst(), nearAccess, reach, terrain, clear, dry, seed)
-                : List.of();
-        List<Landing> far = toLand ? landings(line, kinds, last, 1, previous, wetGuide.getLast(), farAccess, reach, terrain, clear, dry, seed)
-                : List.of();
-        for (Landing a : near) {
+        List<Landing> near = fromLand ? landings(line, kinds, first, -1, previous, wetGuide.getFirst(), nearAccess, reach, terrain, clear, dry, seed) : List.of();
+        List<Landing> far = toLand ? landings(line, kinds, last, 1, previous, wetGuide.getLast(), farAccess, reach, terrain, clear, dry, seed) : List.of();
+        for (Landing a : near)
             for (Landing b : far) {
                 Crossing crossing = ferryCrossing(a, b, wetGuide, terrain);
                 if (crossing != null) return crossing;
             }
-        }
         if (near.isEmpty() && far.isEmpty()) return null;
         // An accessible dock still serves its coast when the far shore cannot be reached.
-        ArrayList<Section> sections = new ArrayList<>();
+        List<Section> sections = new LinkedList<>();
         int start = first + 1, end = last;
         if (!near.isEmpty()) {
             Landing landing = near.getFirst();
@@ -320,7 +274,7 @@ public final class CountyRoadFallbacks {
     private static @Nullable Crossing ferryCrossing(Landing a, Landing b, List<BlockPos> wetGuide, Ground terrain) {
         List<AtlasRoadSegment> ferry = ferry(a.dock(), b.dock(), wetGuide, terrain);
         if (ferry.isEmpty()) return null;
-        ArrayList<Section> sections = new ArrayList<>();
+        List<Section> sections = new LinkedList<>();
         a.approach().ifPresent(sections::add);
         sections.add(a.dock());
         sections.add(new Section(a.dock().to(), b.dock().to(), ferry, List.of()));
@@ -329,13 +283,10 @@ public final class CountyRoadFallbacks {
         return new Crossing(a.anchor(), b.anchor(), sections);
     }
 
-    private static List<Landing> landings(List<BlockPos> line, int[] kinds, int bankIndex, int step, int minimum, BlockPos water,
-                                          Optional<Landing> access, int reach, Ground terrain,
-                                          Predicate<BlockPos> clear, Predicate<BlockPos> dry, long seed) {
-        ArrayList<Landing> landings = new ArrayList<>();
+    private static List<Landing> landings(List<BlockPos> line, int[] kinds, int bankIndex, int step, int minimum, BlockPos water, Optional<Landing> access, int reach, Ground terrain, Predicate<BlockPos> clear, Predicate<BlockPos> dry, long seed) {
+        List<Landing> landings = new LinkedList<>();
         BlockPos bank = ground(line.get(bankIndex), terrain);
-        Direction inward = CountyRoads.heading(bank, water);
-        Direction shore = inward.getClockWise();
+        Direction inward = CountyRoads.heading(bank, water), shore = inward.getClockWise();
         access.ifPresent(landings::add);
         for (int offset : new int[]{-6, 6, -12, 12, -24, 24, -40, 40}) {
             if (landings.size() >= 5) break;
@@ -356,11 +307,10 @@ public final class CountyRoadFallbacks {
         return landings;
     }
 
-    private static Optional<Landing> attachDock(List<BlockPos> line, int[] kinds, int bank, int step, int minimum,
-                                                Section dock, Direction inward, Ground terrain, Predicate<BlockPos> dry) {
+    private static Optional<Landing> attachDock(List<BlockPos> line, int[] kinds, int bank, int step, int minimum, Section dock, Direction inward, Ground terrain, Predicate<BlockPos> dry) {
         int inland = bank;
-        while (Math.abs(inland - bank) < SHORE_APPROACH_REACH && inland + step >= minimum && inland + step < line.size()
-                && kinds[inland + step] == 0) inland += step;
+        while (Math.abs(inland - bank) < SHORE_APPROACH_REACH && inland + step >= minimum && inland + step < line.size() && kinds[inland + step] == 0)
+            inland += step;
         int available = Math.abs(inland - bank);
         int previous = -1;
         for (int reach : new int[]{Math.min(24, available), Math.min(10, available), available, 0}) {
@@ -372,8 +322,7 @@ public final class CountyRoadFallbacks {
             if (from.equals(landing)) return Optional.of(new Landing(index, dock, Optional.empty()));
             BlockPos approach = landing.relative(inward.getOpposite(), 5);
             for (List<BlockPos> path : List.of(List.of(from, landing), List.of(from, approach, landing))) {
-                Optional<Section> route = fitDirect(path, terrain, dry, 0, Grade.SURFACE_SWITCHBACK)
-                        .or(() -> fitDirect(path, terrain, dry, 0, Grade.DOCK_APPROACH));
+                Optional<Section> route = fitDirect(path, terrain, dry, 0, Grade.SURFACE_SWITCHBACK).or(() -> fitDirect(path, terrain, dry, 0, Grade.DOCK_APPROACH));
                 if (route.isPresent()) return Optional.of(new Landing(index, dock, route));
             }
         }
@@ -416,17 +365,15 @@ public final class CountyRoadFallbacks {
     }
 
     static Section reverse(Section section) {
-        return new Section(section.to(), section.from(), section.trace().reversed().stream()
-                .map(leg -> new AtlasRoadSegment(leg.toX(), leg.toZ(), leg.fromX(), leg.fromZ(), leg.ferry())).toList(),
-                section.treads(), section.boats(), section.villageStreet().reversed());
+        return new Section(section.to(), section.from(), section.trace().reversed().stream().map(leg -> new AtlasRoadSegment(leg.toX(), leg.toZ(), leg.fromX(), leg.fromZ(), leg.ferry())).toList(), section.treads(), section.boats(), section.villageStreet().reversed());
     }
 
     private static Optional<Section> dock(BlockPos bank, BlockPos across, int reach, Ground terrain, Predicate<BlockPos> clear, long seed) {
         Direction preferred = CountyRoads.heading(bank, across);
         for (Direction direction : List.of(preferred, preferred.getClockWise(), preferred.getCounterClockWise(), preferred.getOpposite())) {
             Optional<CountyDock.Layout> layout = CountyDock.fit(bank, direction, reach, terrain, clear, seed);
-            if (layout.isPresent()) return layout.map(pier -> new Section(pier.landing(), pier.end(),
-                    List.of(AtlasRoadSegment.between(pier.landing(), pier.end())), pier.treads(), pier.boats()));
+            if (layout.isPresent())
+                return layout.map(pier -> new Section(pier.landing(), pier.end(), List.of(AtlasRoadSegment.between(pier.landing(), pier.end())), pier.treads(), pier.boats()));
         }
         return Optional.empty();
     }
@@ -435,8 +382,7 @@ public final class CountyRoadFallbacks {
         return fit(points, terrain, terrain, clear, maxBridge, false);
     }
 
-    private static Optional<Section> fit(List<BlockPos> points, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge,
-                                         boolean land) {
+    private static Optional<Section> fit(List<BlockPos> points, Ground terrain, Ground guide, Predicate<BlockPos> clear, int maxBridge, boolean land) {
         Optional<Section> direct = fitDirect(points, terrain, clear, maxBridge, Grade.SURFACE);
         if (direct.filter(CountyRoadFallbacks::hasBridge).isPresent()) return direct;
         CountyRoadContours.Survey survey = CountyRoadContours.follow(points, guide, clear, direct.isEmpty());
@@ -469,8 +415,7 @@ public final class CountyRoadFallbacks {
         return section.map(road -> CountyRoadContours.excavation(road.treads(), terrain)).orElse(Long.MAX_VALUE);
     }
 
-    private static Optional<Section> fitDirect(List<BlockPos> points, Ground terrain, Predicate<BlockPos> clear, int maxBridge,
-                                               Grade grade) {
+    private static Optional<Section> fitDirect(List<BlockPos> points, Ground terrain, Predicate<BlockPos> clear, int maxBridge, Grade grade) {
         if (points.size() < 2 || points.getFirst().atY(0).equals(points.getLast().atY(0))) return Optional.empty();
         List<BlockPos> controls = CountyRoadCurves.openCorners(points);
         if (controls.isEmpty()) return Optional.empty();
@@ -502,8 +447,7 @@ public final class CountyRoadFallbacks {
         return switchback(from, to, dry, points -> fitSwitchback(points, terrain, dry, surface));
     }
 
-    public static Optional<SectStairway.Route> mountainSectSwitchback(BlockPos from, BlockPos to, Ground terrain,
-                                                                      Predicate<BlockPos> clear) {
+    public static Optional<SectStairway.Route> mountainSectSwitchback(BlockPos from, BlockPos to, Ground terrain, Predicate<BlockPos> clear) {
         Predicate<BlockPos> dry = point -> clear.test(point) && terrain.waterDepth(point.getX(), point.getZ()) == 0;
         return switchback(from, to, dry, points -> {
             List<BlockPos> controls = CountyRoadCurves.openCorners(points);
@@ -511,8 +455,7 @@ public final class CountyRoadFallbacks {
         });
     }
 
-    private static <T> Optional<T> switchback(BlockPos from, BlockPos to, Predicate<BlockPos> dry,
-                                              Function<List<BlockPos>, Optional<T>> fit) {
+    private static <T> Optional<T> switchback(BlockPos from, BlockPos to, Predicate<BlockPos> dry, Function<List<BlockPos>, Optional<T>> fit) {
         if (CountyRoadCurves.distance(from, to) < 12) return Optional.empty();
         Direction forward = CountyRoads.heading(from, to), side = forward.getClockWise();
         int axial = (to.getX() - from.getX()) * forward.getStepX() + (to.getZ() - from.getZ()) * forward.getStepZ();
@@ -549,10 +492,8 @@ public final class CountyRoadFallbacks {
         List<BlockPos> controls = CountyRoadCurves.openCorners(points);
         if (controls.isEmpty()) return Optional.empty();
         List<BlockPos> curve = CountyRoadCurves.round(controls);
-        Optional<SectStairway.Route> fitted = surface ? SectStairway.fitCountySurfaceRoad(curve, terrain, dry, 0, true)
-                : SectStairway.fitCountySwitchback(curve, terrain, dry);
-        return fitted.map(road ->
-                new Section(points.getFirst(), points.getLast(), trace(curve), road.surface()));
+        Optional<SectStairway.Route> fitted = surface ? SectStairway.fitCountySurfaceRoad(curve, terrain, dry, 0, true) : SectStairway.fitCountySwitchback(curve, terrain, dry);
+        return fitted.map(road -> new Section(points.getFirst(), points.getLast(), trace(curve), road.surface()));
     }
 
     private static boolean surveySwitchback(List<BlockPos> points, Predicate<BlockPos> dry) {
@@ -587,16 +528,16 @@ public final class CountyRoadFallbacks {
     }
 
     private static Set<BlockPos> reachable(List<Section> sections, List<BlockPos> starts) {
-        HashMap<BlockPos, List<BlockPos>> links = new HashMap<>();
+        ListMultimap<BlockPos, BlockPos> links = ArrayListMultimap.create();
         for (Section section : sections) {
-            links.computeIfAbsent(section.from(), _ -> new ArrayList<>()).add(section.to());
-            links.computeIfAbsent(section.to(), _ -> new ArrayList<>()).add(section.from());
+            links.put(section.from(), section.to());
+            links.put(section.to(), section.from());
         }
         HashSet<BlockPos> connected = new HashSet<>();
         ArrayDeque<BlockPos> queue = new ArrayDeque<>(starts);
         while (!queue.isEmpty()) {
             BlockPos point = queue.remove();
-            if (connected.add(point)) queue.addAll(links.getOrDefault(point, List.of()));
+            if (connected.add(point)) queue.addAll(links.get(point));
         }
         return connected;
     }
@@ -647,5 +588,27 @@ public final class CountyRoadFallbacks {
 
     private static BlockPos ground(BlockPos point, Ground terrain) {
         return point.atY(terrain.at(point.getX(), point.getZ()));
+    }
+
+    public record Section(BlockPos from, BlockPos to, List<AtlasRoadSegment> trace, List<SectStairway.Tread> treads,
+                          List<CountyDock.Boat> boats, List<BlockPos> villageStreet) {
+        public Section(BlockPos from, BlockPos to, List<AtlasRoadSegment> trace, List<SectStairway.Tread> treads) {
+            this(from, to, trace, treads, List.of());
+        }
+
+        public Section(BlockPos from, BlockPos to, List<AtlasRoadSegment> trace, List<SectStairway.Tread> treads,
+                       List<CountyDock.Boat> boats) {
+            this(from, to, trace, treads, boats, List.of());
+        }
+    }
+
+    private record Crossing(int start, int end, List<Section> sections) {
+    }
+
+    private record Landing(int anchor, Section dock, Optional<Section> approach) {
+    }
+
+    private enum Grade {
+        SURFACE, SURFACE_SWITCHBACK, DETOUR, MOUNTAIN, ROUGH, DOCK_APPROACH
     }
 }

@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -14,120 +15,7 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTopolo
  * Phase 4. No terrain readings outside TerrainView and no grading or block writes in the router.
  */
 public final class MountainRoutes {
-    public enum Layer {GROUND, BRIDGE, TUNNEL}
-
-    public record Point(BlockPos pos, Layer layer, Grade grade) {
-    }
-
-    public record Route(Edge edge, List<Point> path, double cost) {
-    }
-
-    public record Crossing(BlockPos upper, BlockPos lower, Grade upperGrade, Grade lowerGrade, Layer upperLayer,
-                           Layer lowerLayer) {
-    }
-
-    public record Port(BlockPos pos, Direction outward) {
-    }
-
-    public record Plan(MountainFacilities.Plan facilities, List<Route> routes, List<Edge> unbuilt,
-                       List<Crossing> crossings, Map<Node, Port> ports) {
-        public boolean completeSpine() {
-            return this.unbuilt.stream().noneMatch(e -> e.grade() == Grade.MAIN);
-        }
-    }
-
-    private record Tile(int ground, int water, int guideDistance, Node pad, Reservation[] claims) {
-    }
-
-    private record Reservation(int y, Layer layer, boolean center, boolean junction) {
-    }
-
     private static final Reservation[] NO_CLAIMS = {};
-
-    /**
-     * A primitive min-heap: failed searches can queue hundreds of thousands of states.
-     */
-    private static final class Frontier {
-        private long[] keys = new long[1024];
-        private double[] costs = new double[this.keys.length], priorities = new double[this.keys.length];
-        private int size;
-
-        private static boolean before(double a, long ak, double b, long bk) {
-            return a < b || a == b && ak < bk;
-        }
-
-        void add(long key, double cost, double priority) {
-            int i = this.size++;
-            if (i == this.keys.length) {
-                int cap = i * 2;
-                this.keys = Arrays.copyOf(this.keys, cap);
-                this.costs = Arrays.copyOf(this.costs, cap);
-                this.priorities = Arrays.copyOf(this.priorities, cap);
-            }
-            while (i > 0) {
-                int parent = (i - 1) >>> 1;
-                if (!before(priority, key, this.priorities[parent], this.keys[parent])) break;
-                this.copy(parent, i);
-                i = parent;
-            }
-            this.set(i, key, cost, priority);
-        }
-
-        void remove() {
-            int last = --this.size;
-            long key = this.keys[last];
-            double priority = this.priorities[last];
-            int i = 0;
-            for (int child = 1; child < last; child = i * 2 + 1) {
-                int right = child + 1;
-                if (right < last && before(this.priorities[right], this.keys[right], this.priorities[child], this.keys[child]))
-                    child = right;
-                if (!before(this.priorities[child], this.keys[child], priority, key)) break;
-                this.copy(child, i);
-                i = child;
-            }
-            this.set(i, key, this.costs[last], priority);
-        }
-
-        private void copy(int from, int to) {
-            this.set(to, this.keys[from], this.costs[from], this.priorities[from]);
-        }
-
-        private void set(int i, long key, double cost, double priority) {
-            this.keys[i] = key;
-            this.costs[i] = cost;
-            this.priorities[i] = priority;
-        }
-    }
-
-    /**
-     * Cost, predecessor and travel length share one lookup for each layered state.
-     */
-    private static final class Visit {
-        double cost;
-        long parent;
-        int steps;
-    }
-
-    private record Claim(Point point, Route route) {
-    }
-
-    private static final class Footprint extends Long2ObjectOpenHashMap<List<Claim>> {
-        final boolean plains;
-
-        Footprint(boolean plains) {
-            this.plains = plains;
-        }
-    }
-
-    private record Attempt(List<Point> points, double cost) {
-    }
-
-    private record Dock(BlockPos target, Route host, int radius) {
-    }
-
-    private record Shore(Route host, BlockPos pos) {
-    }
 
     private static final Layer[] LAYERS = Layer.values();
     private static final Layer[] OPEN_AIR = {Layer.GROUND, Layer.BRIDGE};
@@ -139,17 +27,16 @@ public final class MountainRoutes {
     }
 
     public static Plan route(TerrainView view, MountainFacilities.Plan plan) {
-        ArrayList<Route> routes = new ArrayList<>();
-        LinkedHashMap<Edge, Route> built = new LinkedHashMap<>();
-        ArrayList<Edge> unbuilt = new ArrayList<>();
+        List<Route> routes = new ArrayList<>();
+        Map<Edge, Route> built = new LinkedHashMap<>();
+        List<Edge> unbuilt = new ArrayList<>();
         Footprint footprint = new Footprint(plan.topology().plains());
-        LinkedHashSet<Crossing> crossing = new LinkedHashSet<>();
-        ArrayList<Node> pads = new ArrayList<>(plan.topology().nodes());
+        Set<Crossing> crossing = new LinkedHashSet<>();
+        List<Node> pads = new ArrayList<>(plan.topology().nodes());
         plan.facilities().forEach(f -> pads.add(f.node()));
         List<Node> earlyPads = pads.stream().filter(n -> !plan.infill().contains(n)).toList();
         Map<Node, Port> ports = ports(view, plan.topology());
-        List<Edge> main = plan.topology().edges().stream().filter(e -> e.grade() == Grade.MAIN)
-                .sorted(Comparator.comparingDouble((Edge e) -> e.guide().cost()).reversed()).toList();
+        List<Edge> main = plan.topology().edges().stream().filter(e -> e.grade() == Grade.MAIN).sorted(Comparator.comparingDouble((Edge e) -> e.guide().cost()).reversed()).toList();
         List<Edge> mainOrder = main;
         Edge finalBlocked = null;
         for (int pass = 0; pass < 3; pass++) {
@@ -157,7 +44,7 @@ public final class MountainRoutes {
             built.clear();
             footprint.clear();
             crossing.clear();
-            ArrayList<Edge> missing = new ArrayList<>();
+            List<Edge> missing = new ArrayList<>();
             for (Edge edge : mainOrder) {
                 Attempt path = search(view, edge, null, plan.topology().nodes(), ports, footprint, 24, Integer.MAX_VALUE);
                 if (path == null)
@@ -176,7 +63,7 @@ public final class MountainRoutes {
             int[] components = new int[plan.topology().nodes().size()];
             Arrays.setAll(components, i -> i);
             for (Route route : routes) join(components, route.edge);
-            ArrayList<Edge> alternatives = new ArrayList<>();
+            List<Edge> alternatives = new ArrayList<>();
             List<Node> nodes = plan.topology().nodes();
             for (int i = 0; i < nodes.size(); i++)
                 for (int j = 0; j < i; j++) {
@@ -241,14 +128,14 @@ public final class MountainRoutes {
             Node node = facility.node();
             ports.put(node, new Port(node.pos().relative(facility.entrance(), node.radius() - 4), facility.entrance()));
         }
-        LinkedHashMap<Edge, MountainFacilities.Satellite> feeders = new LinkedHashMap<>();
-        HashSet<Edge> terminals = new HashSet<>();
+        Map<Edge, MountainFacilities.Satellite> feeders = new LinkedHashMap<>();
+        Set<Edge> terminals = new HashSet<>();
         for (MountainFacilities.Satellite satellite : plan.satellites()) {
             feeders.putIfAbsent(satellite.feeder(), satellite);
             terminals.add(satellite.terminal());
         }
-        List<Edge> ordered = plan.edges().stream().filter(e -> e.grade() != Grade.MAIN && !terminals.contains(e)).sorted(Comparator.comparing(Edge::grade).thenComparingInt(e ->
-                feeders.containsKey(e) ? -1 : e.grade() == Grade.TRAIL && e.a().type() == Type.POI ? 2 : 0)).toList();
+        List<Edge> ordered = plan.edges().stream().filter(e -> e.grade() != Grade.MAIN && !terminals.contains(e))
+                .sorted(Comparator.comparing(Edge::grade).thenComparingInt(e -> feeders.containsKey(e) ? -1 : e.grade() == Grade.TRAIL && e.a().type() == Type.POI ? 2 : 0)).toList();
         for (Edge edge : ordered) {
             Grade grade = edge.grade();
             MountainFacilities.Satellite satellite = feeders.get(edge);
@@ -259,8 +146,7 @@ public final class MountainRoutes {
                     unbuilt.add(edge);
                     unbuilt.add(satellite.terminal());
                 } else {
-                    for (Route connected : access)
-                        register(connected, footprint, crossing, routes, built);
+                    for (Route connected : access) register(connected, footprint, crossing, routes, built);
                     Route shared = built.get(edge);
                     for (MountainFacilities.Satellite neighbor : plan.satellites()) {
                         if (neighbor == satellite || !neighbor.feeder().equals(edge)) continue;
@@ -383,9 +269,7 @@ public final class MountainRoutes {
         BlockPos approach = feeder.b().pos();
         List<Shore> targets = routes.stream().filter(r -> r.edge.grade() == Grade.MAIN)
                 .flatMap(r -> r.path.stream().filter(p -> p.layer == Layer.GROUND).map(p -> new Shore(r, p.pos)))
-                .filter(d -> d.pos.distManhattan(approach) <= MountainFacilities.DISTRICT_SPUR_LIMIT
-                        && pads.stream().filter(n -> n.type() != Type.POI && n.radius() > 0)
-                        .noneMatch(n -> square(n.pos(), d.pos.getX(), d.pos.getZ()) < (n.radius() + 3) * (n.radius() + 3)))
+                .filter(d -> d.pos.distManhattan(approach) <= MountainFacilities.DISTRICT_SPUR_LIMIT && pads.stream().filter(n -> n.type() != Type.POI && n.radius() > 0).noneMatch(n -> square(n.pos(), d.pos.getX(), d.pos.getZ()) < (n.radius() + 3) * (n.radius() + 3)))
                 .sorted(Comparator.comparingInt(d -> d.pos.distManhattan(approach) + (d.host == host ? 0 : 12))).toList();
         // Use the planned shelf access first. If the grade-specific MAIN route took
         // a different shoulder from its coarse guide, dock directly to the actual
@@ -411,11 +295,8 @@ public final class MountainRoutes {
                 }
             }
             Port original = ports.get(terminal.b());
-            ArrayList<Direction> choices = new ArrayList<>(List.of(original.outward(), original.outward().getClockWise(),
-                    original.outward().getCounterClockWise(), original.outward().getOpposite()));
-            choices.sort(Comparator.comparingDouble(side -> portCost(view, terminal.b(), side)
-                    + .24 * terminal.b().pos().relative(side, terminal.b().radius() - 4).distManhattan(target.pos)
-                    + (side == original.outward() ? 0 : 3)));
+            List<Direction> choices = new LinkedList<>(List.of(original.outward(), original.outward().getClockWise(), original.outward().getCounterClockWise(), original.outward().getOpposite()));
+            choices.sort(Comparator.comparingDouble(side -> portCost(view, terminal.b(), side) + .24 * terminal.b().pos().relative(side, terminal.b().radius() - 4).distManhattan(target.pos) + (side == original.outward() ? 0 : 3)));
             for (Direction side : choices.subList(0, tested.size() <= 4 ? 3 : 1)) {
                 Node node = terminal.b();
                 ports.put(node, new Port(node.pos().relative(side, node.radius() - 4), side));
@@ -437,11 +318,10 @@ public final class MountainRoutes {
     }
 
     private static Map<Node, Port> ports(TerrainView view, Network topology) {
-        LinkedHashMap<Node, Port> result = new LinkedHashMap<>();
+        Map<Node, Port> result = new LinkedHashMap<>();
         for (Node node : topology.nodes()) {
             if (node.radius() == 0) continue;
-            Edge connected = topology.edges().stream().filter(e -> e.grade() == Grade.MAIN && (e.a().equals(node) || e.b().equals(node)))
-                    .max(Comparator.comparingDouble(e -> e.guide().cost())).orElseThrow();
+            Edge connected = topology.edges().stream().filter(e -> e.grade() == Grade.MAIN && (e.a().equals(node) || e.b().equals(node))).max(Comparator.comparingDouble(e -> e.guide().cost())).orElseThrow();
             if (node.equals(topology.gate())) {
                 Direction inward = topology.entrance().inward();
                 result.put(node, new Port(node.pos().relative(inward, node.radius() - 4), inward));
@@ -516,8 +396,7 @@ public final class MountainRoutes {
             Node shared = reverse ? edge.b() : edge.a(), far = reverse ? edge.a() : edge.b();
             List<Shore> options = routes.stream().filter(r -> r.edge.a().equals(shared) || r.edge.b().equals(shared))
                     .flatMap(r -> r.path.stream().filter(p -> p.layer == Layer.GROUND).map(p -> new Shore(r, p.pos)))
-                    .filter(p -> p.pos.distManhattan(shared.pos()) <= shared.radius() + 37
-                            && p.pos.distManhattan(shared.pos()) >= shared.radius() + 4)
+                    .filter(p -> p.pos.distManhattan(shared.pos()) <= shared.radius() + 37 && p.pos.distManhattan(shared.pos()) >= shared.radius() + 4)
                     .sorted(Comparator.comparingInt(p -> p.pos.distManhattan(far.pos()))).toList();
             ArrayList<BlockPos> tried = new ArrayList<>();
             for (Shore shore : options) {
@@ -706,8 +585,8 @@ public final class MountainRoutes {
         if (first < 0 || end < 0 || first == end || grid.tile(first) == null || grid.tile(end) == null) return null;
         // Reject a blocked landing before trying thousands of height/heading states around it.
         Tile landing = grid.tile(end);
-        if (grid.layer(landing, goal.getY(), goal.getY()) != Layer.GROUND
-                || grid.reservation(landing, goal.getX(), goal.getY(), goal.getZ(), Layer.GROUND) < 0) return null;
+        if (grid.layer(landing, goal.getY(), goal.getY()) != Layer.GROUND || grid.reservation(landing, goal.getX(), goal.getY(), goal.getZ(), Layer.GROUND) < 0)
+            return null;
         long initial = key(first, start.getY(), Layer.GROUND, RAMP, 0);
         Long2ObjectOpenHashMap<Visit> visits = new Long2ObjectOpenHashMap<>(1024, .5f);
         Frontier queue = new Frontier();
@@ -751,13 +630,11 @@ public final class MountainRoutes {
                     Layer natural = grid.layer(column, ny, target);
                     if (natural == null) continue;
                     for (Layer to : edge.grade().tunnel == 0 ? OPEN_AIR : LAYERS) {
-                        if (to != natural && (next == end || natural != Layer.GROUND
-                                || !(grid.extendSpan && layer == Layer.BRIDGE && to == Layer.BRIDGE && grid.deck(column, ny))
-                                && (grid.landCut <= 2 || column.claims.length == 0
-                                || to == Layer.BRIDGE && (!(layer == Layer.BRIDGE || ny - column.ground >= 3) || !grid.deck(column, ny))
-                                || to == Layer.TUNNEL && !grid.tunnel(column, ny)))) continue;
-                        if (!transition(layer, to, ramp) || to == Layer.BRIDGE && layer == Layer.BRIDGE && bridgeMove(heading, x, z) != d
-                                || column.claims.length != 0 && grid.reservation(column, nx, ny, nz, to) < 0) continue;
+                        if (to != natural && (next == end || natural != Layer.GROUND || !(grid.extendSpan && layer == Layer.BRIDGE && to == Layer.BRIDGE && grid.deck(column, ny))
+                                && (grid.landCut <= 2 || column.claims.length == 0 || to == Layer.BRIDGE && (!(layer == Layer.BRIDGE || ny - column.ground >= 3) || !grid.deck(column, ny)) || to == Layer.TUNNEL && !grid.tunnel(column, ny))))
+                            continue;
+                        if (!transition(layer, to, ramp) || to == Layer.BRIDGE && layer == Layer.BRIDGE && bridgeMove(heading, x, z) != d || column.claims.length != 0 && grid.reservation(column, nx, ny, nz, to) < 0)
+                            continue;
                         int newRamp = layer == to ? Math.min(RAMP, ramp + 1) : 0;
                         double cost = distance + step(edge.grade(), column, ny, dy, layer, to);
                         // Leave a level tread between rises for a pair of half steps when the hillside allows it.
@@ -790,12 +667,387 @@ public final class MountainRoutes {
             case BRIDGE -> 1.45 + (y - col.ground) * .10 + grade.terrainCost / 10.0;
             case TUNNEL -> 1.60 + (col.ground - y) * .12 + grade.terrainCost / 8.0;
         };
-        return 1 + rise * grade.slopeCost * (rise == 2 ? 10 : 1) + action
-                + (from != to ? grade.switchCost : 0) + col.guideDistance * .030;
+        return 1 + rise * grade.slopeCost * (rise == 2 ? 10 : 1) + action + (from != to ? grade.switchCost : 0) + col.guideDistance * .030;
     }
 
     private static boolean transition(Layer from, Layer to, int ramp) {
         return from == to || ramp == RAMP && (from == Layer.GROUND || to == Layer.GROUND);
+    }
+
+    private static int square(BlockPos origin, int x, int z) {
+        int dx = origin.getX() - x, dz = origin.getZ() - z;
+        return dx * dx + dz * dz;
+    }
+
+    // A bridge run locks its heading in A*: cardinal or a straight rasterized
+    // 1:1/2:1 diagonal. Only the landings can change the heading.
+    private static int bridgeMove(int heading, int x, int z) {
+        if (heading <= 4) return heading - 1;
+        int diagonal = (heading - 5) & 3;
+        int dx = (diagonal & 1) * 2, dz = 1 + (diagonal >>> 1) * 2;
+        if (heading <= 8) return ((x ^ z) & 1) == 0 ? dx : dz;
+        int phase = Math.floorMod(x * DX[dx] + z * DZ[dz], 3);
+        return heading <= 12 ? (phase == 0 ? dz : dx) : (phase == 0 ? dx : dz);
+    }
+
+    private static int cardinal(int dx, int dz) {
+        return dx == 1 ? 1 : dz == 1 ? 2 : dx == -1 ? 3 : 4;
+    }
+
+    private static long key(int index, int y, Layer layer, int ramp, int heading) {
+        return (long) index << 21 | (long) (y & 4095) << 9 | (long) layer.ordinal() << 7 | (long) ramp << 5 | heading;
+    }
+
+    private static int index(long key) {
+        return (int) (key >>> 21);
+    }
+
+    private static int y(long key) {
+        return (int) (key << 43 >> 52);
+    }
+
+    private static Layer layer(long key) {
+        return LAYERS[(int) (key >>> 7) & 3];
+    }
+
+    private static int ramp(long key) {
+        return (int) (key >>> 5) & 3;
+    }
+
+    private static int heading(long key) {
+        return (int) key & 31;
+    }
+
+    private static List<Point> reconstruct(Grid grid, long key, long start, Long2ObjectOpenHashMap<Visit> visits) {
+        ArrayList<Point> points = new ArrayList<>();
+        for (long k = key; ; k = visits.get(k).parent) {
+            int i = index(k);
+            points.add(new Point(new BlockPos(grid.x(i), y(k), grid.z(i)), layer(k), grid.edge.grade()));
+            if (k == start) return points.reversed();
+        }
+    }
+
+    private static List<Point> smooth(Grid grid, List<Point> raw, int maxLength) {
+        // Round local elbows by rasterizing a quadratic curve. Preserve anchor points and all
+        // transition ramps; revalidate the cardinal mesh, layer, grade and conflict rules afterward.
+        List<Point> shaped = new LinkedList<>(raw);
+        for (int i = 2; i + 2 < shaped.size(); i += 3) {
+            Point a = shaped.get(i - 1), b = shaped.get(i), c = shaped.get(i + 1);
+            if (b.layer == Layer.BRIDGE || a.layer != b.layer || b.layer != c.layer || a.pos.getX() == c.pos.getX() || a.pos.getZ() == c.pos.getZ())
+                continue;
+            int x = a.pos.getX() + c.pos.getX() - b.pos.getX(), z = a.pos.getZ() + c.pos.getZ() - b.pos.getZ();
+            int j = grid.index(x, z);
+            if (j < 0 || grid.tile(j) == null) continue;
+            // Two cardinal rasterizations of the elbow. Snap toward the smoother ground profile.
+            Tile alt = grid.tile(j);
+            int k = grid.index(b.pos.getX(), b.pos.getZ());
+            double target = (a.pos.getY() + c.pos.getY()) * .5;
+            if (Math.abs(alt.ground - target) + .01 < Math.abs(grid.tile(k).ground - target)) {
+                int y = Math.clamp(alt.ground, (int) Math.floor(target), (int) Math.ceil(target));
+                shaped.set(i, new Point(new BlockPos(x, y, z), b.layer, b.grade));
+            }
+        }
+        List<Point> path = valid(grid, shaped, maxLength) ? shaped : valid(grid, raw, maxLength) ? new LinkedList<>(raw) : null;
+        if (path == null) return null;
+        groundLongSpans(grid, path, maxLength);
+        return List.copyOf(path);
+    }
+
+    // Fit long dry spans between fixed abutments. The two sweeps give the lowest
+    // walkable profile above the survey, without another A* or any chunk lookups.
+    private static void groundLongSpans(Grid grid, List<Point> path, int maxLength) {
+        for (int start = 1; start + 20 < path.size(); start++) {
+            if (path.get(start).layer != Layer.BRIDGE) continue;
+            int end = start;
+            while (end < path.size() && path.get(end).layer == Layer.BRIDGE) end++;
+            int first = start;
+            start = end - 1;
+            if (end - first < 20 || end == path.size() || path.get(first - 1).layer != Layer.GROUND || path.get(end).layer != Layer.GROUND)
+                continue;
+            int[] heights = new int[end - first];
+            int previous = path.get(first - 1).pos.getY(), before = previous;
+            for (int i = first; i < end; i++) {
+                BlockPos p = path.get(i).pos;
+                Tile tile = grid.tile(grid.index(p.getX(), p.getZ()));
+                int floor = tile.claims.length > 0 || tile.water >= tile.ground || tile.pad != null ? p.getY() : tile.ground;
+                // Prefer one change every two treads, never raising the original deck.
+                int next = Math.min(p.getY(), Math.max(Math.max(previous, before) - 1, floor));
+                before = previous;
+                heights[i - first] = previous = next;
+            }
+            List<Point> trial = new ArrayList<>(path);
+            int grounded = 0;
+            before = previous = path.get(end).pos.getY();
+            for (int i = end - 1; i >= first; i--) {
+                Point p = path.get(i);
+                Tile tile = grid.tile(grid.index(p.pos.getX(), p.pos.getZ()));
+                int y = Math.min(p.pos.getY(), Math.max(Math.max(previous, before) - 1, heights[i - first]));
+                before = previous;
+                previous = y;
+                if (tile.claims.length != 0 || tile.water >= tile.ground || tile.pad != null) continue;
+                Layer layer = grid.layer(tile, y, Integer.MIN_VALUE);
+                if (layer == Layer.GROUND) grounded++;
+                trial.set(i, new Point(p.pos.atY(y), layer == Layer.GROUND ? Layer.GROUND : Layer.BRIDGE, p.grade));
+            }
+            if (grounded >= 8 && valid(grid, trial, maxLength))
+                for (int i = first; i < end; i++)
+                    path.set(i, trial.get(i));
+        }
+    }
+
+    private static boolean valid(Grid grid, List<Point> points, int maxLength) {
+        if (points.size() - 1 > maxLength) return false;
+        int ramp = RAMP;
+        for (int i = 0; i < points.size(); i++) {
+            Point p = points.get(i);
+            int j = grid.index(p.pos.getX(), p.pos.getZ());
+            if (j < 0) return false;
+            Tile tile = grid.tile(j);
+            if (tile == null || tile.pad != null && !grid.owns(tile.pad)) return false;
+            int inFootprint = grid.reservation(tile, p.pos.getX(), p.pos.getY(), p.pos.getZ(), p.layer);
+            if (inFootprint < 0) return false;
+            if (i == 0) continue;
+            Point previous = points.get(i - 1);
+            if (Math.abs(p.pos.getX() - previous.pos.getX()) + Math.abs(p.pos.getZ() - previous.pos.getZ()) != 1
+                    || Math.abs(p.pos.getY() - previous.pos.getY()) > 1 || !transition(previous.layer, p.layer, ramp)
+                    || grid.layer(tile, p.pos.getY(), i + 1 == points.size() ? p.pos.getY() : Integer.MIN_VALUE) != p.layer
+                    && !(p.layer == Layer.BRIDGE && grid.deck(tile, p.pos.getY()))
+                    && !(p.layer == Layer.TUNNEL && grid.tunnel(tile, p.pos.getY()))) return false;
+            ramp = p.layer == previous.layer ? Math.min(RAMP, ramp + 1) : 0;
+        }
+        return straightBridges(points) && selfClear(points, grid.footprint.plains);
+    }
+
+    private static boolean selfClear(List<Point> points, boolean plains) {
+        Long2ObjectMap<Point> columns = new Long2ObjectOpenHashMap<>(points.size());
+        for (Point p : points) {
+            // The compiler supports two treads per column, and only on separate layers.
+            long column = ChunkPos.pack(p.pos.getX(), p.pos.getZ());
+            if (columns.containsKey(column)) {
+                Point old = columns.get(column);
+                if (plains || old == null || old.layer == p.layer || Math.abs(old.pos.getY() - p.pos.getY()) < CLEARANCE)
+                    return false;
+                columns.put(column, null);
+            } else columns.put(column, p);
+        }
+        return true;
+    }
+
+    public static boolean straightBridges(List<Point> points) {
+        int headings = 0, length = 0;
+        BlockPos origin = null;
+        for (int i = 1; i < points.size(); i++) {
+            Point a = points.get(i - 1), b = points.get(i);
+            if (a.layer != Layer.BRIDGE || b.layer != Layer.BRIDGE) {
+                length = 0;
+                continue;
+            }
+            int dx = b.pos.getX() - a.pos.getX(), dz = b.pos.getZ() - a.pos.getZ();
+            if (Math.abs(dx) + Math.abs(dz) != 1) return false;
+            int direction = cardinal(dx, dz) - 1;
+            if (length == 0) {
+                // x-only, z-only, both phases of 1:1 and all three phases of 2:1 / 1:2.
+                headings = (1 << 10) - 1;
+                origin = a.pos;
+            }
+            for (int h = 0; h < 10; h++) {
+                if ((direction & 1) != rasterAxis(h, length)) headings &= ~(1 << h);
+            }
+            if (headings == 0 || Math.abs(origin.getX() - b.pos.getX()) + Math.abs(origin.getZ() - b.pos.getZ()) != ++length)
+                return false;
+        }
+        return true;
+    }
+
+    private static int rasterAxis(int heading, int step) {
+        if (heading < 2) return heading;
+        if (heading < 4) return (step + heading) & 1;
+        if (heading < 7) return (step + heading - 4) % 3 == 0 ? 1 : 0;
+        return (step + heading - 7) % 3 == 0 ? 0 : 1;
+    }
+
+    // For an even-width trail, use one side of the centerline. At a corner include the
+    // incoming and outgoing side so the two-block strip does not pinch to one block.
+    static void treadColumns(List<Point> path, int i, TreadColumn out) {
+        Point point = path.get(i);
+        BlockPos p = point.pos();
+        int x = p.getX(), z = p.getZ(), r = point.grade.width / 2;
+        if (point.grade == Grade.TRAIL) {
+            out.accept(x, z, 0);
+            int incoming = i == 0 ? 0 : sideOffset(path.get(i - 1).pos, p);
+            int outgoing = i + 1 == path.size() ? 0 : sideOffset(p, path.get(i + 1).pos);
+            if (incoming != 0) treadSide(out, x, z, incoming);
+            if (outgoing != 0 && outgoing != incoming) treadSide(out, x, z, outgoing);
+            return;
+        }
+        for (int dz = -r; dz <= r; dz++)
+            for (int dx = -r; dx <= r; dx++) {
+                int distance = dx * dx + dz * dz;
+                if (distance <= r * r) out.accept(x + dx, z + dz, distance);
+            }
+    }
+
+    private static int sideOffset(BlockPos a, BlockPos b) {
+        return -Integer.signum(b.getZ() - a.getZ()) + 2 * Integer.signum(b.getX() - a.getX());
+    }
+
+    private static void treadSide(TreadColumn out, int x, int z, int offset) {
+        out.accept(x + offset % 2, z + offset / 2, 1);
+    }
+
+    private static void claim(Route route, Long2ObjectMap<List<Claim>> used) {
+        for (int i = 0; i < route.path.size(); i++) {
+            Claim claim = new Claim(route.path.get(i), route);
+            treadColumns(route.path, i, (x, z, _) -> used.computeIfAbsent(ChunkPos.pack(x, z), _ -> new ArrayList<>()).add(claim));
+        }
+    }
+
+    private static void unclaim(Route route, Long2ObjectMap<List<Claim>> used) {
+        for (int i = 0; i < route.path.size(); i++)
+            treadColumns(route.path, i, (x, z, _) -> {
+                long key = ChunkPos.pack(x, z);
+                List<Claim> claims = used.get(key);
+                if (claims == null) return;
+                claims.removeIf(claim -> claim.route == route);
+                if (claims.isEmpty()) used.remove(key);
+            });
+    }
+
+    public static List<Crossing> crossings(List<Route> routes) {
+        Long2ObjectMap<List<Claim>> used = new Long2ObjectOpenHashMap<>();
+        Set<Crossing> crossings = new LinkedHashSet<>();
+        for (Route route : routes) {
+            collectCrossings(route, used, crossings);
+            claim(route, used);
+        }
+        return List.copyOf(crossings);
+    }
+
+    private static void collectCrossings(Route route, Long2ObjectMap<List<Claim>> used, Set<Crossing> crossings) {
+        for (Point p : route.path) {
+            List<Claim> claims = used.get(ChunkPos.pack(p.pos.getX(), p.pos.getZ()));
+            if (claims == null) continue;
+            for (Claim c : claims) {
+                Point q = c.point;
+                if (p.layer == q.layer || p.pos.getX() != q.pos.getX() || p.pos.getZ() != q.pos.getZ() || Math.abs(p.pos.getY() - q.pos.getY()) < CLEARANCE)
+                    continue;
+                Point upper = p.pos.getY() > q.pos.getY() ? p : q, lower = upper == p ? q : p;
+                crossings.add(new Crossing(upper.pos, lower.pos, upper.grade, lower.grade, upper.layer, lower.layer));
+            }
+        }
+    }
+
+    public enum Layer {GROUND, BRIDGE, TUNNEL}
+
+    public record Point(BlockPos pos, Layer layer, Grade grade) {
+    }
+
+    public record Route(Edge edge, List<Point> path, double cost) {
+    }
+
+    public record Crossing(BlockPos upper, BlockPos lower, Grade upperGrade, Grade lowerGrade, Layer upperLayer,
+                           Layer lowerLayer) {
+    }
+
+    public record Port(BlockPos pos, Direction outward) {
+    }
+
+    public record Plan(MountainFacilities.Plan facilities, List<Route> routes, List<Edge> unbuilt,
+                       List<Crossing> crossings, Map<Node, Port> ports) {
+        public boolean completeSpine() {
+            return this.unbuilt.stream().noneMatch(e -> e.grade() == Grade.MAIN);
+        }
+    }
+
+    private record Tile(int ground, int water, int guideDistance, Node pad, Reservation[] claims) {
+    }
+
+    private record Reservation(int y, Layer layer, boolean center, boolean junction) {
+    }
+
+    /**
+     * A primitive min-heap: failed searches can queue hundreds of thousands of states.
+     */
+    private static final class Frontier {
+        private long[] keys = new long[1024];
+        private double[] costs = new double[this.keys.length], priorities = new double[this.keys.length];
+        private int size;
+
+        private static boolean before(double a, long ak, double b, long bk) {
+            return a < b || a == b && ak < bk;
+        }
+
+        void add(long key, double cost, double priority) {
+            int i = this.size++;
+            if (i == this.keys.length) {
+                int cap = i * 2;
+                this.keys = Arrays.copyOf(this.keys, cap);
+                this.costs = Arrays.copyOf(this.costs, cap);
+                this.priorities = Arrays.copyOf(this.priorities, cap);
+            }
+            while (i > 0) {
+                int parent = (i - 1) >>> 1;
+                if (!before(priority, key, this.priorities[parent], this.keys[parent])) break;
+                this.copy(parent, i);
+                i = parent;
+            }
+            this.set(i, key, cost, priority);
+        }
+
+        void remove() {
+            int last = --this.size;
+            long key = this.keys[last];
+            double priority = this.priorities[last];
+            int i = 0;
+            for (int child = 1; child < last; child = i * 2 + 1) {
+                int right = child + 1;
+                if (right < last && before(this.priorities[right], this.keys[right], this.priorities[child], this.keys[child]))
+                    child = right;
+                if (!before(this.priorities[child], this.keys[child], priority, key)) break;
+                this.copy(child, i);
+                i = child;
+            }
+            this.set(i, key, this.costs[last], priority);
+        }
+
+        private void copy(int from, int to) {
+            this.set(to, this.keys[from], this.costs[from], this.priorities[from]);
+        }
+
+        private void set(int i, long key, double cost, double priority) {
+            this.keys[i] = key;
+            this.costs[i] = cost;
+            this.priorities[i] = priority;
+        }
+    }
+
+    /**
+     * Cost, predecessor and travel length share one lookup for each layered state.
+     */
+    private static final class Visit {
+        double cost;
+        long parent;
+        int steps;
+    }
+
+    private record Claim(Point point, Route route) {
+    }
+
+    private static final class Footprint extends Long2ObjectOpenHashMap<List<Claim>> {
+        final boolean plains;
+
+        Footprint(boolean plains) {
+            this.plains = plains;
+        }
+    }
+
+    private record Attempt(List<Point> points, double cost) {
+    }
+
+    private record Dock(BlockPos target, Route host, int radius) {
+    }
+
+    private record Shore(Route host, BlockPos pos) {
     }
 
     private static class Grid {
@@ -882,7 +1134,7 @@ public final class MountainRoutes {
                 this.distance[i] = Integer.MAX_VALUE;
                 return null;
             }
-            ArrayList<Reservation> claims = null;
+            List<Reservation> claims = null;
             for (int dz = -width; dz <= width; dz++)
                 for (int dx = -width; dx <= width; dx++) {
                     if (dx * dx + dz * dz > width * width) continue;
@@ -971,274 +1223,8 @@ public final class MountainRoutes {
         }
     }
 
-    private static int square(BlockPos origin, int x, int z) {
-        int dx = origin.getX() - x, dz = origin.getZ() - z;
-        return dx * dx + dz * dz;
-    }
-
-    // A bridge run locks its heading in A*: cardinal or a straight rasterized
-    // 1:1/2:1 diagonal. Only the landings can change the heading.
-    private static int bridgeMove(int heading, int x, int z) {
-        if (heading <= 4) return heading - 1;
-        int diagonal = (heading - 5) & 3;
-        int dx = (diagonal & 1) * 2, dz = 1 + (diagonal >>> 1) * 2;
-        if (heading <= 8) return ((x ^ z) & 1) == 0 ? dx : dz;
-        int phase = Math.floorMod(x * DX[dx] + z * DZ[dz], 3);
-        return heading <= 12 ? (phase == 0 ? dz : dx) : (phase == 0 ? dx : dz);
-    }
-
-    private static int cardinal(int dx, int dz) {
-        return dx == 1 ? 1 : dz == 1 ? 2 : dx == -1 ? 3 : 4;
-    }
-
-    private static long key(int index, int y, Layer layer, int ramp, int heading) {
-        return (long) index << 21 | (long) (y & 4095) << 9 | (long) layer.ordinal() << 7 | (long) ramp << 5 | heading;
-    }
-
-    private static int index(long key) {
-        return (int) (key >>> 21);
-    }
-
-    private static int y(long key) {
-        return (int) (key << 43 >> 52);
-    }
-
-    private static Layer layer(long key) {
-        return LAYERS[(int) (key >>> 7) & 3];
-    }
-
-    private static int ramp(long key) {
-        return (int) (key >>> 5) & 3;
-    }
-
-    private static int heading(long key) {
-        return (int) key & 31;
-    }
-
-    private static List<Point> reconstruct(Grid grid, long key, long start, Long2ObjectOpenHashMap<Visit> visits) {
-        ArrayList<Point> points = new ArrayList<>();
-        for (long k = key; ; k = visits.get(k).parent) {
-            int i = index(k);
-            points.add(new Point(new BlockPos(grid.x(i), y(k), grid.z(i)), layer(k), grid.edge.grade()));
-            if (k == start) return points.reversed();
-        }
-    }
-
-    private static List<Point> smooth(Grid grid, List<Point> raw, int maxLength) {
-        // Round local elbows by rasterizing a quadratic curve. Preserve anchor points and all
-        // transition ramps; revalidate the cardinal mesh, layer, grade and conflict rules afterward.
-        ArrayList<Point> shaped = new ArrayList<>(raw);
-        for (int i = 2; i + 2 < shaped.size(); i += 3) {
-            Point a = shaped.get(i - 1), b = shaped.get(i), c = shaped.get(i + 1);
-            if (b.layer == Layer.BRIDGE || a.layer != b.layer || b.layer != c.layer
-                    || a.pos.getX() == c.pos.getX() || a.pos.getZ() == c.pos.getZ()) continue;
-            int x = a.pos.getX() + c.pos.getX() - b.pos.getX(), z = a.pos.getZ() + c.pos.getZ() - b.pos.getZ();
-            int j = grid.index(x, z);
-            if (j < 0 || grid.tile(j) == null) continue;
-            // Two cardinal rasterizations of the elbow. Snap toward the smoother ground profile.
-            Tile alt = grid.tile(j);
-            int k = grid.index(b.pos.getX(), b.pos.getZ());
-            double target = (a.pos.getY() + c.pos.getY()) * .5;
-            if (Math.abs(alt.ground - target) + .01 < Math.abs(grid.tile(k).ground - target)) {
-                int y = Math.clamp(alt.ground, (int) Math.floor(target), (int) Math.ceil(target));
-                shaped.set(i, new Point(new BlockPos(x, y, z), b.layer, b.grade));
-            }
-        }
-        ArrayList<Point> path = valid(grid, shaped, maxLength) ? shaped
-                : valid(grid, raw, maxLength) ? new ArrayList<>(raw) : null;
-        if (path == null) return null;
-        groundLongSpans(grid, path, maxLength);
-        return List.copyOf(path);
-    }
-
-    // Fit long dry spans between fixed abutments. The two sweeps give the lowest
-    // walkable profile above the survey, without another A* or any chunk lookups.
-    private static void groundLongSpans(Grid grid, ArrayList<Point> path, int maxLength) {
-        for (int start = 1; start + 20 < path.size(); start++) {
-            if (path.get(start).layer != Layer.BRIDGE) continue;
-            int end = start;
-            while (end < path.size() && path.get(end).layer == Layer.BRIDGE) end++;
-            int first = start;
-            start = end - 1;
-            if (end - first < 20 || end == path.size() || path.get(first - 1).layer != Layer.GROUND
-                    || path.get(end).layer != Layer.GROUND) continue;
-            int[] heights = new int[end - first];
-            int previous = path.get(first - 1).pos.getY(), before = previous;
-            for (int i = first; i < end; i++) {
-                BlockPos p = path.get(i).pos;
-                Tile tile = grid.tile(grid.index(p.getX(), p.getZ()));
-                int floor = tile.claims.length > 0 || tile.water >= tile.ground || tile.pad != null
-                        ? p.getY() : tile.ground;
-                // Prefer one change every two treads, never raising the original deck.
-                int next = Math.min(p.getY(), Math.max(Math.max(previous, before) - 1, floor));
-                before = previous;
-                heights[i - first] = previous = next;
-            }
-            ArrayList<Point> trial = new ArrayList<>(path);
-            int grounded = 0;
-            before = previous = path.get(end).pos.getY();
-            for (int i = end - 1; i >= first; i--) {
-                Point p = path.get(i);
-                Tile tile = grid.tile(grid.index(p.pos.getX(), p.pos.getZ()));
-                int y = Math.min(p.pos.getY(), Math.max(Math.max(previous, before) - 1, heights[i - first]));
-                before = previous;
-                previous = y;
-                if (tile.claims.length != 0 || tile.water >= tile.ground || tile.pad != null) continue;
-                Layer layer = grid.layer(tile, y, Integer.MIN_VALUE);
-                if (layer == Layer.GROUND) grounded++;
-                trial.set(i, new Point(p.pos.atY(y), layer == Layer.GROUND ? Layer.GROUND : Layer.BRIDGE, p.grade));
-            }
-            if (grounded >= 8 && valid(grid, trial, maxLength)) {
-                for (int i = first; i < end; i++) path.set(i, trial.get(i));
-            }
-        }
-    }
-
-    private static boolean valid(Grid grid, List<Point> points, int maxLength) {
-        if (points.size() - 1 > maxLength) return false;
-        int ramp = RAMP;
-        for (int i = 0; i < points.size(); i++) {
-            Point p = points.get(i);
-            int j = grid.index(p.pos.getX(), p.pos.getZ());
-            if (j < 0) return false;
-            Tile tile = grid.tile(j);
-            if (tile == null || tile.pad != null && !grid.owns(tile.pad)) return false;
-            int inFootprint = grid.reservation(tile, p.pos.getX(), p.pos.getY(), p.pos.getZ(), p.layer);
-            if (inFootprint < 0) return false;
-            if (i == 0) continue;
-            Point previous = points.get(i - 1);
-            if (Math.abs(p.pos.getX() - previous.pos.getX()) + Math.abs(p.pos.getZ() - previous.pos.getZ()) != 1
-                    || Math.abs(p.pos.getY() - previous.pos.getY()) > 1 || !transition(previous.layer, p.layer, ramp)
-                    || grid.layer(tile, p.pos.getY(), i + 1 == points.size() ? p.pos.getY() : Integer.MIN_VALUE) != p.layer
-                    && !(p.layer == Layer.BRIDGE && grid.deck(tile, p.pos.getY()))
-                    && !(p.layer == Layer.TUNNEL && grid.tunnel(tile, p.pos.getY()))) return false;
-            ramp = p.layer == previous.layer ? Math.min(RAMP, ramp + 1) : 0;
-        }
-        return straightBridges(points) && selfClear(points, grid.footprint.plains);
-    }
-
-    private static boolean selfClear(List<Point> points, boolean plains) {
-        Long2ObjectOpenHashMap<Point> columns = new Long2ObjectOpenHashMap<>(points.size());
-        for (Point p : points) {
-            // The compiler supports two treads per column, and only on separate layers.
-            long column = ChunkPos.pack(p.pos.getX(), p.pos.getZ());
-            if (columns.containsKey(column)) {
-                Point old = columns.get(column);
-                if (plains || old == null || old.layer == p.layer || Math.abs(old.pos.getY() - p.pos.getY()) < CLEARANCE)
-                    return false;
-                columns.put(column, null);
-            } else columns.put(column, p);
-        }
-        return true;
-    }
-
-    public static boolean straightBridges(List<Point> points) {
-        int headings = 0, length = 0;
-        BlockPos origin = null;
-        for (int i = 1; i < points.size(); i++) {
-            Point a = points.get(i - 1), b = points.get(i);
-            if (a.layer != Layer.BRIDGE || b.layer != Layer.BRIDGE) {
-                length = 0;
-                continue;
-            }
-            int dx = b.pos.getX() - a.pos.getX(), dz = b.pos.getZ() - a.pos.getZ();
-            if (Math.abs(dx) + Math.abs(dz) != 1) return false;
-            int direction = cardinal(dx, dz) - 1;
-            if (length == 0) {
-                // x-only, z-only, both phases of 1:1 and all three phases of 2:1 / 1:2.
-                headings = (1 << 10) - 1;
-                origin = a.pos;
-            }
-            for (int h = 0; h < 10; h++) {
-                if ((direction & 1) != rasterAxis(h, length)) headings &= ~(1 << h);
-            }
-            if (headings == 0 || Math.abs(origin.getX() - b.pos.getX()) + Math.abs(origin.getZ() - b.pos.getZ()) != ++length)
-                return false;
-        }
-        return true;
-    }
-
-    private static int rasterAxis(int heading, int step) {
-        if (heading < 2) return heading;
-        if (heading < 4) return (step + heading) & 1;
-        if (heading < 7) return (step + heading - 4) % 3 == 0 ? 1 : 0;
-        return (step + heading - 7) % 3 == 0 ? 0 : 1;
-    }
-
     @FunctionalInterface
     interface TreadColumn {
         void accept(int x, int z, int distance);
-    }
-
-    // For an even-width trail, use one side of the centerline. At a corner include the
-    // incoming and outgoing side so the two-block strip does not pinch to one block.
-    static void treadColumns(List<Point> path, int i, TreadColumn out) {
-        Point point = path.get(i);
-        BlockPos p = point.pos();
-        int x = p.getX(), z = p.getZ(), r = point.grade.width / 2;
-        if (point.grade == Grade.TRAIL) {
-            out.accept(x, z, 0);
-            int incoming = i == 0 ? 0 : sideOffset(path.get(i - 1).pos, p);
-            int outgoing = i + 1 == path.size() ? 0 : sideOffset(p, path.get(i + 1).pos);
-            if (incoming != 0) treadSide(out, x, z, incoming);
-            if (outgoing != 0 && outgoing != incoming) treadSide(out, x, z, outgoing);
-            return;
-        }
-        for (int dz = -r; dz <= r; dz++)
-            for (int dx = -r; dx <= r; dx++) {
-                int distance = dx * dx + dz * dz;
-                if (distance <= r * r) out.accept(x + dx, z + dz, distance);
-            }
-    }
-
-    private static int sideOffset(BlockPos a, BlockPos b) {
-        return -Integer.signum(b.getZ() - a.getZ()) + 2 * Integer.signum(b.getX() - a.getX());
-    }
-
-    private static void treadSide(TreadColumn out, int x, int z, int offset) {
-        out.accept(x + offset % 2, z + offset / 2, 1);
-    }
-
-    private static void claim(Route route, Long2ObjectOpenHashMap<List<Claim>> used) {
-        for (int i = 0; i < route.path.size(); i++) {
-            Claim claim = new Claim(route.path.get(i), route);
-            treadColumns(route.path, i, (x, z, distance) ->
-                    used.computeIfAbsent(ChunkPos.pack(x, z), key -> new ArrayList<>()).add(claim));
-        }
-    }
-
-    private static void unclaim(Route route, Long2ObjectOpenHashMap<List<Claim>> used) {
-        for (int i = 0; i < route.path.size(); i++)
-            treadColumns(route.path, i, (x, z, distance) -> {
-                long key = ChunkPos.pack(x, z);
-                List<Claim> claims = used.get(key);
-                if (claims == null) return;
-                claims.removeIf(claim -> claim.route == route);
-                if (claims.isEmpty()) used.remove(key);
-            });
-    }
-
-    public static List<Crossing> crossings(List<Route> routes) {
-        Long2ObjectOpenHashMap<List<Claim>> used = new Long2ObjectOpenHashMap<>();
-        LinkedHashSet<Crossing> crossings = new LinkedHashSet<>();
-        for (Route route : routes) {
-            collectCrossings(route, used, crossings);
-            claim(route, used);
-        }
-        return List.copyOf(crossings);
-    }
-
-    private static void collectCrossings(Route route, Long2ObjectOpenHashMap<List<Claim>> used, Set<Crossing> crossings) {
-        for (Point p : route.path) {
-            List<Claim> claims = used.get(ChunkPos.pack(p.pos.getX(), p.pos.getZ()));
-            if (claims == null) continue;
-            for (Claim c : claims) {
-                Point q = c.point;
-                if (p.layer == q.layer || p.pos.getX() != q.pos.getX() || p.pos.getZ() != q.pos.getZ()
-                        || Math.abs(p.pos.getY() - q.pos.getY()) < CLEARANCE) continue;
-                Point upper = p.pos.getY() > q.pos.getY() ? p : q, lower = upper == p ? q : p;
-                crossings.add(new Crossing(upper.pos, lower.pos, upper.grade, lower.grade, upper.layer, lower.layer));
-            }
-        }
     }
 }

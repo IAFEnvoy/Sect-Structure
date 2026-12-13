@@ -7,6 +7,7 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Point;
 import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Segment;
 import com.iafenvoy.mxt.sect.world.dimension.geography.RiverDrainage.Station;
 import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
@@ -32,9 +33,9 @@ final class CultivationWaters {
     private final long seed;
     final RiverDrainage.Network network;
     private final List<Pond> springs;
-    private final Long2ObjectOpenHashMap<List<Segment>> streamIndex = new Long2ObjectOpenHashMap<>();
-    private final Long2ObjectOpenHashMap<List<Pond>> springIndex = new Long2ObjectOpenHashMap<>();
-    private final Long2ObjectOpenHashMap<List<Outlet>> outletIndex = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectMap<List<Segment>> streamIndex = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectMap<List<Pond>> springIndex = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectMap<List<Outlet>> outletIndex = new Long2ObjectOpenHashMap<>();
     private final Cache<Long, Optional<Pond>> ponds = CacheBuilder.newBuilder().maximumSize(4096).build();
 
     CultivationWaters(CultivationRealmPlan.Continent land, long seed, RiverDrainage.Network network) {
@@ -61,7 +62,7 @@ final class CultivationWaters {
         this.springs = List.copyOf(springs);
     }
 
-    private static <T> void index(Long2ObjectOpenHashMap<List<T>> buckets, T value, Point a, Point b, double margin) {
+    private static <T> void index(Long2ObjectMap<List<T>> buckets, T value, Point a, Point b, double margin) {
         int left = (int) Math.floor((Math.min(a.x(), b.x()) - margin) / STREAM_CELL);
         int right = (int) Math.floor((Math.max(a.x(), b.x()) + margin) / STREAM_CELL);
         int top = (int) Math.floor((Math.min(a.z(), b.z()) - margin) / STREAM_CELL);
@@ -69,84 +70,6 @@ final class CultivationWaters {
         for (int z = top; z <= bottom; z++)
             for (int x = left; x <= right; x++)
                 buckets.computeIfAbsent(ChunkPos.pack(x, z), _ -> new ArrayList<>()).add(value);
-    }
-
-    enum Kind {
-        RIVER, SPRING, LAKE, WATERFALL_WALL
-    }
-
-    record Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal, int fallingFrom,
-                   int wallFrom) {
-        Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal) {
-            this(bed, blend, level, kind, wet, seal, 0, 0);
-        }
-
-        double floor(double ground) {
-            double shaped = this.bed + (ground - this.bed) * this.blend;
-            if (this.kind == Kind.RIVER) shaped = Math.min(ground, shaped);
-            return this.seal && !this.wet ? Math.max(shaped, this.level - 1) : shaped;
-        }
-
-        boolean pool() {
-            return this.kind == Kind.SPRING || this.kind == Kind.LAKE;
-        }
-
-        CultivationRealmPlan.WaterColumn blocks() {
-            return new CultivationRealmPlan.WaterColumn(this.wet ? (int) Math.ceil(this.bed + .5) : this.level,
-                    this.level, false, this.fallingFrom, this.wallFrom);
-        }
-    }
-
-    record Pond(int x, int z, double major, double minor, double cos, double sin, double phase, int level,
-                double depth, Kind kind) {
-        double reach() {
-            return this.major * (this.kind == Kind.SPRING ? 1.195 * SPRING_BANK_END : 1.62);
-        }
-
-        double distance(int blockX, int blockZ) {
-            double dx = blockX - this.x, dz = blockZ - this.z;
-            double reach = this.reach();
-            if (Math.abs(dx) > reach || Math.abs(dz) > reach) return Double.POSITIVE_INFINITY;
-            double u = (dx * this.cos + dz * this.sin) / this.major, v = (dz * this.cos - dx * this.sin) / this.minor;
-            double angle = Math.atan2(v, u);
-            return Math.hypot(u, v) / rim(angle, this.phase);
-        }
-
-        Profile profile(double distance) {
-            double bed = this.level - 2.25 - this.depth;
-            double shore = this.level + 1.5;
-            if (distance <= 1)
-                return new Profile(bed + (this.level - 1.5 - bed) * smooth((distance - .28) / .72), 0, this.level, this.kind, true, true);
-            if (this.kind == Kind.SPRING)
-                return new Profile(this.level - 1 + 2.5 * smooth((distance - 1) / .42),
-                        smooth((distance - 1) / (SPRING_BANK_END - 1)), this.level, this.kind, false, distance < 1.18);
-            if (distance < 1.18)
-                return new Profile(this.level - .75 + 2.25 * smooth((distance - 1) / .18), 0, this.level, this.kind, false, true);
-            return new Profile(shore, smooth((distance - 1.18) / .17), this.level, this.kind, false, false);
-        }
-
-        Profile meetRiver(double distance, @Nullable Profile river) {
-            Profile spring = this.profile(distance);
-            if (river == null) return spring;
-            if (river.fallingFrom != 0 || river.wallFrom != 0) return river;
-            if (river.wet) {
-                if (!spring.wet) return river;
-                // Let the channel carry its depth through the rim, with the source pool cut into the same bed.
-                double channelBed = spring.level + (river.bed - river.level);
-                return new Profile(Math.min(spring.bed, channelBed), 0, spring.level, Kind.SPRING, true, true);
-            }
-            if (spring.wet) return spring;
-
-            // Near the channel's edge, its low bank keeps the outlet open. Farther away the pool's rim takes over.
-            double springWeight = (1 - spring.blend) * smooth((river.bed - river.level + 1) / 2.5);
-            double riverWeight = (1 - springWeight) * (1 - river.blend);
-            double shaped = springWeight + riverWeight;
-            if (shaped == 0) return river;
-            double bed = (springWeight * spring.bed + riverWeight * river.bed) / shaped;
-            boolean seal = spring.seal || river.seal;
-            int level = spring.seal && river.seal ? Math.max(spring.level, river.level) : spring.seal ? spring.level : river.level;
-            return new Profile(bed, 1 - shaped, level, spring.seal ? Kind.SPRING : Kind.RIVER, false, seal);
-        }
     }
 
     private static double rim(double angle, double phase) {
@@ -331,5 +254,83 @@ final class CultivationWaters {
         if (level <= SEA + 3 || level > CultivationRealmPlan.MAX_LAKE_LEVEL || high - low > 13 || Math.abs(center - low) > 11)
             return null;
         return new Pond(x, z, major, minor, cos, sin, phase, level, random.nextDouble(3.5, 7), Kind.LAKE);
+    }
+
+    enum Kind {
+        RIVER, SPRING, LAKE, WATERFALL_WALL
+    }
+
+    record Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal, int fallingFrom,
+                   int wallFrom) {
+        Profile(double bed, double blend, int level, Kind kind, boolean wet, boolean seal) {
+            this(bed, blend, level, kind, wet, seal, 0, 0);
+        }
+
+        double floor(double ground) {
+            double shaped = this.bed + (ground - this.bed) * this.blend;
+            if (this.kind == Kind.RIVER) shaped = Math.min(ground, shaped);
+            return this.seal && !this.wet ? Math.max(shaped, this.level - 1) : shaped;
+        }
+
+        boolean pool() {
+            return this.kind == Kind.SPRING || this.kind == Kind.LAKE;
+        }
+
+        CultivationRealmPlan.WaterColumn blocks() {
+            return new CultivationRealmPlan.WaterColumn(this.wet ? (int) Math.ceil(this.bed + .5) : this.level,
+                    this.level, false, this.fallingFrom, this.wallFrom);
+        }
+    }
+
+    record Pond(int x, int z, double major, double minor, double cos, double sin, double phase, int level,
+                double depth, Kind kind) {
+        double reach() {
+            return this.major * (this.kind == Kind.SPRING ? 1.195 * SPRING_BANK_END : 1.62);
+        }
+
+        double distance(int blockX, int blockZ) {
+            double dx = blockX - this.x, dz = blockZ - this.z;
+            double reach = this.reach();
+            if (Math.abs(dx) > reach || Math.abs(dz) > reach) return Double.POSITIVE_INFINITY;
+            double u = (dx * this.cos + dz * this.sin) / this.major, v = (dz * this.cos - dx * this.sin) / this.minor;
+            double angle = Math.atan2(v, u);
+            return Math.hypot(u, v) / rim(angle, this.phase);
+        }
+
+        Profile profile(double distance) {
+            double bed = this.level - 2.25 - this.depth;
+            double shore = this.level + 1.5;
+            if (distance <= 1)
+                return new Profile(bed + (this.level - 1.5 - bed) * smooth((distance - .28) / .72), 0, this.level, this.kind, true, true);
+            if (this.kind == Kind.SPRING)
+                return new Profile(this.level - 1 + 2.5 * smooth((distance - 1) / .42),
+                        smooth((distance - 1) / (SPRING_BANK_END - 1)), this.level, this.kind, false, distance < 1.18);
+            if (distance < 1.18)
+                return new Profile(this.level - .75 + 2.25 * smooth((distance - 1) / .18), 0, this.level, this.kind, false, true);
+            return new Profile(shore, smooth((distance - 1.18) / .17), this.level, this.kind, false, false);
+        }
+
+        Profile meetRiver(double distance, @Nullable Profile river) {
+            Profile spring = this.profile(distance);
+            if (river == null) return spring;
+            if (river.fallingFrom != 0 || river.wallFrom != 0) return river;
+            if (river.wet) {
+                if (!spring.wet) return river;
+                // Let the channel carry its depth through the rim, with the source pool cut into the same bed.
+                double channelBed = spring.level + (river.bed - river.level);
+                return new Profile(Math.min(spring.bed, channelBed), 0, spring.level, Kind.SPRING, true, true);
+            }
+            if (spring.wet) return spring;
+
+            // Near the channel's edge, its low bank keeps the outlet open. Farther away the pool's rim takes over.
+            double springWeight = (1 - spring.blend) * smooth((river.bed - river.level + 1) / 2.5);
+            double riverWeight = (1 - springWeight) * (1 - river.blend);
+            double shaped = springWeight + riverWeight;
+            if (shaped == 0) return river;
+            double bed = (springWeight * spring.bed + riverWeight * river.bed) / shaped;
+            boolean seal = spring.seal || river.seal;
+            int level = spring.seal && river.seal ? Math.max(spring.level, river.level) : spring.seal ? spring.level : river.level;
+            return new Profile(bed, 1 - shaped, level, spring.seal ? Kind.SPRING : Kind.RIVER, false, seal);
+        }
     }
 }

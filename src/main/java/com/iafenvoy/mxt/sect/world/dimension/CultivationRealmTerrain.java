@@ -18,14 +18,10 @@ import java.util.function.Supplier;
  * Shared 2D height field in the noise router. The climate sampler also exposes it to structure biome checks.
  */
 public final class CultivationRealmTerrain implements DensityFunction.SimpleFunction {
-    public static final KeyDispatchDataCodec<CultivationRealmTerrain> CODEC = KeyDispatchDataCodec.of(RecordCodecBuilder.mapCodec(instance -> instance.group(
+    public static final KeyDispatchDataCodec<CultivationRealmTerrain> CODEC = KeyDispatchDataCodec.of(RecordCodecBuilder.mapCodec(i -> i.group(
             NoiseHolder.CODEC.fieldOf("seed_noise").forGetter(t -> t.noise),
             Codec.BOOL.optionalFieldOf("river_bank_relief", false).forGetter(t -> t.riverBankRelief)
-    ).apply(instance, CultivationRealmTerrain::new)));
-
-    private record PlanKey(long seed, CultivationRealmSettings settings) {
-    }
-
+    ).apply(i, CultivationRealmTerrain::new)));
     private static final Cache<PlanKey, CultivationRealmPlan> PLANS = CacheBuilder.newBuilder().maximumSize(8).build();
     private final NoiseHolder noise;
     private final boolean riverBankRelief;
@@ -96,5 +92,8 @@ public final class CultivationRealmTerrain implements DensityFunction.SimpleFunc
     @Override
     public @NonNull KeyDispatchDataCodec<CultivationRealmTerrain> codec() {
         return CODEC;
+    }
+
+    private record PlanKey(long seed, CultivationRealmSettings settings) {
     }
 }

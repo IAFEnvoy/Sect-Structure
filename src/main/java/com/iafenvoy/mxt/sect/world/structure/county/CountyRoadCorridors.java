@@ -27,16 +27,11 @@ final class CountyRoadCorridors {
     private final Map<BlockPos, BlockPos> gateCenters;
     private final Map<CountyRoads.Edge, Double> gridCosts;
 
-    record Route(List<BlockPos> points, double cost) {
-        static final Route MISSING = new Route(List.of(), Double.POSITIVE_INFINITY);
-    }
-
     CountyRoadCorridors(Collection<BlockPos> counties, List<Cluster> clusters, Function<BlockPos, Surface> terrain) {
         this(counties, clusters, terrain, Map.of());
     }
 
-    CountyRoadCorridors(Collection<BlockPos> counties, List<Cluster> clusters, Function<BlockPos, Surface> terrain,
-                        Map<BlockPos, BlockPos> gateCenters) {
+    CountyRoadCorridors(Collection<BlockPos> counties, List<Cluster> clusters, Function<BlockPos, Surface> terrain, Map<BlockPos, BlockPos> gateCenters) {
         this(counties, clusters, terrain, gateCenters, new HashMap<>());
     }
 
@@ -47,9 +42,6 @@ final class CountyRoadCorridors {
         this.clusters = clusters;
         this.terrain = terrain;
         this.gateCenters = gateCenters;
-    }
-
-    private record Step(BlockPos pos, double travelled, double estimate) {
     }
 
     Map<CountyRoads.Edge, CountyRoads.Link> join(Collection<List<BlockPos>> paths, Map<BlockPos, Long> ids, Map<Long, Long> origins) {
@@ -73,8 +65,8 @@ final class CountyRoadCorridors {
             int steps = Math.max(1, (int) Math.ceil(CountyRoadCurves.distance(a, b) / SAMPLE));
             for (int n = 0; n <= steps; n++) {
                 double t = (double) n / steps;
-                if (!dry.test(a.offset((int) Math.round(t * (b.getX() - a.getX())), 0,
-                        (int) Math.round(t * (b.getZ() - a.getZ()))))) return false;
+                if (!dry.test(a.offset((int) Math.round(t * (b.getX() - a.getX())), 0, (int) Math.round(t * (b.getZ() - a.getZ())))))
+                    return false;
             }
         }
         return cost <= 1.15 * this.terrainCost(guide.getFirst(), guide.getLast()) + 16;
@@ -113,8 +105,7 @@ final class CountyRoadCorridors {
             int samples = Math.max(1, (int) Math.ceil(CountyRoadCurves.distance(from, to) / PASS_STEP));
             for (int sample = 0; sample <= samples; sample++) {
                 double fraction = (double) sample / samples;
-                BlockPos point = from.offset((int) Math.round((to.getX() - from.getX()) * fraction), 0,
-                        (int) Math.round((to.getZ() - from.getZ()) * fraction));
+                BlockPos point = from.offset((int) Math.round((to.getX() - from.getX()) * fraction), 0, (int) Math.round((to.getZ() - from.getZ()) * fraction));
                 Surface surface = this.terrain.apply(point);
                 if (!surface.wet() && surface.height() > reference + 12) return true;
             }
@@ -164,6 +155,45 @@ final class CountyRoadCorridors {
             }
         }
         return Route.MISSING;
+    }
+
+    private static boolean onGrid(BlockPos p) {
+        return p.getX() % PASS_STEP == 0 && p.getZ() % PASS_STEP == 0;
+    }
+
+    double terrainCost(BlockPos a, BlockPos b) {
+        return this.terrainCost(a, b, Double.POSITIVE_INFINITY);
+    }
+
+    private double terrainCost(BlockPos a, BlockPos b, double ceiling) {
+        // Canonical orientation also fixes rounding at half-block boundaries.
+        if (a.compareTo(b) > 0) return this.terrainCost(b, a, ceiling);
+        int dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ();
+        double length = Math.hypot(dx, dz);
+        int samples = Math.max(1, (int) Math.ceil(length / SAMPLE));
+        double stride = length / samples, cost = 0;
+        Surface last = this.terrain.apply(a);
+        if (!Double.isFinite(last.baseCost())) return Double.POSITIVE_INFINITY;
+        for (int i = 0; i < samples; i++) {
+            double t = (i + .5) / samples;
+            Surface current = this.terrain.apply(a.offset((int) Math.round(t * dx), 0, (int) Math.round(t * dz)));
+            if (!Double.isFinite(current.baseCost())) return Double.POSITIVE_INFINITY;
+            cost += current.travelCost() * stride + last.gradeCost(current, i == 0 ? stride / 2 : stride);
+            if (last.freshwater() != current.freshwater()) cost += WATER_ENTRY / 2;
+            // Costs only grow. Stop rejected shortcuts without surveying the rest.
+            if (cost > ceiling + BOUND_EPSILON) return Double.NaN;
+            last = current;
+        }
+        Surface end = this.terrain.apply(b);
+        if (!Double.isFinite(end.baseCost())) return Double.POSITIVE_INFINITY;
+        return cost + last.gradeCost(end, stride / 2) + (end.freshwater() != last.freshwater() ? WATER_ENTRY / 2 : 0);
+    }
+
+    record Route(List<BlockPos> points, double cost) {
+        static final Route MISSING = new Route(List.of(), Double.POSITIVE_INFINITY);
+    }
+
+    private record Step(BlockPos pos, double travelled, double estimate) {
     }
 
     private final class Corridor {
@@ -222,37 +252,5 @@ final class CountyRoadCorridors {
             }
             return new Route(List.copyOf(line), total);
         }
-    }
-
-    private static boolean onGrid(BlockPos p) {
-        return p.getX() % PASS_STEP == 0 && p.getZ() % PASS_STEP == 0;
-    }
-
-    double terrainCost(BlockPos a, BlockPos b) {
-        return this.terrainCost(a, b, Double.POSITIVE_INFINITY);
-    }
-
-    private double terrainCost(BlockPos a, BlockPos b, double ceiling) {
-        // Canonical orientation also fixes rounding at half-block boundaries.
-        if (a.compareTo(b) > 0) return this.terrainCost(b, a, ceiling);
-        int dx = b.getX() - a.getX(), dz = b.getZ() - a.getZ();
-        double length = Math.hypot(dx, dz);
-        int samples = Math.max(1, (int) Math.ceil(length / SAMPLE));
-        double stride = length / samples, cost = 0;
-        Surface last = this.terrain.apply(a);
-        if (!Double.isFinite(last.baseCost())) return Double.POSITIVE_INFINITY;
-        for (int i = 0; i < samples; i++) {
-            double t = (i + .5) / samples;
-            Surface current = this.terrain.apply(a.offset((int) Math.round(t * dx), 0, (int) Math.round(t * dz)));
-            if (!Double.isFinite(current.baseCost())) return Double.POSITIVE_INFINITY;
-            cost += current.travelCost() * stride + last.gradeCost(current, i == 0 ? stride / 2 : stride);
-            if (last.freshwater() != current.freshwater()) cost += WATER_ENTRY / 2;
-            // Costs only grow. Stop rejected shortcuts without surveying the rest.
-            if (cost > ceiling + BOUND_EPSILON) return Double.NaN;
-            last = current;
-        }
-        Surface end = this.terrain.apply(b);
-        if (!Double.isFinite(end.baseCost())) return Double.POSITIVE_INFINITY;
-        return cost + last.gradeCost(end, stride / 2) + (end.freshwater() != last.freshwater() ? WATER_ENTRY / 2 : 0);
     }
 }

@@ -17,39 +17,9 @@ public final class CountyCliffWalks {
     private CountyCliffWalks() {
     }
 
-    record Ledge(Direction wall, int lower, int upper, int preferred) {
-        Tile tile(SectStairway.Row row, BlockPos tile) {
-            int along = this.wall.getAxis() == Direction.Axis.X ? row.center().getZ() : row.center().getX();
-            int across = (tile.getX() - row.center().getX()) * this.wall.getStepX() + (tile.getZ() - row.center().getZ()) * this.wall.getStepZ();
-            return CountyCliffWalks.tile(this.wall, along, across, row.halfWidth());
-        }
-    }
-
     public static Tile tile(Direction wall, int along, int across, int halfWidth) {
         int braceDepth = Math.floorMod(along, BRACE_SPACING) == 0 ? Math.clamp(1 + halfWidth + across, 0, 7) : 0;
         return new Tile(wall, braceDepth);
-    }
-
-    public record Tile(Direction wall, int braceDepth) {
-        boolean openEdge(int sides) {
-            return (sides & SectRailings.connection(this.wall.getOpposite())) != 0;
-        }
-
-        void placeTimbers(WorldGenLevel level, BlockPos deck, int sides, Block pillar) {
-            if (this.openEdge(sides)) this.placeLog(level, deck.below(), this.wall.getClockWise().getAxis(), pillar);
-            if (this.braceDepth > 0) {
-                // Consecutive columns overlap by one block, so the stepped brace is a connected beam.
-                this.placeLog(level, deck.below(this.braceDepth), this.wall.getAxis(), pillar);
-                this.placeLog(level, deck.below(this.braceDepth + 1), this.wall.getAxis(), pillar);
-            }
-        }
-
-        private void placeLog(WorldGenLevel level, BlockPos at, Direction.Axis axis, Block pillar) {
-            if (level.isOutsideBuildHeight(at)) return;
-            BlockState state = level.getBlockState(at);
-            if (!state.getFluidState().isEmpty() || state.isFaceSturdy(level, at, Direction.UP)) return;
-            level.setBlock(at, pillar.defaultBlockState().trySetValue(RotatedPillarBlock.AXIS, axis), SectGroundPiece.pavingUpdates(level));
-        }
     }
 
     static Ledge @Nullable [] survey(List<SectStairway.Row> rows, SectTerrain.Ground terrain) {
@@ -101,5 +71,35 @@ public final class CountyCliffWalks {
         SectStairway.Row row = new SectStairway.Row(road, heading, List.of(), new SectStairway.Land(low, high, (low + high) / 2, Integer.MIN_VALUE, low), halfWidth);
         Ledge ledge = candidate(row, terrain);
         return ledge != null && road.getY() >= ledge.lower() && road.getY() <= ledge.upper() ? ledge.wall() : null;
+    }
+
+    record Ledge(Direction wall, int lower, int upper, int preferred) {
+        Tile tile(SectStairway.Row row, BlockPos tile) {
+            int along = this.wall.getAxis() == Direction.Axis.X ? row.center().getZ() : row.center().getX();
+            int across = (tile.getX() - row.center().getX()) * this.wall.getStepX() + (tile.getZ() - row.center().getZ()) * this.wall.getStepZ();
+            return CountyCliffWalks.tile(this.wall, along, across, row.halfWidth());
+        }
+    }
+
+    public record Tile(Direction wall, int braceDepth) {
+        boolean openEdge(int sides) {
+            return (sides & SectRailings.connection(this.wall.getOpposite())) != 0;
+        }
+
+        void placeTimbers(WorldGenLevel level, BlockPos deck, int sides, Block pillar) {
+            if (this.openEdge(sides)) this.placeLog(level, deck.below(), this.wall.getClockWise().getAxis(), pillar);
+            if (this.braceDepth > 0) {
+                // Consecutive columns overlap by one block, so the stepped brace is a connected beam.
+                this.placeLog(level, deck.below(this.braceDepth), this.wall.getAxis(), pillar);
+                this.placeLog(level, deck.below(this.braceDepth + 1), this.wall.getAxis(), pillar);
+            }
+        }
+
+        private void placeLog(WorldGenLevel level, BlockPos at, Direction.Axis axis, Block pillar) {
+            if (level.isOutsideBuildHeight(at)) return;
+            BlockState state = level.getBlockState(at);
+            if (!state.getFluidState().isEmpty() || state.isFaceSturdy(level, at, Direction.UP)) return;
+            level.setBlock(at, pillar.defaultBlockState().trySetValue(RotatedPillarBlock.AXIS, axis), SectGroundPiece.pavingUpdates(level));
+        }
     }
 }

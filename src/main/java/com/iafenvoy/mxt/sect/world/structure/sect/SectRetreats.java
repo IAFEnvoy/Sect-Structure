@@ -35,8 +35,7 @@ import java.util.Optional;
 
 public final class SectRetreats {
     public static final int PLACEMENT_VERSION = 13;
-    private static final Identifier GATE = Sect.id("sect/gate"), HALL = Sect.id("sect/hall");
-    private static final Identifier PLAZA_DETAIL = Sect.id("plaza_detail");
+    private static final Identifier GATE = Sect.id("sect/gate"), HALL = Sect.id("sect/hall"), PLAZA_DETAIL = Sect.id("plaza_detail");
     private static final List<ChunkPos> OFFSETS = List.of(new ChunkPos(0, 0), new ChunkPos(-1, 0), new ChunkPos(1, 0),
             new ChunkPos(0, -1), new ChunkPos(0, 1), new ChunkPos(-1, -1), new ChunkPos(1, -1),
             new ChunkPos(-1, 1), new ChunkPos(1, 1), new ChunkPos(-2, 0), new ChunkPos(2, 0),
@@ -65,12 +64,8 @@ public final class SectRetreats {
                 ChunkPos anchor = new ChunkPos(root.x() + offset.x(), root.z() + offset.z());
                 if (!mainland.equals(geography.mainlandAt(anchor.getMiddleBlockX(), anchor.getMiddleBlockZ())))
                     continue;
-                Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random,
-                        templates, state.getLevelSeed(), anchor, height, relaxed
-                        ? biome -> !biome.is(BiomeTags.IS_OCEAN) && !biome.is(BiomeTags.IS_RIVER) : small.biomes()::contains);
-                Optional<PiecesContainer> layout = relaxed ? small.findRetreatLayout(context)
-                        : small.findLayout(context).map(stub -> stub.getPiecesBuilder().build())
-                        .filter(pieces -> !core(context, pieces.pieces()).isEmpty());
+                Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(), random, templates, state.getLevelSeed(), anchor, height, relaxed ? biome -> !biome.is(BiomeTags.IS_OCEAN) && !biome.is(BiomeTags.IS_RIVER) : small.biomes()::contains);
+                Optional<PiecesContainer> layout = relaxed ? small.findRetreatLayout(context) : small.findLayout(context).map(stub -> stub.getPiecesBuilder().build()).filter(pieces -> !core(context, pieces.pieces()).isEmpty());
                 if (layout.isEmpty()) continue;
                 PiecesContainer pieces = layout.get();
                 if (withinReferences(root, pieces.calculateBoundingBox()))

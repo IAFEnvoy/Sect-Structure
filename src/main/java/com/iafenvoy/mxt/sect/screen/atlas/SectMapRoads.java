@@ -1,5 +1,6 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
+import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
 import net.minecraft.core.BlockPos;
@@ -8,29 +9,10 @@ import net.minecraft.world.level.material.MapColor;
 import java.util.*;
 
 final class SectMapRoads {
-    private static final int SIDE = SectMapS2CPayload.SIDE;
+    private static final int SIDE = SectMapChart.SIDE;
     private static final int[] OFFSETS = {-SIDE, -SIDE + 1, 1, SIDE + 1, SIDE, SIDE - 1, -1, -SIDE - 1};
     private static final byte STONE = MapColor.STONE.getPackedId(MapColor.Brightness.NORMAL);
     private static final byte WOOD = MapColor.WOOD.getPackedId(MapColor.Brightness.NORMAL);
-
-    record Line(int from, int to, boolean timber) {
-    }
-
-    record Point(double x, double z) {
-        Point toward(Point next, double t) {
-            return new Point(this.x + t * (next.x - this.x), this.z + t * (next.z - this.z));
-        }
-
-        double distance(Point next) {
-            return Math.hypot(next.x - this.x, next.z - this.z);
-        }
-    }
-
-    record Stroke(Point from, Point to, boolean timber, boolean main) {
-    }
-
-    record Layers(byte[] background, List<Line> lines, List<Stroke> strokes) {
-    }
 
     static Layers trace(SectMapS2CPayload chart) {
         byte[] pixels = chart.pixels();
@@ -104,9 +86,6 @@ final class SectMapRoads {
         for (int index : links)
             shortSide = Math.min(shortSide, p.distance(point(opposite(lines.get(index), node))));
         return p.toward(next, Math.min(3.2, shortSide * .47) / length);
-    }
-
-    private record Station(int node, double distance) {
     }
 
     private static boolean[] mainRoutes(List<Line> lines, Map<Integer, List<Integer>> junctions, SectMapS2CPayload chart) {
@@ -256,5 +235,27 @@ final class SectMapRoads {
             }
         }
         return MapColor.SAND.getPackedId(MapColor.Brightness.NORMAL);
+    }
+
+    record Line(int from, int to, boolean timber) {
+    }
+
+    record Point(double x, double z) {
+        Point toward(Point next, double t) {
+            return new Point(this.x + t * (next.x - this.x), this.z + t * (next.z - this.z));
+        }
+
+        double distance(Point next) {
+            return Math.hypot(next.x - this.x, next.z - this.z);
+        }
+    }
+
+    record Stroke(Point from, Point to, boolean timber, boolean main) {
+    }
+
+    record Layers(byte[] background, List<Line> lines, List<Stroke> strokes) {
+    }
+
+    private record Station(int node, double distance) {
     }
 }

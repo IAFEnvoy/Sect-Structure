@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
@@ -9,6 +9,10 @@ import com.iafenvoy.mxt.sect.config.AtlasDisplaySettings.Element;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectAVLTreeMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -28,37 +32,6 @@ import java.util.List;
 import static com.iafenvoy.mxt.sect.config.AtlasDisplaySettings.MAX_ZOOM;
 
 final class MapWidget {
-    enum Layer {SECTS, PINS, DOMAIN_NAMES, SECT_NAMES, DIRECTIONS, PLAYER, COUNTIES, COUNTY_NAMES, VILLAGES, ROADS}
-
-    record View(ContinentId id, double u, double v, double zoom) {
-    }
-
-    record Hover(int domain, List<Component> tooltip) {
-    }
-
-    record PlaceDetails(@Nullable Component name, @Nullable Identifier biome, boolean highlighted) {
-    }
-
-    private record Key(long position, int kind) {
-    }
-
-    private record PlacedMarker(AtlasMarker marker, int x, int y, int clearance) implements Comparable<PlacedMarker> {
-        @Override
-        public int compareTo(PlacedMarker other) {
-            int order = Boolean.compare(this.marker.estimated(), other.marker.estimated());
-            if (order != 0) return order;
-            order = Integer.compare(this.priority(), other.priority());
-            return order != 0 ? order : Long.compare(this.marker.root(), other.marker.root());
-        }
-
-        private int priority() {
-            return this.marker.kind() == AtlasMarker.VILLAGE ? 0 : -this.marker.displayKind();
-        }
-    }
-
-    private record Direction(AtlasNeighbor neighbor, int x, int y, float rotation) {
-    }
-
     private List<Direction> directions = List.of();
 
     private final Map<Key, AtlasMarker> markers = new LinkedHashMap<>();
@@ -67,9 +40,9 @@ final class MapWidget {
     private final Map<Edge, AtlasRoadCoverage> roadCoverage = new HashMap<>();
     private final LongOpenHashSet surveyedRoadChunks = new LongOpenHashSet();
     private boolean roadCoverageDirty;
-    private final Map<Long, AtlasFootprint> villages = new TreeMap<>();
+    private final Long2ObjectMap<AtlasFootprint> villages = new Long2ObjectAVLTreeMap<>();
     private int recordedSects;
-    private final Map<Integer, byte[]> surveys = new HashMap<>();
+    private final Int2ObjectMap<byte[]> surveys = new Int2ObjectOpenHashMap<>();
     private @Nullable List<AtlasMarker> visibleMarkers;
     private @Nullable List<ScreenFootprint> visibleFootprints;
 
@@ -77,9 +50,7 @@ final class MapWidget {
     static final int COUNTY_INK = 0xff813e2d, VILLAGE_INK = 0xff795731, ROAD_INK = 0xff995b32;
     private static final int DISTRICT_SEAM = 32;
     private static final double MIN_ZOOM = 1;
-    private static final Identifier TEXTURE = Sect.id("dynamic/continent_sheet"),
-            HIGHLIGHT = Sect.id("dynamic/continent_highlight"),
-            ARROWS = Sect.id("textures/gui/atlas_arrows.png");
+    private static final Identifier TEXTURE = Sect.id("dynamic/continent_sheet"), HIGHLIGHT = Sect.id("dynamic/continent_highlight"), ARROWS = Sect.id("textures/gui/atlas_arrows.png");
     private static final EnumSet<Layer> SHOWN_LAYERS = EnumSet.allOf(Layer.class);
 
     private final Minecraft minecraft = Minecraft.getInstance();
@@ -93,12 +64,6 @@ final class MapWidget {
     private int x0, y0, side;
     private double fittedZoom = MIN_ZOOM, zoom = MIN_ZOOM, u = .5, v = .5;
     private boolean uploaded, dragging;
-
-    private record ScreenFootprint(AtlasMarker marker, FootprintShape shape) {
-        boolean contains(double x, double z) {
-            return this.shape.contains(x, z);
-        }
-    }
 
     MapWidget(AtlasSheet sheet, byte[] pixels, String language, @Nullable View view) {
         this.sheet = sheet;
@@ -233,8 +198,7 @@ final class MapWidget {
     }
 
     void survey(int tile, byte[] samples) {
-        if (tile >= 0 && tile < AtlasBiomeSurvey.TILES * AtlasBiomeSurvey.TILES
-                && samples.length == AtlasBiomeSurvey.SIDE * AtlasBiomeSurvey.SIDE)
+        if (tile >= 0 && tile < AtlasBiomeSurvey.TILES * AtlasBiomeSurvey.TILES && samples.length == AtlasBiomeSurvey.SIDE * AtlasBiomeSurvey.SIDE)
             this.surveys.put(tile, samples);
     }
 
@@ -344,8 +308,8 @@ final class MapWidget {
                 for (int j = i + 1; j < bounds.size(); j++)
                     bounds.get(i).seamWith(bounds.get(j), DISTRICT_SEAM).ifPresent(presentation::add);
             List<Rectangle> rectangles = presentation.stream().map(this::projectFootprint).filter(rectangle ->
-                    rectangle.x + rectangle.width > this.x0 && rectangle.y + rectangle.height > this.y0
-                            && rectangle.x < this.x0 + this.side && rectangle.y < this.y0 + this.side).toList();
+                            rectangle.x + rectangle.width > this.x0 && rectangle.y + rectangle.height > this.y0 && rectangle.x < this.x0 + this.side && rectangle.y < this.y0 + this.side)
+                    .toList();
             if (rectangles.isEmpty()) return;
             AtlasMarker anchor = this.markers.get(key);
             if (anchor == null || anchor.estimated()) anchor = group.getFirst();
@@ -429,7 +393,7 @@ final class MapWidget {
     }
 
     private List<Direction> placeDirections() {
-        ArrayList<Direction> placed = new ArrayList<>();
+        List<Direction> placed = new LinkedList<>();
         for (AtlasNeighbor neighbor : this.sheet.neighbors()) {
             int dx = neighbor.dx(), dz = neighbor.dz();
             double edge = Math.max(Math.abs(dx), Math.abs(dz));
@@ -506,17 +470,10 @@ final class MapWidget {
         if (this.placedLabels == null) this.placedLabels = this.placeLabels();
         for (MapLabelLayout.Label label : this.placedLabels) {
             int x = label.x(), y = label.y();
-            boolean active =
-                    label.marker() == null ? domain == label.domain() : hovered == label.marker();
+            boolean active = label.marker() == null ? domain == label.domain() : hovered == label.marker();
             g.fill(x - 2, y - 1, x + label.width() + 2, y + 9, active ? 0xfffae1a4 : 0xc8f5e8c3);
             if (active) g.outline(x - 2, y - 1, label.width() + 4, 10, 0xffb06337);
-            g.text(
-                    this.minecraft.font,
-                    label.text(),
-                    x,
-                    y,
-                    active ? 0xff7d371f : label.domain() >= 0 ? INK : 0xff65412f,
-                    false);
+            g.text(this.minecraft.font, label.text(), x, y, active ? 0xff7d371f : label.domain() >= 0 ? INK : 0xff65412f, false);
         }
     }
 
@@ -530,17 +487,12 @@ final class MapWidget {
         }
         for (AtlasMarker mark : marks) {
             if (mark.kind() == AtlasMarker.PIN)
-                layout.marker(
-                        mark,
-                        fitText(this.minecraft.font, mark.label(), this.side / 2),
-                        this.screenX(mark.x()),
-                        this.screenZ(mark.z()));
+                layout.marker(mark, fitText(this.minecraft.font, mark.label(), this.side / 2), this.screenX(mark.x()), this.screenZ(mark.z()));
             else if (mark.kind() == AtlasMarker.COUNTY && this.countyNamesEnabled() && this.shows(Element.COUNTY_NAMES)) {
                 String name = mark.name().map(value -> value.localized(this.language)).orElseGet(() -> tr("county").getString());
                 layout.sideMarker(mark, fitText(this.minecraft.font, name, this.side / 2), this.screenX(mark.x()), this.screenZ(mark.z()));
             } else if (mark.kind() == AtlasMarker.VILLAGE && this.shows(Element.VILLAGE_NAMES))
-                mark.name().ifPresent(name -> layout.sideMarker(mark, fitText(this.minecraft.font, name.localized(this.language), this.side / 2),
-                        this.screenX(mark.x()), this.screenZ(mark.z())));
+                mark.name().ifPresent(name -> layout.sideMarker(mark, fitText(this.minecraft.font, name.localized(this.language), this.side / 2), this.screenX(mark.x()), this.screenZ(mark.z())));
         }
         if (this.domainNamesVisible()) this.placeDomainLabels(layout);
         if (SHOWN_LAYERS.contains(Layer.SECT_NAMES) && this.shows(Element.SECT_NAMES))
@@ -555,22 +507,14 @@ final class MapWidget {
         if (this.zoom > 3) {
             int cx = this.pixel(this.worldX(this.x0 + this.side / 2), this.sheet.centerX());
             int cz = this.pixel(this.worldZ(this.y0 + this.side / 2), this.sheet.centerZ());
-            centralDomain =
-                    this.pixels[2 * (cz * ContinentCartography.WIDTH + cx)]
-                            - ContinentCartography.FIRST_DOMAIN;
+            centralDomain = this.pixels[2 * (cz * ContinentCartography.WIDTH + cx)] - ContinentCartography.FIRST_DOMAIN;
         }
         for (MapLabelLayout.Domain domain : this.domainAnchors) {
             String name = this.sheet.domains().get(domain.index()).localized(this.language);
             if (Math.sqrt(domain.area()) * pixelsPerCell < Math.max(17, this.minecraft.font.width(name) * .7))
                 continue;
-            int x =
-                    this.screenX(
-                            this.sheet.centerX()
-                                    + ContinentCartography.offset(domain.x(), this.sheet.reach()));
-            int y =
-                    this.screenZ(
-                            this.sheet.centerZ()
-                                    + ContinentCartography.offset(domain.z(), this.sheet.reach()));
+            int x = this.screenX(this.sheet.centerX() + ContinentCartography.offset(domain.x(), this.sheet.reach()));
+            int y = this.screenZ(this.sheet.centerZ() + ContinentCartography.offset(domain.z(), this.sheet.reach()));
             if (!this.inside(x, y)) continue;
             layout.domain(domain.index(), fitText(this.minecraft.font, name, this.side / 2), x, y);
             if (domain.index() == centralDomain) centralAnchorVisible = true;
@@ -582,13 +526,12 @@ final class MapWidget {
     }
 
     private void placeSectLabels(MapLabelLayout layout, List<AtlasMarker> marks) {
-        for (int tier = 4; tier >= 1; tier--) {
+        for (int tier = 4; tier >= 1; tier--)
             for (AtlasMarker mark : marks) {
                 if (mark.displayKind() != tier || mark.name().isEmpty()) continue;
                 String name = mark.name().get().localized(this.language);
                 layout.marker(mark, fitText(this.minecraft.font, name, this.side / 2), this.screenX(mark.x()), this.screenZ(mark.z()));
             }
-        }
     }
 
     static String fitText(Font font, String text, int maxWidth) {
@@ -597,8 +540,7 @@ final class MapWidget {
     }
 
     private static void mark(GuiGraphicsExtractor g, int x, int y, int kind, boolean estimated) {
-        drawMark(g, x, y, kind, estimated, kind == 0 ? RED : kind == AtlasMarker.COUNTY
-                ? estimated ? 0xffae795a : COUNTY_INK : kind == AtlasMarker.VILLAGE ? VILLAGE_INK : estimated ? 0xff8c6a46 : INK);
+        drawMark(g, x, y, kind, estimated, kind == 0 ? RED : kind == AtlasMarker.COUNTY ? estimated ? 0xffae795a : COUNTY_INK : kind == AtlasMarker.VILLAGE ? VILLAGE_INK : estimated ? 0xff8c6a46 : INK);
     }
 
     static void drawMark(GuiGraphicsExtractor g, int x, int y, int kind, boolean estimated, int ink) {
@@ -707,13 +649,11 @@ final class MapWidget {
     }
 
     int worldX(double x) {
-        return this.sheet.centerX()
-                + (int) Math.round((this.u - .5 + ((x - this.x0) / this.side - .5) / this.zoom) * 2 * this.sheet.reach());
+        return this.sheet.centerX() + (int) Math.round((this.u - .5 + ((x - this.x0) / this.side - .5) / this.zoom) * 2 * this.sheet.reach());
     }
 
     int worldZ(double y) {
-        return this.sheet.centerZ()
-                + (int) Math.round((this.v - .5 + ((y - this.y0) / this.side - .5) / this.zoom) * 2 * this.sheet.reach());
+        return this.sheet.centerZ() + (int) Math.round((this.v - .5 + ((y - this.y0) / this.side - .5) / this.zoom) * 2 * this.sheet.reach());
     }
 
     private void constrain() {
@@ -732,10 +672,7 @@ final class MapWidget {
     }
 
     private int pixel(int coord, int center) {
-        return Math.clamp(
-                (int) Math.floor(this.normal(coord, center) * ContinentCartography.WIDTH),
-                0,
-                ContinentCartography.WIDTH - 1);
+        return Math.clamp((int) Math.floor(this.normal(coord, center) * ContinentCartography.WIDTH), 0, ContinentCartography.WIDTH - 1);
     }
 
     PlaceDetails placeDetails(int x, int z, int hoveredDomain) {
@@ -774,6 +711,43 @@ final class MapWidget {
         if (this.uploaded) {
             this.minecraft.getTextureManager().release(TEXTURE);
             this.uploaded = false;
+        }
+    }
+
+    enum Layer {SECTS, PINS, DOMAIN_NAMES, SECT_NAMES, DIRECTIONS, PLAYER, COUNTIES, COUNTY_NAMES, VILLAGES, ROADS}
+
+    record View(ContinentId id, double u, double v, double zoom) {
+    }
+
+    record Hover(int domain, List<Component> tooltip) {
+    }
+
+    record PlaceDetails(@Nullable Component name, @Nullable Identifier biome, boolean highlighted) {
+    }
+
+    private record Key(long position, int kind) {
+    }
+
+    private record PlacedMarker(AtlasMarker marker, int x, int y, int clearance) implements Comparable<PlacedMarker> {
+        @Override
+        public int compareTo(PlacedMarker other) {
+            int order = Boolean.compare(this.marker.estimated(), other.marker.estimated());
+            if (order != 0) return order;
+            order = Integer.compare(this.priority(), other.priority());
+            return order != 0 ? order : Long.compare(this.marker.root(), other.marker.root());
+        }
+
+        private int priority() {
+            return this.marker.kind() == AtlasMarker.VILLAGE ? 0 : -this.marker.displayKind();
+        }
+    }
+
+    private record Direction(AtlasNeighbor neighbor, int x, int y, float rotation) {
+    }
+
+    private record ScreenFootprint(AtlasMarker marker, FootprintShape shape) {
+        boolean contains(double x, double z) {
+            return this.shape.contains(x, z);
         }
     }
 }

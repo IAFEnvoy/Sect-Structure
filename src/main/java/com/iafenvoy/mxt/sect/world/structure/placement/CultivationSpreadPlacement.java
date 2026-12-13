@@ -21,29 +21,14 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
     private static final double REFERENCE_COUNTY_TO_SECT_RATIO = 1.75;
     private static final double DEFAULT_COUNTY_TO_SECT_RATIO = 2.5;
 
-    private record Grid(int spacing, int separation, RandomSpreadType spread, double ratio, int poissonDistance,
-                        int clusterCells, double clusterChance) {
-        private static final MapCodec<Grid> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
-                Codec.intRange(1, 4096).fieldOf("spacing").forGetter(Grid::spacing),
-                Codec.intRange(0, 4095).fieldOf("separation").forGetter(Grid::separation),
-                RandomSpreadType.CODEC.optionalFieldOf("spread_type", RandomSpreadType.LINEAR).forGetter(Grid::spread),
-                Codec.doubleRange(0, 16).optionalFieldOf("county_to_sect_ratio", DEFAULT_COUNTY_TO_SECT_RATIO).forGetter(Grid::ratio),
-                Codec.intRange(0, 4096).optionalFieldOf("poisson_min_distance", 0).forGetter(Grid::poissonDistance),
-                Codec.intRange(1, 8).optionalFieldOf("cluster_cells", 1).forGetter(Grid::clusterCells),
-                Codec.doubleRange(0, 1).optionalFieldOf("cluster_chance", 1.0).forGetter(Grid::clusterChance)
-        ).apply(i, Grid::new));
-    }
-
     public static final MapCodec<CultivationSpreadPlacement> CODEC = RecordCodecBuilder.<CultivationSpreadPlacement>mapCodec(i ->
-            placementCodec(i).and(Grid.CODEC.forGetter(p -> p.grid)).apply(i, CultivationSpreadPlacement::new)).validate(placement -> placement.grid.spacing > placement.grid.separation
-            ? DataResult.success(placement) : DataResult.error(() -> "Cultivation spread spacing must be greater than separation"));
+            placementCodec(i).and(Grid.CODEC.forGetter(p -> p.grid)).apply(i, CultivationSpreadPlacement::new)
+    ).validate(placement -> placement.grid.spacing > placement.grid.separation ? DataResult.success(placement) : DataResult.error(() -> "Cultivation spread spacing must be greater than separation"));
 
     private final Grid grid;
 
-    private CultivationSpreadPlacement(Vec3i locateOffset, FrequencyReductionMethod reduction, float frequency, int salt,
-                                       Optional<ExclusionZone> exclusion, Grid grid) {
-        super(locateOffset, reduction, frequency, salt, exclusion, scaledSpacing(grid.spacing, grid.separation, grid.ratio),
-                grid.separation, grid.spread);
+    private CultivationSpreadPlacement(Vec3i locateOffset, FrequencyReductionMethod reduction, float frequency, int salt, Optional<ExclusionZone> exclusion, Grid grid) {
+        super(locateOffset, reduction, frequency, salt, exclusion, scaledSpacing(grid.spacing, grid.separation, grid.ratio), grid.separation, grid.spread);
         this.grid = grid;
     }
 
@@ -111,5 +96,18 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
     @Override
     public @NonNull StructurePlacementType<?> type() {
         return SectStructurePlacementTypes.CULTIVATION_SPREAD.get();
+    }
+
+    private record Grid(int spacing, int separation, RandomSpreadType spread, double ratio, int poissonDistance,
+                        int clusterCells, double clusterChance) {
+        private static final MapCodec<Grid> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+                Codec.intRange(1, 4096).fieldOf("spacing").forGetter(Grid::spacing),
+                Codec.intRange(0, 4095).fieldOf("separation").forGetter(Grid::separation),
+                RandomSpreadType.CODEC.optionalFieldOf("spread_type", RandomSpreadType.LINEAR).forGetter(Grid::spread),
+                Codec.doubleRange(0, 16).optionalFieldOf("county_to_sect_ratio", DEFAULT_COUNTY_TO_SECT_RATIO).forGetter(Grid::ratio),
+                Codec.intRange(0, 4096).optionalFieldOf("poisson_min_distance", 0).forGetter(Grid::poissonDistance),
+                Codec.intRange(1, 8).optionalFieldOf("cluster_cells", 1).forGetter(Grid::clusterCells),
+                Codec.doubleRange(0, 1).optionalFieldOf("cluster_chance", 1.0).forGetter(Grid::clusterChance)
+        ).apply(i, Grid::new));
     }
 }

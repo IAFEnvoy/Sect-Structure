@@ -38,15 +38,10 @@ import java.util.*;
 
 public final class CityStructure extends Structure {
     public static final MapCodec<CityStructure> CODEC = JigsawStructure.CODEC.xmap(CityStructure::new, city -> city.jigsaw);
-    private static final Identifier LOT = Sect.id("city_lot");
-    static final Identifier APPROACH = Sect.id("city_approach");
-    private static final Identifier ROAD_END = Sect.id("city_road_end");
-    static final Identifier CENTER = Sect.id("city_center");
-    private static final int APPROACH_HALF_WIDTH = 3;
-    private static final int MAX_CITY_CUT = 16, MAX_CITY_FILL = 14;
-    static final int OUTER_APPROACH_LENGTH = 20;
-    static final int TEMPLATE_APPROACH_LENGTH = 12;
-
+    private static final Identifier LOT = Sect.id("city_lot"), ROAD_END = Sect.id("city_road_end");
+    static final Identifier APPROACH = Sect.id("city_approach"), CENTER = Sect.id("city_center");
+    private static final int APPROACH_HALF_WIDTH = 3, MAX_CITY_CUT = 16, MAX_CITY_FILL = 14;
+    static final int OUTER_APPROACH_LENGTH = 20, TEMPLATE_APPROACH_LENGTH = 12;
     private final JigsawStructure jigsaw;
 
     private CityStructure(JigsawStructure jigsaw) {
@@ -58,17 +53,9 @@ public final class CityStructure extends Structure {
     protected @NonNull Optional<GenerationStub> findGenerationPoint(@NonNull GenerationContext context) {
         if (!(context.chunkGenerator() instanceof CultivationRealmChunkGenerator realm))
             return this.fit(context, null, this.jigsaw.findValidGenerationPoint(context));
-        ChunkGeneratorStructureState state = realm.createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET),
-                context.randomState(), context.seed());
+        ChunkGeneratorStructureState state = realm.createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET), context.randomState(), context.seed());
         CountySiting sites = realm.settlements(context.registryAccess(), state).countySites();
-        return sites.plannedAt(context.registryAccess().lookupOrThrow(Registries.STRUCTURE).wrapAsHolder(this), context.chunkPos())
-                .flatMap(site -> this.fitCounty(context, site, state));
-    }
-
-    public Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site) {
-        ChunkGeneratorStructureState state = context.chunkGenerator().createState(context.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET),
-                context.randomState(), context.seed());
-        return this.fitCounty(context, site, state);
+        return sites.plannedAt(context.registryAccess().lookupOrThrow(Registries.STRUCTURE).wrapAsHolder(this), context.chunkPos()).flatMap(site -> this.fitCounty(context, site, state));
     }
 
     public Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site, ChunkGeneratorStructureState state) {
@@ -79,8 +66,7 @@ public final class CityStructure extends Structure {
             CultivationRealmPlan.Site continent = CultivationRealmTerrain.plan(context.randomState().sampler()).siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
             Holder<Structure> county = CountyRoads.county(context.registryAccess());
             if (continent != null && county != null)
-                roads = CountyRoads.gateBearings(realm.settlements(context.registryAccess(), state).countySites().survey(county, continent),
-                        root.pack(), realm.countyRoadMaxDistance(), realm.countyRoadCandidateLimit());
+                roads = CountyRoads.gateBearings(realm.settlements(context.registryAccess(), state).countySites().survey(county, continent), root.pack(), realm.countyRoadMaxDistance(), realm.countyRoadCandidateLimit());
         }
         for (int attempt = 0; attempt < 3; attempt++) {
             Optional<GenerationStub> fitted = this.fit(context, site, CountyGateOrientation.start(this.jigsaw, anchor, context.chunkPos(), site, roads));
@@ -99,17 +85,14 @@ public final class CityStructure extends Structure {
 
     private static GenerationContext anchorContext(GenerationContext context, BlockPos site) {
         ChunkPos anchor = ChunkPos.containing(site);
-        return anchor.equals(context.chunkPos()) ? context : new GenerationContext(context.registryAccess(),
-                context.chunkGenerator(), context.biomeSource(), context.randomState(), context.structureTemplateManager(),
-                context.seed(), anchor, context.heightAccessor(), context.validBiome());
+        return anchor.equals(context.chunkPos()) ? context : new GenerationContext(context.registryAccess(), context.chunkGenerator(), context.biomeSource(), context.randomState(), context.structureTemplateManager(), context.seed(), anchor, context.heightAccessor(), context.validBiome());
     }
 
     private Optional<GenerationStub> fit(GenerationContext context, @Nullable BlockPos site, Optional<GenerationStub> candidate) {
         if (candidate.isEmpty()) return Optional.empty();
         GenerationStub stub = candidate.get();
         StructurePiecesBuilder assembled = stub.getPiecesBuilder();
-        List<PoolElementStructurePiece> layout = assembled.build().pieces().stream()
-                .filter(PoolElementStructurePiece.class::isInstance).map(PoolElementStructurePiece.class::cast).toList();
+        List<PoolElementStructurePiece> layout = assembled.build().pieces().stream().filter(PoolElementStructurePiece.class::isInstance).map(PoolElementStructurePiece.class::cast).toList();
         if (layout.isEmpty()) return Optional.empty();
 
         PoolElementStructurePiece base = layout.getFirst();
@@ -140,8 +123,7 @@ public final class CityStructure extends Structure {
         if (!withinReferences(context.chunkPos(), overall)) return Optional.empty();
 
         if (site != null) {
-            return baseSockets.stream().filter(socket -> socket.name().equals(CENTER)).findFirst()
-                    .flatMap(center -> fitCounty(context, site, center.info().pos(), layout, footprint, exits, overall));
+            return baseSockets.stream().filter(socket -> socket.name().equals(CENTER)).findFirst().flatMap(center -> fitCounty(context, site, center.info().pos(), layout, footprint, exits, overall));
         }
         if (!SectStructureSpacing.clearCity(context, footprint)
                 || !SectStructureSpacing.clearOfLocalSects(context, overall, SectStructureSpacing.COUNTY_SECT_BUFFER)
@@ -151,9 +133,9 @@ public final class CityStructure extends Structure {
         int deck = base.getPosition().getY() + LargeSectStructure.DECK_HEIGHT;
         int low = context.heightAccessor().getMinY() - overall.minY();
         int high = context.heightAccessor().getMaxY() - overall.maxY();
-        for (BoundingBox box : footprint) {
+        for (BoundingBox box : footprint)
             // Check the corners and interior on a coarse grid before surveying every column.
-            for (int stride : new int[]{8, 1}) {
+            for (int stride : new int[]{8, 1})
                 for (int x = box.minX(); ; x = Math.min(x + stride, box.maxX())) {
                     for (int z = box.minZ(); ; z = Math.min(z + stride, box.maxZ())) {
                         if (terrain.waterDepth(x, z) > 0) return Optional.empty();
@@ -165,8 +147,6 @@ public final class CityStructure extends Structure {
                     }
                     if (x == box.maxX()) break;
                 }
-            }
-        }
 
         int preferred = Math.clamp(terrain.solidAt(stub.position().getX(), stub.position().getZ()) - deck, low, high);
         for (int delta = 0; delta <= Math.max(preferred - low, high - preferred); delta++) {
@@ -178,20 +158,17 @@ public final class CityStructure extends Structure {
                 BoundingBox occupied = BoundingBox.encapsulatingBoxes(footprint).orElseThrow();
                 if (!SectStructureSpacing.clearCity(context, footprint) || !LargeSectStructure.clearOfDistricts(context, occupied))
                     return Optional.empty();
-                return Optional.of(assemble(stub.position().above(shift), layout,
-                        footprint.subList(0, 1 + approaches.size()), roads, shift, null));
+                return Optional.of(assemble(stub.position().above(shift), layout, footprint.subList(0, 1 + approaches.size()), roads, shift, null));
             }
         }
         return Optional.empty();
     }
 
-    private static Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site, BlockPos center,
-                                                      List<PoolElementStructurePiece> layout, List<BoundingBox> footprint,
-                                                      List<JigsawBlockInfo> exits, BoundingBox overall) {
+    private static Optional<GenerationStub> fitCounty(GenerationContext context, BlockPos site, BlockPos center, List<PoolElementStructurePiece> layout, List<BoundingBox> footprint, List<JigsawBlockInfo> exits, BoundingBox overall) {
         if (center.getX() != site.getX() || center.getZ() != site.getZ()) return Optional.empty();
         int shift = site.getY() - center.getY();
-        if (overall.minY() + shift < context.heightAccessor().getMinY() ||
-                overall.maxY() + shift > context.heightAccessor().getMaxY()) return Optional.empty();
+        if (overall.minY() + shift < context.heightAccessor().getMinY() || overall.maxY() + shift > context.heightAccessor().getMaxY())
+            return Optional.empty();
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         int maxBridge = ((CultivationRealmChunkGenerator) context.chunkGenerator()).countyBridgeMaxLength();
         List<SectStairway.Route> roads = exits.stream().map(exit -> {
@@ -216,8 +193,7 @@ public final class CityStructure extends Structure {
                 && Math.floorDiv(bounds.minZ(), 16) >= root.z() - 8 && Math.floorDiv(bounds.maxZ(), 16) <= root.z() + 8;
     }
 
-    private static Optional<SectStairway.Route> gradeExit(GenerationContext context, SectTerrain.Ground terrain,
-                                                          JigsawBlockInfo exit, int shift) {
+    private static Optional<SectStairway.Route> gradeExit(GenerationContext context, SectTerrain.Ground terrain, JigsawBlockInfo exit, int shift) {
         Direction direction = facing(exit);
         BlockPos first = exit.info().pos().above(shift).relative(direction);
         BlockPos last = first.relative(direction, OUTER_APPROACH_LENGTH - 1);
@@ -234,28 +210,24 @@ public final class CityStructure extends Structure {
         return SectStairway.connect(List.of(first, last.atY(height)), terrain, pos -> SectStairway.canReach(context.chunkPos(), pos));
     }
 
-    private static GenerationStub assemble(BlockPos position, List<PoolElementStructurePiece> layout, List<BoundingBox> footprint,
-                                           List<SectStairway.Route> roads, int shift, @Nullable ChunkPos root) {
+    private static GenerationStub assemble(BlockPos position, List<PoolElementStructurePiece> layout, List<BoundingBox> footprint, List<SectStairway.Route> roads, int shift, @Nullable ChunkPos root) {
         StructurePiecesBuilder result = new StructurePiecesBuilder();
         if (root != null)
             result.addPiece(SectTerraceEdge.county(footprint.getFirst().moved(0, shift, 0), position.getY() - 1, root));
         for (BoundingBox box : footprint) {
             BoundingBox moved = box.moved(0, shift, 0);
-            result.addPiece(root != null ? SectGroundPiece.county(moved, CountySiting.MAX_CUT)
-                    : new SectGroundPiece(moved, false, Direction.Axis.Z));
+            result.addPiece(root != null ? SectGroundPiece.county(moved, CountySiting.MAX_CUT) : new SectGroundPiece(moved, false, Direction.Axis.Z));
         }
         for (PoolElementStructurePiece piece : layout) {
             piece.move(0, shift, 0);
             result.addPiece(piece);
         }
-        roads.forEach(road -> result.addPiece(root != null ? SectStairway.countyApproachPiece(road, CountySiting.MAX_CUT)
-                : new SectStairway(road.surface())));
+        roads.forEach(road -> result.addPiece(root != null ? SectStairway.countyApproachPiece(road, CountySiting.MAX_CUT) : new SectStairway(road.surface())));
         return new GenerationStub(position, Either.right(result));
     }
 
     static List<JigsawBlockInfo> sockets(GenerationContext context, PoolElementStructurePiece piece) {
-        return piece.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), piece.getPosition(),
-                piece.getRotation(), RandomSource.create(0));
+        return piece.getElement().getShuffledJigsawBlocks(context.structureTemplateManager(), piece.getPosition(), piece.getRotation(), RandomSource.create(0));
     }
 
     static Direction facing(JigsawBlockInfo socket) {

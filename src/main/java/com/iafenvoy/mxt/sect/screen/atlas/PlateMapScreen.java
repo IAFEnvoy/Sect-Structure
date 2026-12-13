@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasNeighbor;
@@ -44,14 +44,12 @@ public final class PlateMapScreen extends Screen {
         this.left = (this.width - this.side) / 2;
         this.top = (this.height - this.side) / 2 - 11;
         int buttons = this.top + this.side + 19, mid = this.width / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> this.zoomAt(.5, .5, 1 / 1.5))
-                .bounds(mid - 70, buttons, 20, 20).tooltip(Tooltip.create(Component.translatable("plate_map.sect.zoom_out"))).build());
-        this.addRenderableWidget(Button.builder(tr("overview"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("-"), _ -> this.zoomAt(.5, .5, 1 / 1.5)).bounds(mid - 70, buttons, 20, 20).tooltip(Tooltip.create(Component.translatable("plate_map.sect.zoom_out"))).build());
+        this.addRenderableWidget(Button.builder(tr("overview"), _ -> {
             this.zoom = 1;
             this.u = this.v = .5;
         }).bounds(mid - 46, buttons, 92, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> this.zoomAt(.5, .5, 1.5))
-                .bounds(mid + 50, buttons, 20, 20).tooltip(Tooltip.create(Component.translatable("plate_map.sect.zoom_in"))).build());
+        this.addRenderableWidget(Button.builder(Component.literal("+"), _ -> this.zoomAt(.5, .5, 1.5)).bounds(mid + 50, buttons, 20, 20).tooltip(Tooltip.create(Component.translatable("plate_map.sect.zoom_in"))).build());
         if (this.uploaded) return;
         int size = PlateCartography.SIZE;
         NativeImage image = new NativeImage(size, size, false);
@@ -82,15 +80,14 @@ public final class PlateMapScreen extends Screen {
         g.text(this.font, this.title, this.left, this.top - 14, INK, false);
         g.text(this.font, "N", right - this.font.width("N"), this.top - 14, INK, false);
         double half = .5 / this.zoom;
-        g.blit(MAP, this.left, this.top, right, bottom, (float) (this.u - half), (float) (this.u + half),
-                (float) (this.v - half), (float) (this.v + half));
+        g.blit(MAP, this.left, this.top, right, bottom, (float) (this.u - half), (float) (this.u + half), (float) (this.v - half), (float) (this.v + half));
         g.outline(this.left - 1, this.top - 1, this.side + 2, this.side + 2, BORDER);
         g.enableScissor(this.left, this.top, right, bottom);
         for (PlateCartography.Edge edge : this.chart.edges()) {
             int x = this.screenX(edge.fromX()), z = this.screenZ(edge.fromZ());
             int dx = this.screenX(edge.toX()) - x, dz = this.screenZ(edge.toZ()) - z;
-            if (Math.max(x, x + dx) < this.left || Math.min(x, x + dx) >= right
-                    || Math.max(z, z + dz) < this.top || Math.min(z, z + dz) >= bottom) continue;
+            if (Math.max(x, x + dx) < this.left || Math.min(x, x + dx) >= right || Math.max(z, z + dz) < this.top || Math.min(z, z + dz) >= bottom)
+                continue;
             Matrix3x2fStack pose = g.pose();
             pose.pushMatrix();
             pose.translate(x + .5f, z + .5f).rotate((float) Math.atan2(dz, dx));
@@ -148,12 +145,6 @@ public final class PlateMapScreen extends Screen {
             MutableComponent location = Component.translatable("plate_map.sect.origin", this.chart.centerX() + hover.dx(), this.chart.centerZ() + hover.dz());
             g.setTooltipForNextFrame(this.font, List.of(Component.literal(hover.name().localized(language)), location),
                     Optional.empty(), mx, my, null);
-        }
-    }
-
-    private record Label(int x, int z, int width, String text) {
-        boolean intersects(Label other) {
-            return this.x <= other.x + other.width + 2 && other.x <= this.x + this.width + 2 && Math.abs(this.z - other.z) < 11;
         }
     }
 
@@ -230,5 +221,11 @@ public final class PlateMapScreen extends Screen {
 
     private static Component tr(String key) {
         return Component.translatable("plate_map.sect." + key);
+    }
+
+    private record Label(int x, int z, int width, String text) {
+        boolean intersects(Label other) {
+            return this.x <= other.x + other.width + 2 && other.x <= this.x + this.width + 2 && Math.abs(this.z - other.z) < 11;
+        }
     }
 }

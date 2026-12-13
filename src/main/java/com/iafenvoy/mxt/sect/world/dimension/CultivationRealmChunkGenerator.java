@@ -223,8 +223,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     }
 
     private void createStarts(RegistryAccess registries, ChunkGeneratorStructureState state, StructureManager structures, ChunkAccess chunk, StructureTemplateManager templates, ResourceKey<Level> dimension) {
-        if (!SharedConstants.DEBUG_DISABLE_STRUCTURES
-                && CultivationSiting.permitsNaturalStructure(state.getLevelSeed(), chunk.getPos(), CultivationRealmTerrain.plan(state.randomState().sampler())))
+        if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && CultivationSiting.permitsNaturalStructure(state.getLevelSeed(), chunk.getPos(), CultivationRealmTerrain.plan(state.randomState().sampler())))
             super.createStructures(registries, this.vanillaStructureState(state), structures, chunk, templates, dimension);
         if (!SharedConstants.DEBUG_DISABLE_STRUCTURES && structures.shouldGenerateStructures())
             this.settlements(registries, state).generate(chunk, templates);
@@ -292,14 +291,12 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     }
 
     @Override
-    public @NonNull CompletableFuture<ChunkAccess> fillFromNoise(@NonNull Blender blender, @NonNull RandomState random,
-                                                                 @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
+    public @NonNull CompletableFuture<ChunkAccess> fillFromNoise(@NonNull Blender blender, @NonNull RandomState random, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
         return this.generatingAsync(chunk, () -> super.fillFromNoise(blender, random, structures, chunk));
     }
 
     @Override
-    public @NonNull CompletableFuture<ChunkAccess> createBiomes(@NonNull RandomState random, @NonNull Blender blender,
-                                                                @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
+    public @NonNull CompletableFuture<ChunkAccess> createBiomes(@NonNull RandomState random, @NonNull Blender blender, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
         return this.generatingAsync(chunk, () -> super.createBiomes(random, blender, structures, chunk));
     }
 
@@ -326,25 +323,17 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     protected @NonNull NoiseChunk createNoiseChunk(@NonNull ChunkAccess chunk, @NonNull StructureManager structures, @NonNull Blender blender, @NonNull RandomState random) {
         NoiseSettings noise = this.generatorSettings().value().noiseSettings().clampToHeightAccessor(chunk);
         ChunkPos pos = chunk.getPos();
-        return new CultivationNoiseChunk(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise,
-                Beardifier.forStructuresInChunk(structures, pos), this.generatorSettings().value(), this.globalFluidPicker.get(),
-                blender, SectHeightMap.collect(chunk, structures));
+        return new CultivationNoiseChunk(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise, Beardifier.forStructuresInChunk(structures, pos), this.generatorSettings().value(), this.globalFluidPicker.get(), blender, SectHeightMap.collect(chunk, structures));
     }
 
     public NoiseChunk terrainSampler(int cells, RandomState random, int x, int z, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, Blender blender) {
         return new CultivationNoiseChunk(cells, random, x, z, noise, beardifier, this.generatorSettings().value(), this.globalFluidPicker.get(), blender);
     }
 
-    @FunctionalInterface
-    public interface PlanningColumn {
-        void accept(int x, int z, int surface, int water, float erosion, boolean highland);
-    }
-
     /**
      * Two-dimensional seeded terrain and planned water. No density-column scan, aquifer, or level access.
      */
-    public void samplePlanningGrid(RandomState random, int originX, int originZ, int countX, int countZ, int step,
-                                   PlanningColumn output) {
+    public void samplePlanningGrid(RandomState random, int originX, int originZ, int countX, int countZ, int step, PlanningColumn output) {
         CultivationRealmPlan terrain = CultivationRealmTerrain.plan(random.sampler());
         CultivationRealmPlan.ColumnSurvey columns = terrain.columnSurvey(terrain.siteAt(originX + countX / 2 * step, originZ + countZ / 2 * step));
         DensityFunction erosionNoise = random.sampler().erosion();
@@ -457,6 +446,11 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
         else result.add("Cultivation " + (column.island() ? "island" : "sea"));
         CultivationRealmPlan.Site plate = site != null ? site : plan.plateAt(pos.getX(), pos.getZ());
         if (plate != null) result.add("Cultivation plate (" + plate.gridX() + ", " + plate.gridZ() + ")");
+    }
+
+    @FunctionalInterface
+    public interface PlanningColumn {
+        void accept(int x, int z, int surface, int water, float erosion, boolean highland);
     }
 
     private record Settlements(RegistryAccess registries, ChunkGeneratorStructureState state,

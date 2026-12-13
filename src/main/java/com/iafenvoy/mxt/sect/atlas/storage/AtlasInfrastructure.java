@@ -10,6 +10,8 @@ import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import it.unimi.dsi.fastutil.ints.Int2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -30,31 +32,6 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 import java.util.*;
 
 public final class AtlasInfrastructure extends SavedData {
-    public record Village(BlockPos position, AtlasFootprint bounds) {
-        private static final Codec<Village> CODEC = RecordCodecBuilder.create(i -> i.group(
-                BlockPos.CODEC.fieldOf("position").forGetter(Village::position),
-                AtlasFootprint.CODEC.fieldOf("bounds").forGetter(Village::bounds)
-        ).apply(i, Village::new));
-    }
-
-    public record Reading(long root, Optional<BlockPos> county, List<AtlasRoad> roads,
-                          Optional<AtlasFootprint> footprint, Optional<Village> village) {
-        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.LONG.fieldOf("root").forGetter(Reading::root), BlockPos.CODEC.optionalFieldOf("county").forGetter(Reading::county),
-                AtlasRoad.CODEC.listOf().fieldOf("roads").forGetter(Reading::roads),
-                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Reading::footprint),
-                Village.CODEC.optionalFieldOf("village").forGetter(Reading::village)
-        ).apply(i, Reading::new));
-
-        public Optional<AtlasMarker> marker(AtlasNameRules names, long seed, Identifier dimension) {
-            return this.county.map(pos -> AtlasMarker.county(pos, this.root, names.county(seed, dimension, ChunkPos.unpack(this.root)), false, this.footprint));
-        }
-
-        public Optional<AtlasMarker> villageMarker(AtlasNameRules names, long seed, Identifier dimension) {
-            return this.village.map(value -> AtlasMarker.village(this.root, value.position(), value.bounds(), names.village(seed, dimension, ChunkPos.unpack(this.root))));
-        }
-    }
-
     private static final Codec<AtlasInfrastructure> CODEC = Reading.CODEC.listOf().xmap(AtlasInfrastructure::new, data -> List.copyOf(data.readings.values()));
     private final Map<Long, Reading> readings = new TreeMap<>();
 
@@ -84,7 +61,7 @@ public final class AtlasInfrastructure extends SavedData {
         Optional<BlockPos> county = Optional.empty();
         Optional<AtlasFootprint> footprint = Optional.empty();
         Optional<Village> village = Optional.empty();
-        List<AtlasRoad> roads = new ArrayList<>();
+        List<AtlasRoad> roads = new LinkedList<>();
         Registry<Structure> structures = registries.lookupOrThrow(Registries.STRUCTURE);
         for (StructureStart start : chunk.getAllStarts().values()) {
             if (!start.isValid()) continue;
@@ -105,21 +82,18 @@ public final class AtlasInfrastructure extends SavedData {
                         for (JigsawBlockInfo gate : sockets) {
                             if (!gate.name().equals(Sect.id("city_gate_exit"))) continue;
                             Direction across = JigsawBlock.getFrontFacing(gate.info().state()).getClockWise();
-                            roads.add(AtlasRoad.of(BoundingBox.fromCorners(center.get().info().pos().relative(across, 3),
-                                    gate.info().pos().relative(across, -3))));
+                            roads.add(AtlasRoad.of(BoundingBox.fromCorners(center.get().info().pos().relative(across, 3), gate.info().pos().relative(across, -3))));
                         }
-                    } else if (sockets.stream().anyMatch(socket -> socket.name().equals(Sect.id("city_road_end")))) {
+                    } else if (sockets.stream().anyMatch(socket -> socket.name().equals(Sect.id("city_road_end"))))
                         roads.add(AtlasRoad.of(piece.getBoundingBox()));
-                    }
                 }
             }
         }
-        return county.isEmpty() && village.isEmpty() && roads.isEmpty() ? Optional.empty() : Optional.of(new Reading(chunk.getPos().pack(), county,
-                roads.stream().distinct().sorted().toList(), footprint, village));
+        return county.isEmpty() && village.isEmpty() && roads.isEmpty() ? Optional.empty() : Optional.of(new Reading(chunk.getPos().pack(), county, roads.stream().distinct().sorted().toList(), footprint, village));
     }
 
     private static void addStairway(List<AtlasRoad> roads, SectStairway stairs) {
-        Map<Integer, NavigableSet<Integer>> rows = new TreeMap<>();
+        Int2ObjectMap<NavigableSet<Integer>> rows = new Int2ObjectLinkedOpenHashMap<>();
         stairs.forEachTread(pos -> rows.computeIfAbsent(pos.getZ(), _ -> new TreeSet<>()).add(pos.getX()));
         rows.forEach((z, xs) -> {
             int first = xs.getFirst(), last = first;
@@ -132,5 +106,30 @@ public final class AtlasInfrastructure extends SavedData {
             }
             roads.add(new AtlasRoad(first, z, last, z));
         });
+    }
+
+    public record Village(BlockPos position, AtlasFootprint bounds) {
+        private static final Codec<Village> CODEC = RecordCodecBuilder.create(i -> i.group(
+                BlockPos.CODEC.fieldOf("position").forGetter(Village::position),
+                AtlasFootprint.CODEC.fieldOf("bounds").forGetter(Village::bounds)
+        ).apply(i, Village::new));
+    }
+
+    public record Reading(long root, Optional<BlockPos> county, List<AtlasRoad> roads,
+                          Optional<AtlasFootprint> footprint, Optional<Village> village) {
+        private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.LONG.fieldOf("root").forGetter(Reading::root), BlockPos.CODEC.optionalFieldOf("county").forGetter(Reading::county),
+                AtlasRoad.CODEC.listOf().fieldOf("roads").forGetter(Reading::roads),
+                AtlasFootprint.CODEC.optionalFieldOf("footprint").forGetter(Reading::footprint),
+                Village.CODEC.optionalFieldOf("village").forGetter(Reading::village)
+        ).apply(i, Reading::new));
+
+        public Optional<AtlasMarker> marker(AtlasNameRules names, long seed, Identifier dimension) {
+            return this.county.map(pos -> AtlasMarker.county(pos, this.root, names.county(seed, dimension, ChunkPos.unpack(this.root)), false, this.footprint));
+        }
+
+        public Optional<AtlasMarker> villageMarker(AtlasNameRules names, long seed, Identifier dimension) {
+            return this.village.map(value -> AtlasMarker.village(this.root, value.position(), value.bounds(), names.village(seed, dimension, ChunkPos.unpack(this.root))));
+        }
     }
 }

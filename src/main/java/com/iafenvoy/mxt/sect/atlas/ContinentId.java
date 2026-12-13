@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmSettings;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.mojang.serialization.Codec;
@@ -17,7 +18,6 @@ import net.minecraft.world.level.Level;
  * Dimension and coordinates in the continent placement grid, independent of the player's location.
  */
 public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension) {
-    public static final ResourceKey<Level> DEFAULT_DIMENSION = ResourceKey.create(Registries.DIMENSION, Sect.id("cultivation"));
     private static final int CURRENT_LAYOUT = 1;
     private static final int MAX_GRID = Math.ceilDiv(Level.MAX_LEVEL_SIZE, CultivationRealmSettings.MIN_CONTINENT_SPACING);
     private static final Codec<Integer> COORD = Codec.intRange(-MAX_GRID, MAX_GRID);
@@ -27,7 +27,7 @@ public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension
             Codec.intRange(CURRENT_LAYOUT, CURRENT_LAYOUT).fieldOf("layout").forGetter(ContinentId::layout),
             Level.RESOURCE_KEY_CODEC.fieldOf("dimension").forGetter(ContinentId::dimension)
     ).apply(i, ContinentId::new));
-    public static final StreamCodec<ByteBuf, ContinentId> STREAM = StreamCodec.composite(
+    public static final StreamCodec<ByteBuf, ContinentId> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.INT, ContinentId::x,
             ByteBufCodecs.INT, ContinentId::z,
             ByteBufCodecs.VAR_INT, ContinentId::layout,
@@ -35,7 +35,7 @@ public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension
             ContinentId::new);
 
     public ContinentId(int x, int z) {
-        this(x, z, DEFAULT_DIMENSION);
+        this(x, z, SectResourceKeys.CULTIVATION_DIMENSION);
     }
 
     public ContinentId(int x, int z, ResourceKey<Level> dimension) {
@@ -43,7 +43,7 @@ public record ContinentId(int x, int z, int layout, ResourceKey<Level> dimension
     }
 
     public static ContinentId of(CultivationRealmPlan.Site site) {
-        return of(site, DEFAULT_DIMENSION);
+        return of(site, SectResourceKeys.CULTIVATION_DIMENSION);
     }
 
     public static ContinentId of(CultivationRealmPlan.Site site, ResourceKey<Level> dimension) {

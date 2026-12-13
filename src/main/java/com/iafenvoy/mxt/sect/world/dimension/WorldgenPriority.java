@@ -13,22 +13,8 @@ import java.util.concurrent.locks.LockSupport;
 public final class WorldgenPriority {
     private static final ScopedValue<Survey> SURVEY = ScopedValue.newInstance();
 
-    private static final class Survey {
-        final WorldgenPriority owner;
-        long resume;
-
-        Survey(WorldgenPriority owner) {
-            this.owner = owner;
-        }
-    }
-
     private static final int SHIFT = 4; // 16 x 16 chunks; include the adjacent cells at a boundary.
     private final ConcurrentMap<Long, Integer> active = new ConcurrentHashMap<>();
-
-    public interface Work extends AutoCloseable {
-        @Override
-        void close();
-    }
 
     public Work generating(ChunkPos chunk) {
         long key = ChunkPos.pack(chunk.x() >> SHIFT, chunk.z() >> SHIFT);
@@ -73,6 +59,20 @@ public final class WorldgenPriority {
             survey.resume = System.nanoTime() + 2_000_000L;
         }
         if (Thread.currentThread().isInterrupted()) throw new CancellationException("Atlas survey stopped");
+    }
+
+    private static final class Survey {
+        final WorldgenPriority owner;
+        long resume;
+
+        Survey(WorldgenPriority owner) {
+            this.owner = owner;
+        }
+    }
+
+    public interface Work extends AutoCloseable {
+        @Override
+        void close();
     }
 
     /**

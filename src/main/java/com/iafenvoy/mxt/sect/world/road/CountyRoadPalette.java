@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.road;
 
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;

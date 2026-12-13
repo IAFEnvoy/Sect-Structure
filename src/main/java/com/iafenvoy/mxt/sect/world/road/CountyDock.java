@@ -21,21 +21,6 @@ public final class CountyDock {
     private CountyDock() {
     }
 
-    public record Layout(BlockPos landing, BlockPos end, List<SectStairway.Tread> treads, List<Boat> boats) {
-    }
-
-    public record Boat(BlockPos water, int yaw) {
-        void place(WorldGenLevel level) {
-            FluidState fluid = level.getFluidState(this.water);
-            if (!fluid.is(FluidTags.WATER) || !level.isEmptyBlock(this.water.above())) return;
-            net.minecraft.world.entity.vehicle.boat.Boat boat = EntityType.SPRUCE_BOAT.create(level.getLevel(), EntitySpawnReason.STRUCTURE);
-            if (boat == null) return;
-            double y = this.water.getY() + fluid.getHeight(level, this.water) - .10;
-            boat.snapTo(this.water.getX() + .5, y, this.water.getZ() + .5, this.yaw, 0);
-            if (level.noCollision(boat, boat.getBoundingBox())) level.addFreshEntity(boat);
-        }
-    }
-
     public static Optional<Layout> fit(BlockPos bank, Direction out, int reach, Ground terrain, Predicate<BlockPos> clear, long seed) {
         BlockPos firstWater = bank.relative(out);
         if (terrain.waterDepth(firstWater.getX(), firstWater.getZ()) == 0) return Optional.empty();
@@ -111,5 +96,20 @@ public final class CountyDock {
                     return false;
             }
         return true;
+    }
+
+    public record Layout(BlockPos landing, BlockPos end, List<SectStairway.Tread> treads, List<Boat> boats) {
+    }
+
+    public record Boat(BlockPos water, int yaw) {
+        void place(WorldGenLevel level) {
+            FluidState fluid = level.getFluidState(this.water);
+            if (!fluid.is(FluidTags.WATER) || !level.isEmptyBlock(this.water.above())) return;
+            net.minecraft.world.entity.vehicle.boat.Boat boat = EntityType.SPRUCE_BOAT.create(level.getLevel(), EntitySpawnReason.STRUCTURE);
+            if (boat == null) return;
+            double y = this.water.getY() + fluid.getHeight(level, this.water) - .10;
+            boat.snapTo(this.water.getX() + .5, y, this.water.getZ() + .5, this.yaw, 0);
+            if (level.noCollision(boat, boat.getBoundingBox())) level.addFreshEntity(boat);
+        }
     }
 }

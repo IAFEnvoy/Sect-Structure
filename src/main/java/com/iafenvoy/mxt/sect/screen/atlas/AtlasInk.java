@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.mojang.blaze3d.platform.NativeImage;
 
@@ -23,13 +23,11 @@ final class AtlasInk {
                 byte owner = cells[at];
                 if (owner < FIRST_DOMAIN) continue;
                 byte west = cells[at - 2], east = cells[at + 2], north = cells[at - row], south = cells[at + row];
-                if (west < FIRST_DOMAIN || east < FIRST_DOMAIN || north < FIRST_DOMAIN || south < FIRST_DOMAIN
-                        || west == owner || east == owner || north == owner || south == owner) continue;
-                int neighbor = west == east || west == north || west == south ? at - 2
-                        : east == north || east == south ? at + 2 : at - row;
+                if (west < FIRST_DOMAIN || east < FIRST_DOMAIN || north < FIRST_DOMAIN || south < FIRST_DOMAIN || west == owner || east == owner || north == owner || south == owner)
+                    continue;
+                int neighbor = west == east || west == north || west == south ? at - 2 : east == north || east == south ? at + 2 : at - row;
                 byte surrounding = cells[neighbor];
-                int shares = (west == surrounding ? 1 : 0) + (east == surrounding ? 1 : 0)
-                        + (north == surrounding ? 1 : 0) + (south == surrounding ? 1 : 0);
+                int shares = (west == surrounding ? 1 : 0) + (east == surrounding ? 1 : 0) + (north == surrounding ? 1 : 0) + (south == surrounding ? 1 : 0);
                 if (shares < 3 || !canMergeDomainPixel(cells, x, z, owner, surrounding, shares == 3)) continue;
                 if (display == cells) display = cells.clone();
                 display[at] = surrounding;
@@ -57,8 +55,7 @@ final class AtlasInk {
 
     private static boolean hasEdgeNeighbor(byte[] cells, int x, int z, byte owner) {
         int at = 2 * (z * WIDTH + x), row = 2 * WIDTH;
-        return (x > 0 && cells[at - 2] == owner) || (x + 1 < WIDTH && cells[at + 2] == owner)
-                || (z > 0 && cells[at - row] == owner) || (z + 1 < WIDTH && cells[at + row] == owner);
+        return (x > 0 && cells[at - 2] == owner) || (x + 1 < WIDTH && cells[at + 2] == owner) || (z > 0 && cells[at - row] == owner) || (z + 1 < WIDTH && cells[at + row] == owner);
     }
 
     static NativeImage paint(byte[] cells, long seed) {

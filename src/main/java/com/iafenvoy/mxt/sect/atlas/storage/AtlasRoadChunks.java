@@ -5,6 +5,7 @@ import com.iafenvoy.mxt.sect.network.payload.AtlasRoadChunksS2CPayload;
 import com.mojang.serialization.Codec;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
@@ -17,8 +18,9 @@ import java.util.stream.LongStream;
  * Records full chunks, including those with no road structure to report.
  */
 public final class AtlasRoadChunks extends SavedData {
+    //FIXME
     private static final Codec<AtlasRoadChunks> CODEC = Codec.LONG_STREAM.xmap(packed -> new AtlasRoadChunks(packed.toArray()), survey -> LongStream.of(survey.chunks.toLongArray()));
-    private final LongOpenHashSet chunks;
+    private final LongSet chunks;
 
     private AtlasRoadChunks(long... chunks) {
         this.chunks = new LongOpenHashSet(chunks);

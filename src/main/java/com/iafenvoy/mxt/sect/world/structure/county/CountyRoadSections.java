@@ -37,41 +37,6 @@ final class CountyRoadSections {
     private CountyRoadSections() {
     }
 
-    record Village(ChunkPos root, List<StructurePiece> pieces, BoundingBox bounds) {
-    }
-
-    record Section(List<BlockPos> guide, long county, long destination, @Nullable BlockPos firstApproach,
-                   @Nullable BlockPos lastApproach, @Nullable Direction firstJoint, @Nullable Direction lastJoint,
-                   BoundingBox search, List<Village> villages) {
-        boolean affects(ChunkPos chunk) {
-            return this.intersects(chunk.getMinBlockX(), chunk.getMinBlockZ(), chunk.getMaxBlockX(), chunk.getMaxBlockZ());
-        }
-
-        boolean intersects(int minX, int minZ, int maxX, int maxZ) {
-            if (!this.search.intersects(minX, minZ, maxX, maxZ)) return false;
-            if (this.firstApproach != null || this.lastApproach != null) return true;
-            for (int i = 1; i < this.guide.size(); i++) {
-                if (CountyRoads.intersects(this.guide.get(i - 1), this.guide.get(i), minX - DETOUR, minZ - DETOUR, maxX + DETOUR, maxZ + DETOUR))
-                    return true;
-            }
-            return false;
-        }
-
-        double distanceTo(BlockPos point) {
-            double nearest = Double.POSITIVE_INFINITY;
-            for (int i = 1; i < this.guide.size(); i++) {
-                BlockPos from = this.guide.get(i - 1), to = this.guide.get(i);
-                double dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
-                double x = point.getX() - from.getX(), z = point.getZ() - from.getZ();
-                double length = dx * dx + dz * dz;
-                if (length == 0) continue;
-                double fraction = Math.clamp((x * dx + z * dz) / length, 0, 1);
-                nearest = Math.min(nearest, Math.hypot(x - fraction * dx, z - fraction * dz));
-            }
-            return nearest;
-        }
-    }
-
     static List<Section> divide(CountyRoads.Link link, CultivationRealmPlan geography, Structure.GenerationContext context,
                                 ChunkGeneratorStructureState state) {
         List<BlockPos> rough = link.points();
@@ -472,5 +437,40 @@ final class CountyRoadSections {
     private static BlockPos between(BlockPos from, BlockPos to, double fraction) {
         return new BlockPos(from.getX() + (int) Math.round((to.getX() - from.getX()) * fraction), 0,
                 from.getZ() + (int) Math.round((to.getZ() - from.getZ()) * fraction));
+    }
+
+    record Village(ChunkPos root, List<StructurePiece> pieces, BoundingBox bounds) {
+    }
+
+    record Section(List<BlockPos> guide, long county, long destination, @Nullable BlockPos firstApproach,
+                   @Nullable BlockPos lastApproach, @Nullable Direction firstJoint, @Nullable Direction lastJoint,
+                   BoundingBox search, List<Village> villages) {
+        boolean affects(ChunkPos chunk) {
+            return this.intersects(chunk.getMinBlockX(), chunk.getMinBlockZ(), chunk.getMaxBlockX(), chunk.getMaxBlockZ());
+        }
+
+        boolean intersects(int minX, int minZ, int maxX, int maxZ) {
+            if (!this.search.intersects(minX, minZ, maxX, maxZ)) return false;
+            if (this.firstApproach != null || this.lastApproach != null) return true;
+            for (int i = 1; i < this.guide.size(); i++) {
+                if (CountyRoads.intersects(this.guide.get(i - 1), this.guide.get(i), minX - DETOUR, minZ - DETOUR, maxX + DETOUR, maxZ + DETOUR))
+                    return true;
+            }
+            return false;
+        }
+
+        double distanceTo(BlockPos point) {
+            double nearest = Double.POSITIVE_INFINITY;
+            for (int i = 1; i < this.guide.size(); i++) {
+                BlockPos from = this.guide.get(i - 1), to = this.guide.get(i);
+                double dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
+                double x = point.getX() - from.getX(), z = point.getZ() - from.getZ();
+                double length = dx * dx + dz * dz;
+                if (length == 0) continue;
+                double fraction = Math.clamp((x * dx + z * dz) / length, 0, 1);
+                nearest = Math.min(nearest, Math.hypot(x - fraction * dx, z - fraction * dz));
+            }
+            return nearest;
+        }
     }
 }

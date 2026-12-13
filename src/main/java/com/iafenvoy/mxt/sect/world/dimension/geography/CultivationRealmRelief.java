@@ -31,8 +31,7 @@ final class CultivationRealmRelief {
         double spur = at(this.shoulders, x + warpZ, z - warpX, 335);
         double folds = Math.abs(at(this.gullies, x - warpX, z + warpZ, 208));
         // Narrow ravines cut through the highland shoulders, with gentler banks toward the foothills.
-        double incision = 24 * (1 - CultivationRealmPlan.smooth(folds / .48))
-                + (ravines ? 25 * (1 - CultivationRealmPlan.smooth(folds / .21)) : 0);
+        double incision = 24 * (1 - CultivationRealmPlan.smooth(folds / .48)) + (ravines ? 25 * (1 - CultivationRealmPlan.smooth(folds / .21)) : 0);
         double lowland = 19 + 11 * broad + 4 * rolling + (1 + 2 * upland) * fine + .35 * grain;
         double mountainDetail = mountain * (28 * spur + (ravines ? 13 : 7) * fine + (ravines ? 3.5 : 1.5) * grain - incision);
         double dunes = desertWeight == 0 ? 0 : Math.max(0, 4.5 + 2.6 * at(this.hills, x + 16 * fine, z, 112) + .8 * grain);
@@ -77,8 +76,7 @@ final class CultivationRealmRelief {
 
     double frostEdge(int x, int z, double climateHeight, double frost) {
         if (frost <= 0 || frost >= 1) return frost;
-        return frost + .21 * at(this.gullies, x, z, 118) + .11 * at(this.shoulders, x, z, 47)
-                + Math.clamp((climateHeight - 105) / 180, -.16, .20);
+        return frost + .21 * at(this.gullies, x, z, 118) + .11 * at(this.shoulders, x, z, 47) + Math.clamp((climateHeight - 105) / 180, -.16, .20);
     }
 
     boolean bambooPatch(int x, int z) {

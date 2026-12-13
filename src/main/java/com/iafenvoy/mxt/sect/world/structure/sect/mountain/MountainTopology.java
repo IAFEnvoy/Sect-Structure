@@ -1,5 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -11,66 +13,11 @@ import java.util.function.Predicate;
  * Phase 2 supplies immutable grades and a coarse spine to both the facilities and detailed router.
  */
 public final class MountainTopology {
-    public enum Type {MAIN_HALL, PEAK, POI, JUNCTION}
-
-    public enum Grade {
-        MAIN(5, 8, 32, 0, 50, 12), BRANCH(3, 4, 16, 0, 20, 6), TRAIL(2, 1.5, 8, 0, 5, 3);
-
-        public final int width, bridge, tunnel, switchCost, terrainCost;
-        public final double slopeCost;
-
-        Grade(int width, double slopeCost, int bridge, int tunnel, int switchCost, int terrainCost) {
-            this.width = width;
-            this.slopeCost = slopeCost;
-            this.bridge = bridge;
-            this.tunnel = tunnel;
-            this.switchCost = switchCost;
-            this.terrainCost = terrainCost;
-        }
-    }
-
-    public record Node(int id, Type type, BlockPos pos, int radius) {
-    }
-
-    public record Edge(Node a, Node b, Grade grade, MountainPeaks.Coarse guide) {
-    }
-
-    public record Network(List<Node> nodes, List<Edge> edges, Node hall, Node gate, boolean plains) {
-        // Use the same separating axis for plots and the road entering the back of the gate.
-        GateLine entrance() {
-            return Direction.Plane.HORIZONTAL.stream().map(side -> new GateLine(this.gate.pos(), side))
-                    .filter(line -> this.nodes.stream().filter(n -> n.type == Type.PEAK || n.equals(this.hall))
-                            .allMatch(n -> line.depth(n.pos) >= n.radius + 40))
-                    .max(Comparator.comparingInt(line -> line.depth(this.hall.pos))).orElseThrow();
-        }
-    }
-
-    record GateLine(BlockPos door, Direction inward) {
-        int depth(BlockPos p) {
-            return this.depth(p.getX(), p.getZ());
-        }
-
-        private int depth(int x, int z) {
-            return (x - this.door.getX()) * this.inward.getStepX() + (z - this.door.getZ()) * this.inward.getStepZ();
-        }
-
-        boolean fits(BlockPos center, int radius) {
-            return this.depth(center) >= radius + 12;
-        }
-
-        boolean fits(BoundingBox box, int dx, int dz) {
-            return Math.min(this.depth(box.minX() + dx, box.minZ() + dz), this.depth(box.maxX() + dx, box.maxZ() + dz)) >= 4;
-        }
-    }
-
-    private record Bypass(Edge edge, double score) {
-    }
-
     private MountainTopology() {
     }
 
-    public static Optional<Network> build(TerrainView view, BlockPos root, MountainPeaks.Selection selected, Predicate<BlockPos> validGate) {
-        ArrayList<Node> nodes = new ArrayList<>();
+    public static Optional<Network> build(TerrainView view, MountainPeaks.Selection selected, Predicate<BlockPos> validGate) {
+        List<Node> nodes = new LinkedList<>();
         Node hall = null;
         for (MountainPeaks.Cluster p : selected.peaks()) {
             boolean main = p.equals(selected.main());
@@ -88,17 +35,16 @@ public final class MountainTopology {
 
         // Kruskal with stable tie breaks; no road is routed at one-block scale yet.
         int[] components = new int[nodes.size()];
-        ArrayList<Edge> candidates = new ArrayList<>();
+        List<Edge> candidates = new LinkedList<>();
         for (int i = 0; i < nodes.size(); i++) {
             components[i] = i;
             for (int j = 0; j < i; j++) {
                 Node a = nodes.get(j), b = nodes.get(i);
-                candidates.add(edge(view, a, b, Grade.MAIN));
+                candidates.add(edge(a, b, Grade.MAIN));
             }
         }
         candidates.sort(Comparator.comparingDouble((Edge e) -> e.guide.cost()).thenComparingInt(e -> e.a.id).thenComparingInt(e -> e.b.id));
-        ArrayList<Edge> edges = new ArrayList<>();
-        ArrayList<Edge> rejected = new ArrayList<>();
+        List<Edge> edges = new LinkedList<>(), rejected = new LinkedList<>();
         boolean gateConnected = false;
         for (Edge e : candidates) {
             if (e.b == gate && gateConnected) continue;
@@ -113,15 +59,15 @@ public final class MountainTopology {
             if (saddle == null) edges.add(e);
             else {
                 nodes.add(saddle);
-                edges.add(edge(view, e.a, saddle, Grade.MAIN));
-                edges.add(edge(view, saddle, e.b, Grade.MAIN));
+                edges.add(edge(e.a, saddle, Grade.MAIN));
+                edges.add(edge(saddle, e.b, Grade.MAIN));
                 edges.add(new Edge(e.a, e.b, Grade.BRANCH, e.guide));
             }
         }
         // Close neighboring valleys from the sides, favoring distinct corridors that
         // bypass a long trip on the spine instead of adding another outward spoke.
         List<Edge> main = edges.stream().filter(e -> e.grade == Grade.MAIN).toList();
-        ArrayList<Bypass> bypasses = new ArrayList<>();
+        List<Bypass> bypasses = new LinkedList<>();
         Edge local = rejected.stream().filter(e -> e.a != gate && e.b != gate && e.guide.cost() < 440).findFirst().orElse(null);
         if (local != null) edges.add(new Edge(local.a, local.b, Grade.BRANCH, local.guide));
         for (Edge candidate : rejected) {
@@ -130,16 +76,15 @@ public final class MountainTopology {
             double detour = treeDistance(main, candidate.a, candidate.b, null);
             List<BlockPos> points = candidate.guide.points();
             int near = 0;
-            for (BlockPos p : points.subList(points.size() / 4, 3 * points.size() / 4)) {
-                if (main.stream().anyMatch(e -> e.guide.points().stream().anyMatch(q ->
-                        Math.abs(q.getX() - p.getX()) + Math.abs(q.getZ() - p.getZ()) < 13))) near++;
-            }
+            for (BlockPos p : points.subList(points.size() / 4, 3 * points.size() / 4))
+                if (main.stream().anyMatch(e -> e.guide.points().stream().anyMatch(q -> Math.abs(q.getX() - p.getX()) + Math.abs(q.getZ() - p.getZ()) < 13)))
+                    near++;
             double saved = detour - candidate.guide.cost();
             if (saved < 24) continue;
             bypasses.add(new Bypass(candidate, saved / Math.sqrt(candidate.guide.cost() + 1) - near * .14));
         }
         bypasses.sort(Comparator.comparingDouble(Bypass::score).reversed());
-        HashMap<Node, Integer> degree = new HashMap<>();
+        Object2IntMap<Node> degree = new Object2IntOpenHashMap<>();
         if (local != null) {
             degree.put(local.a, 1);
             degree.put(local.b, 1);
@@ -167,10 +112,10 @@ public final class MountainTopology {
         return Double.POSITIVE_INFINITY;
     }
 
-    private static Edge edge(TerrainView view, Node a, Node b, Grade grade) {
+    private static Edge edge(Node a, Node b, Grade grade) {
         double length = MountainPeaks.planarDistance(a.pos, b.pos);
         int steps = Math.max(1, (int) Math.ceil(length / TerrainView.CELL));
-        ArrayList<BlockPos> points = new ArrayList<>(steps + 1);
+        List<BlockPos> points = new ArrayList<>(steps + 1);
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
             points.add(new BlockPos((int) Math.round(a.pos.getX() + (b.pos.getX() - a.pos.getX()) * t),
@@ -244,8 +189,7 @@ public final class MountainTopology {
                 // Prefer a foot of the nearby peak, not necessarily the globally lowest point:
                 // make room for a visible ascent without trading a good shelf for a steep ravine.
                 int descent = Objects.requireNonNull(closest).pos.getY() - median;
-                cost += plains ? Math.abs(descent) * 3 : Math.max(0, 14 - descent) * 6 + Math.max(0, descent - 38) * 2
-                        + Math.max(0, median - hall.pos.getY() + 8) * 5;
+                cost += plains ? Math.abs(descent) * 3 : Math.max(0, 14 - descent) * 6 + Math.max(0, descent - 38) * 2 + Math.max(0, median - hall.pos.getY() + 8) * 5;
                 if (cost >= best) continue;
                 cost += MountainPeaks.shapeCost(view, x, z, median, 11) * .075;
                 if (cost >= best || !valid.test(p.atY(median))) continue;
@@ -253,5 +197,59 @@ public final class MountainTopology {
                 chosen = p.atY(median);
             }
         return chosen;
+    }
+
+    public enum Type {MAIN_HALL, PEAK, POI, JUNCTION}
+
+    public enum Grade {
+        MAIN(5, 8, 32, 0, 50, 12), BRANCH(3, 4, 16, 0, 20, 6), TRAIL(2, 1.5, 8, 0, 5, 3);
+
+        public final int width, bridge, tunnel, switchCost, terrainCost;
+        public final double slopeCost;
+
+        Grade(int width, double slopeCost, int bridge, int tunnel, int switchCost, int terrainCost) {
+            this.width = width;
+            this.slopeCost = slopeCost;
+            this.bridge = bridge;
+            this.tunnel = tunnel;
+            this.switchCost = switchCost;
+            this.terrainCost = terrainCost;
+        }
+    }
+
+    public record Node(int id, Type type, BlockPos pos, int radius) {
+    }
+
+    public record Edge(Node a, Node b, Grade grade, MountainPeaks.Coarse guide) {
+    }
+
+    public record Network(List<Node> nodes, List<Edge> edges, Node hall, Node gate, boolean plains) {
+        // Use the same separating axis for plots and the road entering the back of the gate.
+        GateLine entrance() {
+            return Direction.Plane.HORIZONTAL.stream().map(side -> new GateLine(this.gate.pos(), side))
+                    .filter(line -> this.nodes.stream().filter(n -> n.type == Type.PEAK || n.equals(this.hall)).allMatch(n -> line.depth(n.pos) >= n.radius + 40))
+                    .max(Comparator.comparingInt(line -> line.depth(this.hall.pos))).orElseThrow();
+        }
+    }
+
+    record GateLine(BlockPos door, Direction inward) {
+        int depth(BlockPos p) {
+            return this.depth(p.getX(), p.getZ());
+        }
+
+        private int depth(int x, int z) {
+            return (x - this.door.getX()) * this.inward.getStepX() + (z - this.door.getZ()) * this.inward.getStepZ();
+        }
+
+        boolean fits(BlockPos center, int radius) {
+            return this.depth(center) >= radius + 12;
+        }
+
+        boolean fits(BoundingBox box, int dx, int dz) {
+            return Math.min(this.depth(box.minX() + dx, box.minZ() + dz), this.depth(box.maxX() + dx, box.maxZ() + dz)) >= 4;
+        }
+    }
+
+    private record Bypass(Edge edge, double score) {
     }
 }

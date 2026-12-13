@@ -8,52 +8,6 @@ import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPl
  * A temporary drainage raster. Only the selected, block-space channels survive planning.
  */
 final class RiverDrainage {
-    record Point(double x, double z) {
-        double distance(Point other) {
-            return Math.hypot(this.x - other.x, this.z - other.z);
-        }
-
-        Point towards(Point other, double fraction) {
-            return new Point(this.x + (other.x - this.x) * fraction, this.z + (other.z - this.z) * fraction);
-        }
-    }
-
-    static final class Station {
-        Point point;
-        final double width;
-        int ceiling;
-        int level;
-
-        Station(Point point, double width, int ceiling) {
-            this.point = point;
-            this.width = width;
-            this.ceiling = ceiling;
-            this.level = ceiling;
-        }
-    }
-
-    record Segment(Station low, Station high, double length, double distanceFromSea, boolean levelWater) {
-        double projection(int x, int z) {
-            Point a = this.low.point, b = this.high.point;
-            return Math.clamp(((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / (this.length * this.length), 0, 1);
-        }
-
-        double distance(int x, int z, double t) {
-            Point a = this.low.point, b = this.high.point;
-            return Math.hypot(x - a.x - t * (b.x - a.x), z - a.z - t * (b.z - a.z));
-        }
-
-        boolean waterfall() {
-            return this.high.level - this.low.level >= 6;
-        }
-    }
-
-    record Outlet(Point shore, double dx, double dz, double width, int level) {
-    }
-
-    record Network(List<Segment> segments, List<Station> springs, List<Outlet> outlets, List<Station> mouths) {
-    }
-
     private final CultivationRealmPlan.Continent land;
     private final DomainGrid initial;
     private final int step, half, side;
@@ -88,7 +42,7 @@ final class RiverDrainage {
 
     Network plan() {
         this.route();
-        ArrayList<Integer> mouths = new ArrayList<>();
+        List<Integer> mouths = new LinkedList<>();
         for (int i = this.count - 1; i >= 0; i--) {
             int cell = this.order[i], receiver = this.next[cell];
             if (this.runoff[receiver] == 0) {
@@ -120,8 +74,7 @@ final class RiverDrainage {
         // substantial independent run before the confluence, so a single wet cell is never a twig.
         for (int i = 0; i < this.count; i++) {
             int cell = this.order[i], receiver = this.next[cell];
-            if (selected.get(receiver) && this.channelLand.get(cell)
-                    && (this.stem[receiver] == cell
+            if (selected.get(receiver) && this.channelLand.get(cell) && (this.stem[receiver] == cell
                     || this.runoff[cell] >= branchArea && this.length[cell] >= branchLength))
                 selected.set(cell);
         }
@@ -258,8 +211,7 @@ final class RiverDrainage {
 
         // Ease bends over several stations before fitting levels. Junctions keep one shared point,
         // and straight approaches to a receiving body or source pool keep their original alignment.
-        List<Segment> interior = segments.stream().filter(edge -> !edge.levelWater
-                && edge.distanceFromSea >= 144 && !mouths.contains(edge.low) && upstream.get(edge.high) != null).toList();
+        List<Segment> interior = segments.stream().filter(edge -> !edge.levelWater && edge.distanceFromSea >= 144 && !mouths.contains(edge.low) && upstream.get(edge.high) != null).toList();
         Point[] moved = new Point[interior.size()];
         for (int pass = 0; pass < 4; pass++) {
             for (int i = 0; i < interior.size(); i++) {
@@ -310,8 +262,7 @@ final class RiverDrainage {
             if (this.land.coast(mid.x, mid.z) < 0) wet = mid;
             else dry = mid;
         }
-        int level = this.land.mainland.isLake((int) Math.round(wet.x), (int) Math.round(wet.z))
-                ? CultivationRealmPlan.INLAND_LAKE_LEVEL : SEA;
+        int level = this.land.mainland.isLake((int) Math.round(wet.x), (int) Math.round(wet.z)) ? CultivationRealmPlan.INLAND_LAKE_LEVEL : SEA;
         double span = here.distance(there);
         return new Outlet(wet, (there.x - here.x) / span, (there.z - here.z) / span, width, level);
     }
@@ -342,5 +293,51 @@ final class RiverDrainage {
             floor = Math.min(floor, ground);
         }
         return Math.clamp((int) Math.floor(floor) - 1, SEA, CultivationRealmPlan.MAX_RIVER_LEVEL);
+    }
+
+    record Point(double x, double z) {
+        double distance(Point other) {
+            return Math.hypot(this.x - other.x, this.z - other.z);
+        }
+
+        Point towards(Point other, double fraction) {
+            return new Point(this.x + (other.x - this.x) * fraction, this.z + (other.z - this.z) * fraction);
+        }
+    }
+
+    static final class Station {
+        Point point;
+        final double width;
+        int ceiling;
+        int level;
+
+        Station(Point point, double width, int ceiling) {
+            this.point = point;
+            this.width = width;
+            this.ceiling = ceiling;
+            this.level = ceiling;
+        }
+    }
+
+    record Segment(Station low, Station high, double length, double distanceFromSea, boolean levelWater) {
+        double projection(int x, int z) {
+            Point a = this.low.point, b = this.high.point;
+            return Math.clamp(((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / (this.length * this.length), 0, 1);
+        }
+
+        double distance(int x, int z, double t) {
+            Point a = this.low.point, b = this.high.point;
+            return Math.hypot(x - a.x - t * (b.x - a.x), z - a.z - t * (b.z - a.z));
+        }
+
+        boolean waterfall() {
+            return this.high.level - this.low.level >= 6;
+        }
+    }
+
+    record Outlet(Point shore, double dx, double dz, double width, int level) {
+    }
+
+    record Network(List<Segment> segments, List<Station> springs, List<Outlet> outlets, List<Station> mouths) {
     }
 }

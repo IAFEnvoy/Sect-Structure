@@ -33,36 +33,13 @@ import java.util.function.Predicate;
 public final class SectForecast {
     // The default placements fit at maximum continent size. Bound work for unusually dense data packs.
     private static final int MAX_CELLS_PER_AXIS = 400;
-
-    private record Entry(Tier tier, Structure structure, CultivationSiting siting) {
-    }
-
-    private record Grid(RandomSpreadStructurePlacement placement, RandomSpreadStructurePlacement jitter,
-                        int spacing, Entry entry) {
-    }
-
-    public record Candidate(Tier tier, ChunkPos root, BlockPos position) implements Comparable<Candidate> {
-        public Identifier structure() {
-            return this.tier.structure();
-        }
-
-        @Override
-        public int compareTo(Candidate other) {
-            int order = this.tier.compareTo(other.tier);
-            if (order != 0) return order;
-            order = Integer.compare(this.root.x(), other.root.x());
-            return order != 0 ? order : Integer.compare(this.root.z(), other.root.z());
-        }
-    }
-
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmBiomeSource biomes;
     private final List<Grid> grids;
     private final SectDomainSects domainSects;
     private final PlanningCache<CultivationRealmPlan.Site, SectClusters> clusters = new PlanningCache<>(16);
 
-    public static Predicate<BoundingBox> districtClearance(RegistryAccess registries, ChunkGeneratorStructureState state,
-                                                           CultivationRealmBiomeSource biomes, CultivationRealmPlan geography) {
+    public static Predicate<BoundingBox> districtClearance(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, CultivationRealmPlan geography) {
         SectPlacementLinks links = SectPlacementLinks.get(registries, state.randomState());
         long seed = state.getLevelSeed();
         return reserved -> {
@@ -86,9 +63,9 @@ public final class SectForecast {
         this.state = state;
         this.biomes = biomes;
         this.domainSects = SectPlacementLinks.get(registries, state.randomState()).domainSects;
-        HashMap<Identifier, Tier> tiers = new HashMap<>();
+        Map<Identifier, Tier> tiers = new HashMap<>();
         for (Tier tier : Tier.values()) tiers.put(tier.structure(), tier);
-        ArrayList<Grid> grids = new ArrayList<>();
+        List<Grid> grids = new ArrayList<>();
         for (Holder<StructureSet> holder : state.possibleStructureSets()) {
             StructureSet set = holder.value();
             if (set.structures().size() != 1) continue;
@@ -132,8 +109,7 @@ public final class SectForecast {
     }
 
     public List<Candidate> survey(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
-        return this.clusters(plan, site).roots().values().stream()
-                .sorted().toList();
+        return this.clusters(plan, site).roots().values().stream().sorted().toList();
     }
 
     public SectClusters clusters(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
@@ -153,8 +129,7 @@ public final class SectForecast {
             if (grid.entry.tier == Tier.LARGE || grid.entry.tier == Tier.ENORMOUS) continue;
             int step = grid.spacing;
             int startX = Math.floorDiv(minX, step) * step, startZ = Math.floorDiv(minZ, step) * step;
-            int stride = step * Math.max(1, Math.ceilDiv(Math.max(maxX - startX, maxZ - startZ) / step + 1,
-                    MAX_CELLS_PER_AXIS));
+            int stride = step * Math.max(1, Math.ceilDiv(Math.max(maxX - startX, maxZ - startZ) / step + 1, MAX_CELLS_PER_AXIS));
             for (int z = startZ; z <= maxZ; z += stride) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                 WorldgenPriority.checkpoint();
@@ -163,8 +138,8 @@ public final class SectForecast {
                     if (root.x() < minX || root.x() > maxX || root.z() < minZ || root.z() > maxZ) continue;
                     int bx = root.getMiddleBlockX(), bz = root.getMiddleBlockZ();
                     long dx = bx - site.centerX(), dz = bz - site.centerZ();
-                    if (Math.abs(bx) >= margin || Math.abs(bz) >= margin
-                            || dx * dx + dz * dz > (long) site.reach() * site.reach()) continue;
+                    if (Math.abs(bx) >= margin || Math.abs(bz) >= margin || dx * dx + dz * dz > (long) site.reach() * site.reach())
+                        continue;
                     if (!grid.placement.isStructureChunk(this.state, root.x(), root.z())) continue;
                     SectClusters.Proposal proposal = this.estimate(plan, site, root, grid.entry);
                     if (proposal != null && seen.computeIfAbsent(grid.entry.tier, ignored -> new HashSet<>()).add(root))
@@ -196,11 +171,32 @@ public final class SectForecast {
             for (int dx = -20; dx <= 20; dx += 40) {
                 CultivationRealmPlan.Column column = plan.sample(x + dx, z + dz);
                 double floor = column.floor();
-                if (floor < CultivationRealmPlan.SEA - 4
-                        || column.waterLevel() > 0 && floor < column.waterLevel() - 1) return false;
+                if (floor < CultivationRealmPlan.SEA - 4 || column.waterLevel() > 0 && floor < column.waterLevel() - 1)
+                    return false;
                 low = Math.min(low, floor);
                 high = Math.max(high, floor);
             }
         return high - low <= SectTerraces.DISTRICT_MAX_CUT + SectTerraces.DISTRICT_MAX_FILL + 8;
+    }
+
+    private record Entry(Tier tier, Structure structure, CultivationSiting siting) {
+    }
+
+    private record Grid(RandomSpreadStructurePlacement placement, RandomSpreadStructurePlacement jitter, int spacing,
+                        Entry entry) {
+    }
+
+    public record Candidate(Tier tier, ChunkPos root, BlockPos position) implements Comparable<Candidate> {
+        public Identifier structure() {
+            return this.tier.structure();
+        }
+
+        @Override
+        public int compareTo(Candidate other) {
+            int order = this.tier.compareTo(other.tier);
+            if (order != 0) return order;
+            order = Integer.compare(this.root.x(), other.root.x());
+            return order != 0 ? order : Integer.compare(this.root.z(), other.root.z());
+        }
     }
 }

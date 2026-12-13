@@ -5,8 +5,10 @@ import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -21,12 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.function.Predicate;
 
 final class SectTerrainColumns implements SectTerrain.Ground {
-    private static final Predicate<BlockState> SURFACE = Heightmap.Types.WORLD_SURFACE_WG.isOpaque();
-    private static final Predicate<BlockState> FLOOR = Heightmap.Types.OCEAN_FLOOR_WG.isOpaque();
-    private static final Cache<CellKey, Heights[]> SAMPLED_CELLS = CacheBuilder.newBuilder()
-            .maximumWeight(262_144).weigher((CellKey _, Heights[] heights) -> heights.length)
-            .expireAfterAccess(Duration.ofMinutes(2)).build();
-
+    private static final Predicate<BlockState> SURFACE = Heightmap.Types.WORLD_SURFACE_WG.isOpaque(), FLOOR = Heightmap.Types.OCEAN_FLOOR_WG.isOpaque();
+    private static final Cache<CellKey, Heights[]> SAMPLED_CELLS = CacheBuilder.newBuilder().maximumWeight(262_144).weigher((CellKey _, Heights[] heights) -> heights.length).expireAfterAccess(Duration.ofMinutes(2)).build();
     private final Structure.GenerationContext context;
     private final @Nullable CellSampler sampler;
     private final Long2ObjectOpenHashMap<Heights> columns = new Long2ObjectOpenHashMap<>();
@@ -84,11 +82,9 @@ final class SectTerrainColumns implements SectTerrain.Ground {
         private final TerrainKey terrain;
         private final Aquifer.FluidPicker fluids;
         private final NoiseBasedChunkGenerator generator;
-        private final int width, height;
-        private final int minCellY, cellCountY, emptyY;
-        private final int interpolationWidth;
-        private final Long2ObjectOpenHashMap<Cell> cells = new Long2ObjectOpenHashMap<>();
-        private final LongOpenHashSet visited = new LongOpenHashSet();
+        private final int width, height, minCellY, cellCountY, emptyY, interpolationWidth;
+        private final Long2ObjectMap<Cell> cells = new Long2ObjectOpenHashMap<>();
+        private final LongSet visited = new LongOpenHashSet();
         private final LinkedHashMap<Long, Interpolation> interpolation = new LinkedHashMap<>(16, 0.75F, true);
         private @Nullable Interpolation lastInterpolation;
         private long lastCell;
@@ -190,6 +186,20 @@ final class SectTerrainColumns implements SectTerrain.Ground {
             return result;
         }
 
+        private Interpolation interpolation(int x, int z) {
+            int regionX = Math.floorDiv(x, this.interpolationWidth);
+            int regionZ = Math.floorDiv(z, this.interpolationWidth);
+            long key = ChunkPos.pack(regionX, regionZ);
+            Interpolation existing = this.interpolation.get(key);
+            if (existing != null) return existing;
+            if (this.interpolationWidth == this.width || this.visited.add(key)) return new Interpolation(x, z, 1);
+            // Reuse the aquifer and neighboring noise slices where the survey samples multiple cells.
+            Interpolation region = new Interpolation(regionX * this.interpolationWidth, regionZ * this.interpolationWidth, this.interpolationWidth / this.width);
+            this.interpolation.put(key, region);
+            if (this.interpolation.size() > NOISE_CHUNK_CACHE_SIZE) this.interpolation.pollFirstEntry();
+            return region;
+        }
+
         private static final class Cell {
             private final int firstIndex;
             private final @Nullable Heights first;
@@ -207,20 +217,6 @@ final class SectTerrainColumns implements SectTerrain.Ground {
             }
         }
 
-        private Interpolation interpolation(int x, int z) {
-            int regionX = Math.floorDiv(x, this.interpolationWidth);
-            int regionZ = Math.floorDiv(z, this.interpolationWidth);
-            long key = ChunkPos.pack(regionX, regionZ);
-            Interpolation existing = this.interpolation.get(key);
-            if (existing != null) return existing;
-            if (this.interpolationWidth == this.width || this.visited.add(key)) return new Interpolation(x, z, 1);
-            // Reuse the aquifer and neighboring noise slices where the survey samples multiple cells.
-            Interpolation region = new Interpolation(regionX * this.interpolationWidth, regionZ * this.interpolationWidth, this.interpolationWidth / this.width);
-            this.interpolation.put(key, region);
-            if (this.interpolation.size() > NOISE_CHUNK_CACHE_SIZE) this.interpolation.pollFirstEntry();
-            return region;
-        }
-
         private final class Interpolation {
             private final int x;
             private final int z;
@@ -233,8 +229,7 @@ final class SectTerrainColumns implements SectTerrain.Ground {
                 Structure.GenerationContext context = SectTerrainColumns.this.context;
                 this.noise = CellSampler.this.generator instanceof CultivationRealmChunkGenerator realm
                         ? realm.terrainSampler(cellsAcross, context.randomState(), x, z, CellSampler.this.noiseSettings, Beardifier.EMPTY, Blender.empty())
-                        : new NoiseChunk(cellsAcross, context.randomState(), x, z, CellSampler.this.noiseSettings, Beardifier.EMPTY,
-                        CellSampler.this.settings, CellSampler.this.fluids, Blender.empty());
+                        : new NoiseChunk(cellsAcross, context.randomState(), x, z, CellSampler.this.noiseSettings, Beardifier.EMPTY, CellSampler.this.settings, CellSampler.this.fluids, Blender.empty());
             }
 
             private void selectX(int nextX) {

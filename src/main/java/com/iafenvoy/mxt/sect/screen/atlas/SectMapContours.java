@@ -1,25 +1,22 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
-import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
-import com.iafenvoy.mxt.sect.screen.gui.atlas.SectMapRoads.Point;
+import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
+import com.iafenvoy.mxt.sect.screen.atlas.SectMapRoads.Point;
 
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
+import java.util.LinkedList;
 import java.util.List;
 
 final class SectMapContours {
-    private static final int SIZE = SectMapS2CPayload.ELEVATION_SIDE;
+    private static final int SIZE = SectMapChart.ELEVATION_SIDE;
     private static final int INTERVAL = 16;
 
-    record Line(Point from, Point to, boolean index) {
-    }
-
     static List<Line> trace(byte[] data) {
-        if (data.length != SectMapS2CPayload.ELEVATION_BYTES) return List.of();
+        if (data.length != SectMapChart.ELEVATION_BYTES) return List.of();
         short[] height = new short[SIZE * SIZE];
         ByteBuffer.wrap(data).asShortBuffer().get(height);
-        ArrayList<Line> result = new ArrayList<>();
-        for (int z = 0; z < SIZE - 1; z++) {
+        List<Line> result = new LinkedList<>();
+        for (int z = 0; z < SIZE - 1; z++)
             for (int x = 0; x < SIZE - 1; x++) {
                 int i = z * SIZE + x;
                 int nw = height[i], ne = height[i + 1], se = height[i + SIZE + 1], sw = height[i + SIZE];
@@ -48,7 +45,6 @@ final class SectMapContours {
                     }
                 }
             }
-        }
         return List.copyOf(result);
     }
 
@@ -56,5 +52,8 @@ final class SectMapContours {
         if ((from >= height) == (to >= height)) return null;
         double t = 2 * (height - from) / (to - from);
         return horizontal ? new Point(x + t, z) : new Point(x, z + t);
+    }
+
+    record Line(Point from, Point to, boolean index) {
     }
 }

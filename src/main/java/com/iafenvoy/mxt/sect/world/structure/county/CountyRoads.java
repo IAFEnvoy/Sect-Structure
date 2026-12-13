@@ -49,43 +49,10 @@ public final class CountyRoads {
     private CountyRoads() {
     }
 
-    private record Key(ChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
-                       ChunkPos county) {
-    }
-
-    record End(BlockPos position, Direction outward) {
-        BlockPos landing() {
-            return this.position.relative(this.outward, 9);
-        }
-
-        boolean faces(BlockPos approach) {
-            return CountyRoadDetours.onOutwardSide(this.landing(), this.outward, approach);
-        }
-    }
-
-    private record Gates(@Nullable End from, @Nullable End to) {
-    }
-
     static Direction heading(BlockPos from, BlockPos to) {
         int x = to.getX() - from.getX(), z = to.getZ() - from.getZ();
         return Math.abs(x) >= Math.abs(z) ? (x >= 0 ? Direction.EAST : Direction.WEST)
                 : (z >= 0 ? Direction.SOUTH : Direction.NORTH);
-    }
-
-    private record Settlement(List<BoundingBox> occupied, List<End> exits) {
-        private static final Settlement EMPTY = new Settlement(List.of(), List.of());
-    }
-
-    public record Edge(long first, long second) implements Comparable<Edge> {
-        public static Edge between(long source, long destination) {
-            return source <= destination ? new Edge(source, destination) : new Edge(destination, source);
-        }
-
-        @Override
-        public int compareTo(Edge other) {
-            int order = Long.compare(this.first, other.first);
-            return order != 0 ? order : Long.compare(this.second, other.second);
-        }
     }
 
     // Chunk X is below 2 million even at the world border. Tagged block X identifies an exact junction.
@@ -108,16 +75,6 @@ public final class CountyRoads {
     public static ChunkPos nodeChunk(long id) {
         ChunkPos packed = ChunkPos.unpack(id);
         return isJunction(id) ? new ChunkPos((packed.x() ^ (1 << 30)) >> 4, (isFork(id) ? packed.z() ^ (1 << 30) : packed.z()) >> 4) : packed;
-    }
-
-    public record Link(long county, long destination, List<AtlasRoadSegment> segments) {
-        List<BlockPos> points() {
-            List<BlockPos> path = new ArrayList<>();
-            for (AtlasRoadSegment leg : this.segments) path.add(new BlockPos(leg.fromX(), 0, leg.fromZ()));
-            AtlasRoadSegment last = this.segments.getLast();
-            path.add(new BlockPos(last.toX(), 0, last.toZ()));
-            return path;
-        }
     }
 
     static @Nullable End localGate(Structure.GenerationContext context, ChunkGeneratorStructureState state, long root, BlockPos approach) {
@@ -166,23 +123,6 @@ public final class CountyRoads {
         double zEntry = ((dz > 0 ? minZ : maxZ) - z) / (double) dz;
         double zExit = ((dz > 0 ? maxZ : minZ) - z) / (double) dz;
         return Math.max(xEntry, zEntry) <= Math.min(xExit, zExit);
-    }
-
-    public record Preview(Map<Long, BlockPos> counties, Map<Edge, Link> roads) {
-        public static final Preview EMPTY = new Preview(Map.of(), Map.of());
-
-        public List<Vec3> approaches(long county) {
-            List<Vec3> bearings = new ArrayList<>();
-            for (Link link : this.roads.values()) {
-                if (link.county != county && link.destination != county) continue;
-                List<BlockPos> path = link.points();
-                if (link.destination == county) path = path.reversed();
-                BlockPos center = path.getFirst(), toward = approachPoint(path, center);
-                Vec3 heading = new Vec3(toward.getX() - center.getX(), 0, toward.getZ() - center.getZ());
-                if (heading.lengthSqr() > 0) bearings.add(heading.normalize());
-            }
-            return bearings;
-        }
     }
 
     public static Preview preview(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography, CultivationRealmPlan.Site site) {
@@ -345,32 +285,6 @@ public final class CountyRoads {
                 .filter(heading -> heading.lengthSqr() > 0).toList();
     }
 
-    // A forecast-local bounded cache of *exact samples of the coarse terrain model*.
-    // Many interleaved corridor edges resample the same endpoints and subsegments.
-    private static final class SurfaceSurvey implements Function<BlockPos, CountyRoadNetwork.Surface> {
-        private static final int CAPACITY = 1 << 17;
-        private final long[] keys = new long[CAPACITY];
-        private final CountyRoadNetwork.Surface[] values = new CountyRoadNetwork.Surface[CAPACITY];
-        private final CultivationRealmPlan.ColumnSurvey columns;
-        private final CultivationRealmPlan.Site site;
-
-        private SurfaceSurvey(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
-            this.columns = plan.columnSurvey(site);
-            this.site = site;
-        }
-
-        @Override
-        public CountyRoadNetwork.Surface apply(BlockPos p) {
-            long key = ChunkPos.pack(p.getX(), p.getZ());
-            int slot = (int) HashCommon.mix(key) & (CAPACITY - 1);
-            CountyRoadNetwork.Surface cached = this.values[slot];
-            if (cached != null && this.keys[slot] == key) return cached;
-            CountyRoadNetwork.Surface sampled = surface(this.columns.sample(p.getX(), p.getZ()), this.site);
-            this.keys[slot] = key;
-            return this.values[slot] = sampled;
-        }
-    }
-
     private static CountyRoadNetwork.Surface surface(CultivationRealmPlan.Column column, CultivationRealmPlan.Site site) {
         if (column.ocean()) return new CountyRoadNetwork.Surface(2, column.waterLevel(), true);
         if (column.waterLevel() != 0 && site.equals(column.continent()))
@@ -473,5 +387,91 @@ public final class CountyRoads {
                         && placement.isStructureChunk(state, root.x(), root.z())) roots.add(root);
             }
         return roots;
+    }
+
+    private record Key(ChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state,
+                       ChunkPos county) {
+    }
+
+    record End(BlockPos position, Direction outward) {
+        BlockPos landing() {
+            return this.position.relative(this.outward, 9);
+        }
+
+        boolean faces(BlockPos approach) {
+            return CountyRoadDetours.onOutwardSide(this.landing(), this.outward, approach);
+        }
+    }
+
+    private record Gates(@Nullable End from, @Nullable End to) {
+    }
+
+    private record Settlement(List<BoundingBox> occupied, List<End> exits) {
+        private static final Settlement EMPTY = new Settlement(List.of(), List.of());
+    }
+
+    public record Edge(long first, long second) implements Comparable<Edge> {
+        public static Edge between(long source, long destination) {
+            return source <= destination ? new Edge(source, destination) : new Edge(destination, source);
+        }
+
+        @Override
+        public int compareTo(Edge other) {
+            int order = Long.compare(this.first, other.first);
+            return order != 0 ? order : Long.compare(this.second, other.second);
+        }
+    }
+
+    public record Link(long county, long destination, List<AtlasRoadSegment> segments) {
+        List<BlockPos> points() {
+            List<BlockPos> path = new ArrayList<>();
+            for (AtlasRoadSegment leg : this.segments) path.add(new BlockPos(leg.fromX(), 0, leg.fromZ()));
+            AtlasRoadSegment last = this.segments.getLast();
+            path.add(new BlockPos(last.toX(), 0, last.toZ()));
+            return path;
+        }
+    }
+
+    public record Preview(Map<Long, BlockPos> counties, Map<Edge, Link> roads) {
+        public static final Preview EMPTY = new Preview(Map.of(), Map.of());
+
+        public List<Vec3> approaches(long county) {
+            List<Vec3> bearings = new ArrayList<>();
+            for (Link link : this.roads.values()) {
+                if (link.county != county && link.destination != county) continue;
+                List<BlockPos> path = link.points();
+                if (link.destination == county) path = path.reversed();
+                BlockPos center = path.getFirst(), toward = approachPoint(path, center);
+                Vec3 heading = new Vec3(toward.getX() - center.getX(), 0, toward.getZ() - center.getZ());
+                if (heading.lengthSqr() > 0) bearings.add(heading.normalize());
+            }
+            return bearings;
+        }
+    }
+
+    // A forecast-local bounded cache of *exact samples of the coarse terrain model*.
+    // Many interleaved corridor edges resample the same endpoints and subsegments.
+    private static final class SurfaceSurvey implements Function<BlockPos, CountyRoadNetwork.Surface> {
+        private static final int CAPACITY = 1 << 17;
+        private final long[] keys = new long[CAPACITY];
+        private final CountyRoadNetwork.Surface[] values = new CountyRoadNetwork.Surface[CAPACITY];
+        private final CultivationRealmPlan.ColumnSurvey columns;
+        private final CultivationRealmPlan.Site site;
+
+        private SurfaceSurvey(CultivationRealmPlan plan, CultivationRealmPlan.Site site) {
+            this.columns = plan.columnSurvey(site);
+            this.site = site;
+        }
+
+        @Override
+        public CountyRoadNetwork.Surface apply(BlockPos p) {
+            long key = ChunkPos.pack(p.getX(), p.getZ());
+            int slot = (int) HashCommon.mix(key) & (CAPACITY - 1);
+            CountyRoadNetwork.Surface cached = this.values[slot];
+            if (cached != null && this.keys[slot] == key) return cached;
+            CountyRoadNetwork.Surface sampled = surface(this.columns.sample(p.getX(), p.getZ()), this.site);
+            this.keys[slot] = key;
+            return this.values[slot] = sampled;
+        }
     }
 }

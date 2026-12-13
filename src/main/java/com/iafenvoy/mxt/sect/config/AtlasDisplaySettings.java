@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.config;
 
+import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.Locale;
@@ -7,6 +8,15 @@ import java.util.Locale;
 public final class AtlasDisplaySettings {
     public static final double MAX_ZOOM = 32;
     public static final ModConfigSpec SPEC;
+
+    static {
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+        builder.push("atlas_display");
+        for (Element element : Element.values())
+            element.zoom = builder.defineEnum(element.name().toLowerCase(Locale.ROOT), element.defaultZoom());
+        builder.pop();
+        SPEC = builder.build();
+    }
 
     public enum Element {
         SMALL_SECTS("sect.1", Zoom.STEP_2), MEDIUM_SECTS("sect.2", Zoom.STEP_1),
@@ -53,7 +63,24 @@ public final class AtlasDisplaySettings {
     }
 
     public enum Zoom {
-        ALWAYS, OVERVIEW, STEP_1, STEP_2, STEP_3, STEP_4, STEP_5, STEP_6, MAXIMUM;
+        ALWAYS(Component.translatable("atlas.sect.settings.always")),
+        OVERVIEW(Component.translatable("atlas.sect.fit")),
+        STEP_1(Component.literal("1.5×")),
+        STEP_2(Component.literal("2.25×")),
+        STEP_3(Component.literal("3.38×")),
+        STEP_4(Component.literal("5.06×")),
+        STEP_5(Component.literal("7.59×")),
+        STEP_6(Component.literal("11.39×")),
+        MAXIMUM(Component.translatable("atlas.sect.settings.maximum"));
+        private final Component label;
+
+        Zoom(Component label) {
+            this.label = label;
+        }
+
+        public Component getLabel() {
+            return this.label;
+        }
 
         public boolean shows(double zoom, double fittedZoom) {
             return switch (this) {
@@ -62,17 +89,5 @@ public final class AtlasDisplaySettings {
                 default -> Math.nextUp(zoom) >= fittedZoom * Math.pow(1.5, this.ordinal() - OVERVIEW.ordinal());
             };
         }
-    }
-
-    static {
-        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
-        builder.push("atlas_display");
-        for (Element element : Element.values())
-            element.zoom = builder.defineEnum(element.name().toLowerCase(Locale.ROOT), element.defaultZoom());
-        builder.pop();
-        SPEC = builder.build();
-    }
-
-    private AtlasDisplaySettings() {
     }
 }

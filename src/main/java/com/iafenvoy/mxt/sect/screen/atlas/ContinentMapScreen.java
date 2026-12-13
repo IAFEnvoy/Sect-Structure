@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
@@ -39,7 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import static com.iafenvoy.mxt.sect.screen.gui.atlas.MapWidget.*;
+import static com.iafenvoy.mxt.sect.screen.atlas.MapWidget.*;
 
 public final class ContinentMapScreen extends Screen {
     private static final Cache<ItemStack, View> VIEWS = CacheBuilder.newBuilder().weakKeys().build();
@@ -57,8 +57,7 @@ public final class ContinentMapScreen extends Screen {
     private boolean editing, existing, settingsOpen;
     private @Nullable AtlasSettlementViewC2SPayload settlementView;
     private boolean loading;
-    private int loadingTicks;
-    private int unchangedViewTicks;
+    private int loadingTicks, unchangedViewTicks;
     private BlockPos editPosition = BlockPos.ZERO;
     private EditBox label;
     private Button settingsButton;
@@ -188,88 +187,6 @@ public final class ContinentMapScreen extends Screen {
             ClientPacketDistributor.sendToServer(view);
     }
 
-    private final class SettingsButton extends Button {
-        private SettingsButton() {
-            super(ContinentMapScreen.this.pageRight - SETTINGS_SIZE, ContinentMapScreen.this.y0 - 22, SETTINGS_SIZE, SETTINGS_SIZE, tr("settings.button"), _ -> ContinentMapScreen.this.openSettings(), DEFAULT_NARRATION);
-            this.setTooltip(Tooltip.create(this.getMessage()));
-        }
-
-        @Override
-        protected void extractContents(@NonNull GuiGraphicsExtractor g, int mx, int my, float delta) {
-            int x = this.getX(), y = this.getY();
-            int inset = (SETTINGS_SIZE - SETTINGS_ICON_SIZE) / 2;
-            g.fill(x, y, x + SETTINGS_SIZE, y + SETTINGS_SIZE, this.isHoveredOrFocused() && this.active ? 0xffc7b188 : 0xffdfcea7);
-            g.outline(x, y, SETTINGS_SIZE, SETTINGS_SIZE, this.isFocused() ? INK : 0xffa78c65);
-            g.blitSprite(RenderPipelines.GUI_TEXTURED, SETTINGS_ICON, x + inset, y + inset, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, this.active ? 1.0f : 0.45f);
-        }
-    }
-
-    private final class LegendToggle extends AbstractButton {
-        private final Layer layer;
-
-        private LegendToggle(Layer layer, int row) {
-            super(ContinentMapScreen.this.rail, row, ContinentMapScreen.this.pageRight - ContinentMapScreen.this.rail, ContinentMapScreen.this.legendSpacing(), switch (layer) {
-                case SECTS -> tr("sect_count", ContinentMapScreen.this.map.sectCount());
-                case PINS -> tr("pin");
-                case DOMAIN_NAMES -> tr("domain_names");
-                case SECT_NAMES -> tr("sect_names");
-                case DIRECTIONS -> tr("directions");
-                case PLAYER -> tr("player");
-                case COUNTIES -> tr("county");
-                case COUNTY_NAMES -> tr("settings.county_names");
-                case VILLAGES -> tr("village");
-                case ROADS -> tr("roads");
-            });
-            this.layer = layer;
-            this.setTooltip(Tooltip.create(switch (layer) {
-                case SECTS -> tr("sect_count_hint");
-                case PINS -> tr("pin_hint");
-                case DOMAIN_NAMES -> tr("domain_names_hint");
-                case SECT_NAMES -> tr("sect_names_hint");
-                case DIRECTIONS -> tr("directions_hint");
-                case PLAYER -> tr("player_hint");
-                case COUNTIES -> tr("county_hint");
-                case COUNTY_NAMES -> tr("county_names_hint");
-                case VILLAGES -> tr("village_hint");
-                case ROADS -> tr("roads_hint");
-            }));
-        }
-
-        @Override
-        public void onPress(@NonNull InputWithModifiers input) {
-            if (ContinentMapScreen.this.editing) return;
-            ContinentMapScreen.this.map.toggleLayer(this.layer);
-        }
-
-        @Override
-        protected void extractContents(@NonNull GuiGraphicsExtractor g, int mx, int my, float delta) {
-            int x = this.getX(), y = this.getY();
-            int iconY = y + Math.min(5, this.getHeight() / 2);
-            boolean shown = ContinentMapScreen.this.map.layerVisible(this.layer);
-            int color = shown ? INK : HIDDEN;
-            if (this.isHoveredOrFocused()) g.fill(x - 2, y, x + this.getWidth(), y + this.getHeight(), 0xffdfcea7);
-            switch (this.layer) {
-                case SECTS -> drawMark(g, x + 4, iconY, 3, false, color);
-                case PINS -> drawMark(g, x + 4, iconY, AtlasMarker.PIN, false, shown ? RED : HIDDEN);
-                case DOMAIN_NAMES, SECT_NAMES, COUNTY_NAMES ->
-                        g.text(ContinentMapScreen.this.font, "A", x + 1, y + 1, color, false);
-                case DIRECTIONS -> g.text(ContinentMapScreen.this.font, "↑", x + 1, y + 1, color, false);
-                case PLAYER ->
-                        g.text(ContinentMapScreen.this.font, "▲", x + 1, y + 1, shown ? 0xff1d625c : HIDDEN, false);
-                case COUNTIES -> drawMark(g, x + 4, iconY, AtlasMarker.COUNTY, false, shown ? COUNTY_INK : HIDDEN);
-                case VILLAGES -> drawMark(g, x + 4, iconY, AtlasMarker.VILLAGE, false, shown ? VILLAGE_INK : HIDDEN);
-                case ROADS -> g.fill(x, iconY, x + 9, iconY + 1, shown ? ROAD_INK : HIDDEN);
-            }
-            g.text(ContinentMapScreen.this.font, fitText(ContinentMapScreen.this.font, this.getMessage().getString(), this.getWidth() - 12), x + 12, y + 1, color, false);
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) {
-            output.add(NarratedElementType.TITLE, tr(ContinentMapScreen.this.map.layerVisible(this.layer) ? "layer_shown" : "layer_hidden", this.getMessage()));
-            output.add(NarratedElementType.USAGE, Component.translatable("narration.button.usage.focused"));
-        }
-    }
-
     private void legend(GuiGraphicsExtractor g, int mx, int my, int hoveredDomain) {
         if (this.loading) this.drawPlanningStatus(g);
         else g.text(this.font, tr("legend"), this.rail, this.y0 + 4, INK, false);
@@ -355,8 +272,7 @@ public final class ContinentMapScreen extends Screen {
     }
 
     private void scale(GuiGraphicsExtractor g) {
-        double perPixel = this.map.blocksPerPixel(),
-                target = (this.pageRight - this.rail - 6) * perPixel;
+        double perPixel = this.map.blocksPerPixel(), target = (this.pageRight - this.rail - 6) * perPixel;
         double power = Math.pow(10, Math.floor(Math.log10(target))), ratio = target / power;
         int blocks = Math.max(1, (int) ((ratio >= 5 ? 5 : ratio >= 2 ? 2 : 1) * power));
         int w = Math.max(2, (int) Math.round(blocks / perPixel)), y = this.y0 + this.side - 3;
@@ -393,11 +309,7 @@ public final class ContinentMapScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
         double x = event.x(), y = event.y();
         if (this.editing) {
-            if (event.button() == 0
-                    && y >= this.footer
-                    && y < this.footer + 12
-                    && x >= this.pageRight - 91
-                    && x < this.pageRight) {
+            if (event.button() == 0 && y >= this.footer && y < this.footer + 12 && x >= this.pageRight - 91 && x < this.pageRight) {
                 if (x < this.pageRight - 50) this.submit(false);
                 else if (x >= this.pageRight - 47) {
                     if (this.existing) this.submit(true);
@@ -448,8 +360,7 @@ public final class ContinentMapScreen extends Screen {
     private void submit(boolean delete) {
         String text = this.label.getValue().strip();
         if (!delete && text.isEmpty()) return;
-        ClientPacketDistributor.sendToServer(
-                new AtlasEditC2SPayload(this.sheet.id(), this.editPosition.getX(), this.editPosition.getZ(), delete ? "" : text));
+        ClientPacketDistributor.sendToServer(new AtlasEditC2SPayload(this.sheet.id(), this.editPosition.getX(), this.editPosition.getZ(), delete ? "" : text));
         this.endEdit();
     }
 
@@ -462,8 +373,7 @@ public final class ContinentMapScreen extends Screen {
 
     @Override
     public boolean keyPressed(@NonNull KeyEvent event) {
-        if (this.editing
-                && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+        if (this.editing && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
             this.submit(false);
             return true;
         }
@@ -493,8 +403,7 @@ public final class ContinentMapScreen extends Screen {
 
     void closeAtlas() {
         if (this.stack != null) {
-            ItemStack stack = this.minecraft.player == null ? this.stack
-                    : AtlasClient.namedStack(this.minecraft.player.getInventory(), this.stackSlot, this.stack, this.sheet.name());
+            ItemStack stack = this.minecraft.player == null ? this.stack : AtlasClient.namedStack(this.minecraft.player.getInventory(), this.stackSlot, this.stack, this.sheet.name());
             VIEWS.put(stack, this.map.view());
         }
         this.map.releaseTextures();
@@ -505,5 +414,87 @@ public final class ContinentMapScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    private final class SettingsButton extends Button {
+        private SettingsButton() {
+            super(ContinentMapScreen.this.pageRight - SETTINGS_SIZE, ContinentMapScreen.this.y0 - 22, SETTINGS_SIZE, SETTINGS_SIZE, tr("settings.button"), _ -> ContinentMapScreen.this.openSettings(), DEFAULT_NARRATION);
+            this.setTooltip(Tooltip.create(this.getMessage()));
+        }
+
+        @Override
+        protected void extractContents(@NonNull GuiGraphicsExtractor g, int mx, int my, float delta) {
+            int x = this.getX(), y = this.getY();
+            int inset = (SETTINGS_SIZE - SETTINGS_ICON_SIZE) / 2;
+            g.fill(x, y, x + SETTINGS_SIZE, y + SETTINGS_SIZE, this.isHoveredOrFocused() && this.active ? 0xffc7b188 : 0xffdfcea7);
+            g.outline(x, y, SETTINGS_SIZE, SETTINGS_SIZE, this.isFocused() ? INK : 0xffa78c65);
+            g.blitSprite(RenderPipelines.GUI_TEXTURED, SETTINGS_ICON, x + inset, y + inset, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE, this.active ? 1.0f : 0.45f);
+        }
+    }
+
+    private final class LegendToggle extends AbstractButton {
+        private final Layer layer;
+
+        private LegendToggle(Layer layer, int row) {
+            super(ContinentMapScreen.this.rail, row, ContinentMapScreen.this.pageRight - ContinentMapScreen.this.rail, ContinentMapScreen.this.legendSpacing(), switch (layer) {
+                case SECTS -> tr("sect_count", ContinentMapScreen.this.map.sectCount());
+                case PINS -> tr("pin");
+                case DOMAIN_NAMES -> tr("domain_names");
+                case SECT_NAMES -> tr("sect_names");
+                case DIRECTIONS -> tr("directions");
+                case PLAYER -> tr("player");
+                case COUNTIES -> tr("county");
+                case COUNTY_NAMES -> tr("settings.county_names");
+                case VILLAGES -> tr("village");
+                case ROADS -> tr("roads");
+            });
+            this.layer = layer;
+            this.setTooltip(Tooltip.create(switch (layer) {
+                case SECTS -> tr("sect_count_hint");
+                case PINS -> tr("pin_hint");
+                case DOMAIN_NAMES -> tr("domain_names_hint");
+                case SECT_NAMES -> tr("sect_names_hint");
+                case DIRECTIONS -> tr("directions_hint");
+                case PLAYER -> tr("player_hint");
+                case COUNTIES -> tr("county_hint");
+                case COUNTY_NAMES -> tr("county_names_hint");
+                case VILLAGES -> tr("village_hint");
+                case ROADS -> tr("roads_hint");
+            }));
+        }
+
+        @Override
+        public void onPress(@NonNull InputWithModifiers input) {
+            if (ContinentMapScreen.this.editing) return;
+            ContinentMapScreen.this.map.toggleLayer(this.layer);
+        }
+
+        @Override
+        protected void extractContents(@NonNull GuiGraphicsExtractor g, int mx, int my, float delta) {
+            int x = this.getX(), y = this.getY();
+            int iconY = y + Math.min(5, this.getHeight() / 2);
+            boolean shown = ContinentMapScreen.this.map.layerVisible(this.layer);
+            int color = shown ? INK : HIDDEN;
+            if (this.isHoveredOrFocused()) g.fill(x - 2, y, x + this.getWidth(), y + this.getHeight(), 0xffdfcea7);
+            switch (this.layer) {
+                case SECTS -> drawMark(g, x + 4, iconY, 3, false, color);
+                case PINS -> drawMark(g, x + 4, iconY, AtlasMarker.PIN, false, shown ? RED : HIDDEN);
+                case DOMAIN_NAMES, SECT_NAMES, COUNTY_NAMES ->
+                        g.text(ContinentMapScreen.this.font, "A", x + 1, y + 1, color, false);
+                case DIRECTIONS -> g.text(ContinentMapScreen.this.font, "↑", x + 1, y + 1, color, false);
+                case PLAYER ->
+                        g.text(ContinentMapScreen.this.font, "▲", x + 1, y + 1, shown ? 0xff1d625c : HIDDEN, false);
+                case COUNTIES -> drawMark(g, x + 4, iconY, AtlasMarker.COUNTY, false, shown ? COUNTY_INK : HIDDEN);
+                case VILLAGES -> drawMark(g, x + 4, iconY, AtlasMarker.VILLAGE, false, shown ? VILLAGE_INK : HIDDEN);
+                case ROADS -> g.fill(x, iconY, x + 9, iconY + 1, shown ? ROAD_INK : HIDDEN);
+            }
+            g.text(ContinentMapScreen.this.font, fitText(ContinentMapScreen.this.font, this.getMessage().getString(), this.getWidth() - 12), x + 12, y + 1, color, false);
+        }
+
+        @Override
+        protected void updateWidgetNarration(NarrationElementOutput output) {
+            output.add(NarratedElementType.TITLE, tr(ContinentMapScreen.this.map.layerVisible(this.layer) ? "layer_shown" : "layer_hidden", this.getMessage()));
+            output.add(NarratedElementType.USAGE, Component.translatable("narration.button.usage.focused"));
+        }
     }
 }

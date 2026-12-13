@@ -13,10 +13,9 @@ import java.util.List;
 
 public record AtlasRoadsS2CPayload(ContinentId id, List<AtlasRoad> entries) implements CustomPacketPayload {
     public static final int MAX_ENTRIES = 512;
-
     public static final Type<AtlasRoadsS2CPayload> TYPE = new Type<>(Sect.id("atlas_roads"));
-    public static final StreamCodec<ByteBuf, AtlasRoadsS2CPayload> STREAM = StreamCodec.composite(
-            ContinentId.STREAM, AtlasRoadsS2CPayload::id,
+    public static final StreamCodec<ByteBuf, AtlasRoadsS2CPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasRoadsS2CPayload::id,
             AtlasRoad.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ENTRIES)), AtlasRoadsS2CPayload::entries,
             AtlasRoadsS2CPayload::new);
 

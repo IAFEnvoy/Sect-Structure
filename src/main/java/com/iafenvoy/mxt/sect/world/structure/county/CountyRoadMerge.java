@@ -1,8 +1,12 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
-import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.ints.IntListIterator;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -28,119 +32,16 @@ public final class CountyRoadMerge {
     private CountyRoadMerge() {
     }
 
-    public record Path(List<BlockPos> waypoints, SectStairway.Route road, BoundingBox bounds) {
-        public Path(List<BlockPos> waypoints, SectStairway.Route road) {
-            this(List.copyOf(waypoints), road, BoundingBox.encapsulatingPositions(road.line()).orElseThrow());
-        }
-    }
-
-    public record Overlap(int first, int last, int otherFirst, int otherLast) {
-        int length() {
-            return Math.min(this.last - this.first, Math.abs(this.otherLast - this.otherFirst));
-        }
-    }
-
-    private record Sample(int index, int direction) {
-    }
-
-    private record Branch(List<BlockPos> waypoints, SectStairway.Route road, int anchor) {
-    }
-
-    private record Junction(int trunk, int follower, int bridgeSavings, double angle,
-                            double gain) implements Comparable<Junction> {
-        @Override
-        public int compareTo(Junction other) {
-            int order = Integer.compare(other.bridgeSavings, this.bridgeSavings);
-            if (order != 0) return order;
-            order = Boolean.compare(this.angle < TARGET_BRANCH_ANGLE, other.angle < TARGET_BRANCH_ANGLE);
-            if (order != 0) return order;
-            order = Double.compare(Math.abs(this.angle - TARGET_BRANCH_ANGLE), Math.abs(other.angle - TARGET_BRANCH_ANGLE));
-            if (order != 0) return order;
-            order = Double.compare(other.gain, this.gain);
-            if (order != 0) return order;
-            order = Integer.compare(this.trunk, other.trunk);
-            return order != 0 ? order : Integer.compare(this.follower, other.follower);
-        }
-    }
-
-    static Optional<Path> fromSections(List<CountyRoadFallbacks.Section> sections, BlockPos from, BlockPos to,
-                                       Collection<SectStairway.Tread> surface) {
-        HashMap<BlockPos, List<CountyRoadFallbacks.Section>> byEnd = new HashMap<>();
-        for (CountyRoadFallbacks.Section section : sections) {
-            if (section.treads().isEmpty() || section.treads().getFirst().dock()) return Optional.empty();
-            byEnd.computeIfAbsent(section.from(), _ -> new ArrayList<>()).add(section);
-            byEnd.computeIfAbsent(section.to(), _ -> new ArrayList<>()).add(section);
-        }
-        if (sections.isEmpty() || !byEnd.containsKey(from) || !byEnd.containsKey(to)
-                || byEnd.values().stream().anyMatch(ends -> ends.size() > 2)) return Optional.empty();
-        Map<BlockPos, SectStairway.Tread> treads = new HashMap<>();
-        for (SectStairway.Tread tread : surface) treads.put(tread.position().atY(0), tread);
-        List<BlockPos> waypoints = new ArrayList<>(List.of(from));
-        List<BlockPos> line = new ArrayList<>(List.of(from));
-        BlockPos current = from;
-        CountyRoadFallbacks.Section previous = null;
-        for (int i = 0; i < sections.size(); i++) {
-            List<CountyRoadFallbacks.Section> choices = byEnd.getOrDefault(current, List.of());
-            CountyRoadFallbacks.Section section = null;
-            for (CountyRoadFallbacks.Section choice : choices) {
-                if (choice == previous) continue;
-                section = choice;
-                break;
-            }
-            if (section == null) return Optional.empty();
-            boolean forward = section.from().equals(current);
-            for (AtlasRoadSegment segment : forward ? section.trace() : section.trace().reversed()) {
-                if (!appendLeg(waypoints, line, treads, segment, forward)) return Optional.empty();
-            }
-            current = forward ? section.to() : section.from();
-            if (!line.getLast().equals(current)) return Optional.empty();
-            previous = section;
-        }
-        if (!current.equals(to)) return Optional.empty();
-        return Optional.of(new Path(waypoints, new SectStairway.Route(List.copyOf(line), List.copyOf(surface))));
-    }
-
-    private static boolean appendLeg(List<BlockPos> waypoints, List<BlockPos> line, Map<BlockPos, SectStairway.Tread> treads,
-                                     AtlasRoadSegment segment, boolean forward) {
-        if (segment.ferry()) return false;
-        int x = forward ? segment.fromX() : segment.toX(), z = forward ? segment.fromZ() : segment.toZ();
-        int dx = (forward ? segment.toX() : segment.fromX()) - x, dz = (forward ? segment.toZ() : segment.fromZ()) - z;
-        BlockPos last = line.getLast();
-        if (last.getX() != x || last.getZ() != z) return false;
-        int rows = Math.max(Math.abs(dx), Math.abs(dz));
-        for (int i = 1; i <= rows; i++) {
-            // Reversed half-grid ties must use the original centreline's rounding.
-            double t = (forward ? i : rows - i) / (double) rows;
-            BlockPos at = new BlockPos(segment.fromX() + (int) Math.round((segment.toX() - segment.fromX()) * t), 0,
-                    segment.fromZ() + (int) Math.round((segment.toZ() - segment.fromZ()) * t));
-            SectStairway.Tread tread = treads.get(at);
-            if (tread == null || Math.abs(tread.position().getY() - line.getLast().getY()) > 2) return false;
-            line.add(tread.position());
-        }
-        if (rows > 0) waypoints.add(line.getLast());
-        return true;
-    }
-
-    static boolean nearby(BoundingBox first, BoundingBox second) {
-        return first.intersects(second.minX() - MAX_SEPARATION, second.minZ() - MAX_SEPARATION,
-                second.maxX() + MAX_SEPARATION, second.maxZ() + MAX_SEPARATION);
-    }
-
     public static Optional<Overlap> overlap(Path follower, Path trunk) {
         return overlap(follower, trunk, MAX_SEPARATION, 1);
     }
 
-    static Optional<Overlap> bridgeOverlap(Path follower, Path trunk) {
-        if (bridgeCost(follower) == 0 || bridgeCost(trunk) == 0) return Optional.empty();
-        return overlap(follower, trunk, 112, 8);
-    }
-
     private static Optional<Overlap> overlap(Path follower, Path trunk, int separation, int height) {
         List<BlockPos> first = follower.road().line(), second = trunk.road().line();
-        Map<Long, List<Integer>> buckets = new HashMap<>();
+        Long2ObjectMap<IntList> buckets = new Long2ObjectOpenHashMap<>();
         for (int i = 0; i < second.size(); i += SAMPLE) {
             BlockPos pos = second.get(i);
-            buckets.computeIfAbsent(bucket(pos.getX() >> BUCKET_SHIFT, pos.getZ() >> BUCKET_SHIFT), _ -> new ArrayList<>()).add(i);
+            buckets.computeIfAbsent(bucket(pos.getX() >> BUCKET_SHIFT, pos.getZ() >> BUCKET_SHIFT), _ -> new IntArrayList()).add(i);
         }
         Overlap best = null;
         int start = 0, otherStart = 0, previous = 0, direction = 0;
@@ -164,8 +65,7 @@ public final class CountyRoadMerge {
         return Optional.ofNullable(best);
     }
 
-    private static @Nullable Sample nearest(List<BlockPos> line, int index, List<BlockPos> other, Map<Long, List<Integer>> buckets,
-                                            int separation, int height) {
+    private static @Nullable Sample nearest(List<BlockPos> line, int index, List<BlockPos> other, Long2ObjectMap<IntList> buckets, int separation, int height) {
         BlockPos pos = line.get(index), tangent = tangent(line, index);
         int sectorX = pos.getX() >> BUCKET_SHIFT, sectorZ = pos.getZ() >> BUCKET_SHIFT;
         int bestDistance = separation * separation + 1;
@@ -173,7 +73,8 @@ public final class CountyRoadMerge {
         Sample best = null;
         for (int x = sectorX - radius; x <= sectorX + radius; x++)
             for (int z = sectorZ - radius; z <= sectorZ + radius; z++)
-                for (int candidate : buckets.getOrDefault(bucket(x, z), List.of())) {
+                for (IntListIterator candidates = buckets.getOrDefault(bucket(x, z), IntList.of()).iterator(); candidates.hasNext(); ) {
+                    int candidate = candidates.nextInt();
                     BlockPos otherPos = other.get(candidate);
                     int dx = pos.getX() - otherPos.getX(), dz = pos.getZ() - otherPos.getZ();
                     int distance = dx * dx + dz * dz;
@@ -193,8 +94,7 @@ public final class CountyRoadMerge {
     }
 
     private static BlockPos tangent(List<BlockPos> line, int row) {
-        return line.get(Math.min(line.size() - 1, row + 2 * SAMPLE)).atY(0)
-                .subtract(line.get(Math.max(0, row - 2 * SAMPLE)).atY(0));
+        return line.get(Math.min(line.size() - 1, row + 2 * SAMPLE)).atY(0).subtract(line.get(Math.max(0, row - 2 * SAMPLE)).atY(0));
     }
 
     private static boolean atEitherEnd(BlockPos gate, List<BlockPos> line) {
@@ -205,8 +105,7 @@ public final class CountyRoadMerge {
         return joinAtGate(follower, trunk, terrain, clear, _ -> true);
     }
 
-    static Optional<Path> joinAtGate(Path follower, Path trunk, SectTerrain.Ground terrain, Predicate<BlockPos> clear,
-                                     Predicate<Path> accept) {
+    static Optional<Path> joinAtGate(Path follower, Path trunk, SectTerrain.Ground terrain, Predicate<BlockPos> clear, Predicate<Path> accept) {
         List<BlockPos> followerLine = follower.road().line();
         List<BlockPos> trunkLine = trunk.road().line();
         boolean reverse = !atEitherEnd(followerLine.getFirst(), trunkLine);
@@ -215,8 +114,7 @@ public final class CountyRoadMerge {
         return joinAtCounty(follower, trunk, reverse, !gate.equals(trunkLine.getFirst()), terrain, clear, accept);
     }
 
-    static Optional<Path> joinAtCounty(Path follower, Path trunk, boolean reverse, boolean reverseTrunk,
-                                       SectTerrain.Ground terrain, Predicate<BlockPos> clear, Predicate<Path> accept) {
+    static Optional<Path> joinAtCounty(Path follower, Path trunk, boolean reverse, boolean reverseTrunk, SectTerrain.Ground terrain, Predicate<BlockPos> clear, Predicate<Path> accept) {
         Path branch = reverse ? reversed(follower) : follower;
         Path main = reverseTrunk ? reversed(trunk) : trunk;
         BlockPos gate = main.road().line().getFirst();
@@ -242,12 +140,10 @@ public final class CountyRoadMerge {
     private static boolean sameApproach(List<BlockPos> main, List<BlockPos> branch) {
         BlockPos first = main.getFirst(), second = branch.getFirst();
         BlockPos center = first.offset((second.getX() - first.getX()) / 2, 0, (second.getZ() - first.getZ()) / 2);
-        return branchAngle(center, main.get(Math.min(main.size() - 1, BRANCH_LOOKAHEAD)),
-                branch.get(Math.min(branch.size() - 1, BRANCH_LOOKAHEAD))) < MERGE_ANGLE;
+        return branchAngle(center, main.get(Math.min(main.size() - 1, BRANCH_LOOKAHEAD)), branch.get(Math.min(branch.size() - 1, BRANCH_LOOKAHEAD))) < MERGE_ANGLE;
     }
 
-    private static List<Junction> junctions(List<BlockPos> main, List<BlockPos> branch,
-                                            Map<BlockPos, SectStairway.Tread> mainPaving, Map<BlockPos, SectStairway.Tread> branchPaving) {
+    private static List<Junction> junctions(List<BlockPos> main, List<BlockPos> branch, Map<BlockPos, SectStairway.Tread> mainPaving, Map<BlockPos, SectStairway.Tread> branchPaving) {
         int limit = Math.min(GATE_SHARE_REACH, branch.size() - TAPER - 4);
         if (limit < MIN_LENGTH) return List.of();
         int[] bridge = bridgeCosts(branch, branchPaving, limit);
@@ -292,14 +188,10 @@ public final class CountyRoadMerge {
         return anchors;
     }
 
-    private static @Nullable Branch fork(Path trunk, Path follower, Junction junction,
-                                         Map<BlockPos, SectStairway.Tread> trunkPaving, Map<BlockPos, SectStairway.Tread> followerPaving,
-                                         SectTerrain.Ground terrain, Predicate<BlockPos> dry) {
-        List<BlockPos> main = trunk.road().line();
-        List<BlockPos> branch = follower.road().line();
+    private static @Nullable Branch fork(Path trunk, Path follower, Junction junction, Map<BlockPos, SectStairway.Tread> trunkPaving, Map<BlockPos, SectStairway.Tread> followerPaving, SectTerrain.Ground terrain, Predicate<BlockPos> dry) {
+        List<BlockPos> main = trunk.road().line(), branch = follower.road().line();
         int anchor = junction.trunk(), split = junction.follower();
-        List<BlockPos> controls = List.of(main.get(anchor), branch.get(split - TAPER).atY(0), branch.get(split));
-        List<BlockPos> opened = CountyRoadCurves.openCorners(controls);
+        List<BlockPos> controls = List.of(main.get(anchor), branch.get(split - TAPER).atY(0), branch.get(split)), opened = CountyRoadCurves.openCorners(controls);
         if (opened.isEmpty()) return null;
         List<BlockPos> curve = CountyRoadCurves.round(opened);
         Optional<SectStairway.Route> connector = SectStairway.fitCountySurfaceRoad(curve, terrain, dry, 0, false);
@@ -330,12 +222,6 @@ public final class CountyRoadMerge {
         return new Path(path.waypoints().reversed(), new SectStairway.Route(path.road().line().reversed(), path.road().surface()), path.bounds());
     }
 
-    static int bridgeCost(Path path) {
-        if (path.road().surface().stream().noneMatch(SectStairway.Tread::bridge)) return 0;
-        List<BlockPos> line = path.road().line();
-        return bridgeCosts(line, pavement(path), line.size() - 1)[line.size() - 1];
-    }
-
     private static int[] bridgeCosts(List<BlockPos> line, Map<BlockPos, SectStairway.Tread> pavement, int limit) {
         int[] costs = new int[limit + 1];
         int cost = 0;
@@ -351,36 +237,11 @@ public final class CountyRoadMerge {
         return costs;
     }
 
-    static boolean reducesBridgeWork(Path follower, Path trunk, Path merged, boolean requireSavings) {
-        Set<BlockPos> shared = new HashSet<>();
-        for (SectStairway.Tread tread : trunk.road().surface())
-            if (tread.bridge()) shared.add(tread.position());
-        int old = newBridgeCost(follower, shared), remaining = newBridgeCost(merged, shared);
-        return requireSavings ? remaining < old : remaining <= old;
-    }
-
-    private static int newBridgeCost(Path path, Set<BlockPos> existing) {
-        Set<BlockPos> newDeck = new HashSet<>();
-        for (SectStairway.Tread tread : path.road().surface())
-            if (tread.bridge() && !existing.contains(tread.position())) newDeck.add(tread.position());
-        if (newDeck.isEmpty()) return 0;
-        int cost = 0;
-        boolean crossing = false;
-        for (BlockPos point : path.road().line()) {
-            boolean bridge = newDeck.contains(point);
-            if (bridge)
-                cost += CountyRoadDetours.BRIDGE_ROW_COST + (crossing ? 0 : CountyRoadDetours.BRIDGE_START_COST);
-            crossing = bridge;
-        }
-        return cost;
-    }
-
     public static Optional<Path> join(Path follower, Path trunk, Overlap overlap, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
         return join(follower, trunk, overlap, terrain, clear, SectStairway.MAX_COUNTY_BRIDGE_LENGTH);
     }
 
-    static Optional<Path> join(Path follower, Path trunk, Overlap overlap, SectTerrain.Ground terrain, Predicate<BlockPos> clear,
-                               int maxBridge) {
+    static Optional<Path> join(Path follower, Path trunk, Overlap overlap, SectTerrain.Ground terrain, Predicate<BlockPos> clear, int maxBridge) {
         int direction = Integer.signum(overlap.otherLast() - overlap.otherFirst());
         Map<BlockPos, SectStairway.Tread> pavement = pavement(trunk);
         List<BlockPos> followerLine = follower.road().line();
@@ -398,8 +259,7 @@ public final class CountyRoadMerge {
         return combine(entry, exit, trunk, pavement, terrain, clear);
     }
 
-    private static Optional<Path> combine(Branch entry, Branch exit, Path trunk, Map<BlockPos, SectStairway.Tread> pavement,
-                                          SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
+    private static Optional<Path> combine(Branch entry, Branch exit, Path trunk, Map<BlockPos, SectStairway.Tread> pavement, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
         int first = Math.min(entry.anchor(), exit.anchor()), last = Math.max(entry.anchor(), exit.anchor());
         List<BlockPos> shared = trunk.road().line().subList(first, last + 1);
         Map<BlockPos, SectStairway.Tread> surface = sectionPavement(shared, pavement);
@@ -441,8 +301,7 @@ public final class CountyRoadMerge {
         return surface;
     }
 
-    private static boolean addPavement(Map<BlockPos, SectStairway.Tread> surface, Iterable<SectStairway.Tread> addition,
-                                       Map<BlockPos, SectStairway.Tread> trunk) {
+    private static boolean addPavement(Map<BlockPos, SectStairway.Tread> surface, Iterable<SectStairway.Tread> addition, Map<BlockPos, SectStairway.Tread> trunk) {
         for (SectStairway.Tread tread : addition) {
             BlockPos column = tread.position().atY(0);
             SectStairway.Tread main = trunk.get(column);
@@ -455,8 +314,7 @@ public final class CountyRoadMerge {
     }
 
     private static boolean sameSurface(SectStairway.Tread a, SectStairway.Tread b) {
-        return a.position().equals(b.position()) && a.bridge() == b.bridge() && a.walkway() == b.walkway()
-                && a.roughStep() == b.roughStep();
+        return a.position().equals(b.position()) && a.bridge() == b.bridge() && a.walkway() == b.walkway() && a.roughStep() == b.roughStep();
     }
 
     private static Path path(List<BlockPos> waypoints, List<BlockPos> line, Map<BlockPos, SectStairway.Tread> surface) {
@@ -465,16 +323,14 @@ public final class CountyRoadMerge {
     }
 
     private static @Nullable Branch atSameGate(BlockPos endpoint, Path trunk, int row, int gap) {
-        return gap <= 12 && endpoint.equals(trunk.road().line().get(row))
-                ? gateBranch(endpoint, row) : null;
+        return gap <= 12 && endpoint.equals(trunk.road().line().get(row)) ? gateBranch(endpoint, row) : null;
     }
 
     private static Branch gateBranch(BlockPos gate, int row) {
         return new Branch(List.of(gate), new SectStairway.Route(List.of(gate), List.of()), row);
     }
 
-    private static void widen(List<BlockPos> line, Map<BlockPos, SectStairway.Tread> pavement,
-                              Map<BlockPos, SectStairway.Tread> surface, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
+    private static void widen(List<BlockPos> line, Map<BlockPos, SectStairway.Tread> pavement, Map<BlockPos, SectStairway.Tread> surface, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
         int[] extra = new int[line.size()];
         for (int i = 2; i < line.size() - 2; i++) {
             BlockPos center = line.get(i);
@@ -485,8 +341,8 @@ public final class CountyRoadMerge {
             if (!sameLevel(leftEdge, center) || !sameLevel(rightEdge, center)) continue;
             for (int lane = BASE_HALF_WIDTH + 1; lane <= SHARED_HALF_WIDTH; lane++) {
                 BlockPos left = center.relative(side, lane), right = center.relative(side, -lane);
-                if (!canWiden(left, side, pavement, surface, terrain, clear)
-                        || !canWiden(right, side.getOpposite(), pavement, surface, terrain, clear)) break;
+                if (!canWiden(left, side, pavement, surface, terrain, clear) || !canWiden(right, side.getOpposite(), pavement, surface, terrain, clear))
+                    break;
                 extra[i]++;
             }
         }
@@ -514,8 +370,7 @@ public final class CountyRoadMerge {
         return Math.abs(direction.getX()) >= Math.abs(direction.getZ()) ? Direction.SOUTH : Direction.EAST;
     }
 
-    private static void roundJunctionEdge(BlockPos junction, Branch branch, Map<BlockPos, SectStairway.Tread> trunk,
-                                          Map<BlockPos, SectStairway.Tread> surface, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
+    private static void roundJunctionEdge(BlockPos junction, Branch branch, Map<BlockPos, SectStairway.Tread> trunk, Map<BlockPos, SectStairway.Tread> surface, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
         Set<BlockPos> incoming = new HashSet<>();
         for (SectStairway.Tread tread : branch.road().surface()) {
             BlockPos pos = tread.position();
@@ -523,7 +378,7 @@ public final class CountyRoadMerge {
                 incoming.add(pos.atY(0));
         }
         List<BlockPos> corners = new ArrayList<>();
-        for (int dx = -JUNCTION_EDGE_REACH; dx <= JUNCTION_EDGE_REACH; dx++) {
+        for (int dx = -JUNCTION_EDGE_REACH; dx <= JUNCTION_EDGE_REACH; dx++)
             for (int dz = -JUNCTION_EDGE_REACH; dz <= JUNCTION_EDGE_REACH; dz++) {
                 if (dx * dx + dz * dz > JUNCTION_EDGE_REACH * JUNCTION_EDGE_REACH) continue;
                 BlockPos at = junction.offset(dx, 0, dz), column = at.atY(0);
@@ -541,7 +396,6 @@ public final class CountyRoadMerge {
                     }
                 }
             }
-        }
         corners.forEach(pos -> addShoulder(surface, pos));
     }
 
@@ -550,24 +404,19 @@ public final class CountyRoadMerge {
     }
 
     private static boolean sameLevel(SectStairway.@Nullable Tread edge, BlockPos center) {
-        return edge != null && !edge.rail() && !edge.bridge() && !edge.walkway() && edge.rise() == null
-                && edge.roughStep() == 0 && edge.position().getY() == center.getY();
+        return edge != null && !edge.rail() && !edge.bridge() && !edge.walkway() && edge.rise() == null && edge.roughStep() == 0 && edge.position().getY() == center.getY();
     }
 
-    private static boolean canWiden(BlockPos at, Direction out, Map<BlockPos, SectStairway.Tread> pavement,
-                                    Map<BlockPos, SectStairway.Tread> surface, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
+    private static boolean canWiden(BlockPos at, Direction out, Map<BlockPos, SectStairway.Tread> pavement, Map<BlockPos, SectStairway.Tread> surface, SectTerrain.Ground terrain, Predicate<BlockPos> clear) {
         BlockPos column = at.atY(0);
         SectStairway.Tread existing = pavement.getOrDefault(column, surface.get(column));
         if (existing != null) return sameLevel(existing, at);
         int y = terrain.at(at.getX(), at.getZ());
         BlockPos shoulder = at.relative(out);
-        return clear.test(column) && terrain.waterDepth(at.getX(), at.getZ()) == 0
-                && at.getY() - terrain.at(shoulder.getX(), shoulder.getZ()) <= 2
-                && at.getY() <= y + 2 && at.getY() >= y - SectStairway.COUNTY_SURFACE_CUT;
+        return clear.test(column) && terrain.waterDepth(at.getX(), at.getZ()) == 0 && at.getY() - terrain.at(shoulder.getX(), shoulder.getZ()) <= 2 && at.getY() <= y + 2 && at.getY() >= y - SectStairway.COUNTY_SURFACE_CUT;
     }
 
-    private static @Nullable Branch branch(Path follower, Path trunk, int split, int target, int direction, boolean entry,
-                                           Map<BlockPos, SectStairway.Tread> pavement, SectTerrain.Ground terrain, Predicate<BlockPos> clear, int maxBridge) {
+    private static @Nullable Branch branch(Path follower, Path trunk, int split, int target, int direction, boolean entry, Map<BlockPos, SectStairway.Tread> pavement, SectTerrain.Ground terrain, Predicate<BlockPos> clear, int maxBridge) {
         List<BlockPos> prefix = entry ? section(follower, 0, split) : section(follower, split, follower.road().line().size() - 1);
         List<BlockPos> center = trunk.road().line();
         for (int inset = TAPER; inset <= TAPER + 24; inset += 2 * SAMPLE) {
@@ -583,8 +432,7 @@ public final class CountyRoadMerge {
                 Optional<SectStairway.Route> road = SectStairway.fitCountySurfaceRoad(path, terrain, clear, maxBridge, false);
                 if (road.isPresent() && road.get().surface().stream().allMatch(tread -> {
                     SectStairway.Tread existing = pavement.get(tread.position().atY(0));
-                    return existing == null || sameSurface(existing, tread)
-                            && (!existing.rail() || existing.position().distSqr(landing) > 9);
+                    return existing == null || sameSurface(existing, tread) && (!existing.rail() || existing.position().distSqr(landing) > 9);
                 })) return new Branch(List.copyOf(path), road.get(), anchor);
             }
         }
@@ -608,5 +456,40 @@ public final class CountyRoadMerge {
 
     private static void append(List<BlockPos> path, List<BlockPos> next) {
         path.addAll(path.getLast().equals(next.getFirst()) ? next.subList(1, next.size()) : next);
+    }
+
+    public record Path(List<BlockPos> waypoints, SectStairway.Route road, BoundingBox bounds) {
+        public Path(List<BlockPos> waypoints, SectStairway.Route road) {
+            this(List.copyOf(waypoints), road, BoundingBox.encapsulatingPositions(road.line()).orElseThrow());
+        }
+    }
+
+    public record Overlap(int first, int last, int otherFirst, int otherLast) {
+        int length() {
+            return Math.min(this.last - this.first, Math.abs(this.otherLast - this.otherFirst));
+        }
+    }
+
+    private record Sample(int index, int direction) {
+    }
+
+    private record Branch(List<BlockPos> waypoints, SectStairway.Route road, int anchor) {
+    }
+
+    private record Junction(int trunk, int follower, int bridgeSavings, double angle,
+                            double gain) implements Comparable<Junction> {
+        @Override
+        public int compareTo(Junction other) {
+            int order = Integer.compare(other.bridgeSavings, this.bridgeSavings);
+            if (order != 0) return order;
+            order = Boolean.compare(this.angle < TARGET_BRANCH_ANGLE, other.angle < TARGET_BRANCH_ANGLE);
+            if (order != 0) return order;
+            order = Double.compare(Math.abs(this.angle - TARGET_BRANCH_ANGLE), Math.abs(other.angle - TARGET_BRANCH_ANGLE));
+            if (order != 0) return order;
+            order = Double.compare(other.gain, this.gain);
+            if (order != 0) return order;
+            order = Integer.compare(this.trunk, other.trunk);
+            return order != 0 ? order : Integer.compare(this.follower, other.follower);
+        }
     }
 }

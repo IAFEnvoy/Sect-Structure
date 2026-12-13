@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.config.AtlasDisplaySettings;
 import com.iafenvoy.mxt.sect.config.AtlasDisplaySettings.Element;
@@ -35,10 +35,7 @@ public final class AtlasSettingsScreen extends OptionsSubScreen {
         if (this.list == null) return;
         this.controls.clear();
         for (Element element : Element.values()) {
-            OptionInstance<Integer> option = new OptionInstance<>(element.label(),
-                    OptionInstance.noTooltip(),
-                    (name, level) -> CommonComponents.optionNameValue(name, label(ZOOM_LEVELS[level])),
-                    LEVEL_RANGE, element.zoom().ordinal(), _ -> {
+            OptionInstance<Integer> option = new OptionInstance<>(element.label(), OptionInstance.noTooltip(), (name, level) -> CommonComponents.optionNameValue(name, ZOOM_LEVELS[level].getLabel()), LEVEL_RANGE, element.zoom().ordinal(), _ -> {
             });
             this.controls.put(element, option);
         }
@@ -47,17 +44,7 @@ public final class AtlasSettingsScreen extends OptionsSubScreen {
     }
 
     private static Component label(Zoom zoom) {
-        return switch (zoom) {
-            case ALWAYS -> Component.translatable("atlas.sect.settings.always");
-            case OVERVIEW -> Component.translatable("atlas.sect.fit");
-            case MAXIMUM -> Component.translatable("atlas.sect.settings.maximum");
-            case STEP_1 -> Component.literal("1.5×");
-            case STEP_2 -> Component.literal("2.25×");
-            case STEP_3 -> Component.literal("3.38×");
-            case STEP_4 -> Component.literal("5.06×");
-            case STEP_5 -> Component.literal("7.59×");
-            case STEP_6 -> Component.literal("11.39×");
-        };
+        return zoom.getLabel();
     }
 
     @Override

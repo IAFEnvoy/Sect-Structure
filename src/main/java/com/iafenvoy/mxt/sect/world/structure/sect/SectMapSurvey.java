@@ -26,26 +26,16 @@ import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.OptionalLong;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 public final class SectMapSurvey {
-    public record Result(SectInfo.@Nullable Id id, List<StructurePiece> pieces) {
-        public Result {
-            pieces = List.copyOf(pieces);
-        }
-    }
-
     private SectMapSurvey() {
     }
 
     public static CompletableFuture<Result> at(ServerLevel level, BlockPos pos) {
         Registry<Structure> registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
-        List<StructureStart> nearby = level.structureManager().startsForStructure(ChunkPos.containing(pos),
-                structure -> registry.wrapAsHolder(structure).is(SectStructureTags.SECT));
+        List<StructureStart> nearby = level.structureManager().startsForStructure(ChunkPos.containing(pos), structure -> registry.wrapAsHolder(structure).is(SectStructureTags.SECT));
         for (StructureStart start : nearby) {
             if (!start.getBoundingBox().intersects(pos.getX(), pos.getZ(), pos.getX(), pos.getZ())) continue;
             List<StructurePiece> here = start.getPieces();
@@ -60,27 +50,26 @@ public final class SectMapSurvey {
                     case SectGroundPiece ground -> ground.districtRoot();
                     default -> OptionalLong.empty();
                 }).flatMapToLong(OptionalLong::stream).findFirst();
-                if (owner.isEmpty()) return CompletableFuture.completedFuture(new Result(new SectInfo.Id(structureId, root), here));
+                if (owner.isEmpty())
+                    return CompletableFuture.completedFuture(new Result(new SectInfo.Id(structureId, root), here));
                 root = ChunkPos.unpack(owner.getAsLong());
             }
             ServerChunkCache chunks = level.getChunkSource();
             SectPlacementLinks.Link link = SectPlacementLinks.get(level.registryAccess(), chunks.randomState()).forStructure(large);
-            if (link == null) return CompletableFuture.completedFuture(new Result(new SectInfo.Id(structureId, root), here));
+            if (link == null)
+                return CompletableFuture.completedFuture(new Result(new SectInfo.Id(structureId, root), here));
             structureId = link.primaryKey().identifier();
             Structure district = registry.getOrThrow(link.core().distinctStructure()).value();
-            LinkedHashSet<ChunkPos> planned = new LinkedHashSet<>(link.district().districtStartsAt(level, chunks.getGeneratorState().getLevelSeed(), root));
+            Set<ChunkPos> planned = new LinkedHashSet<>(link.district().districtStartsAt(level, chunks.getGeneratorState().getLevelSeed(), root));
             planned.add(root);
-            LinkedHashSet<ChunkPos> anchors = new LinkedHashSet<>(planned);
+            Set<ChunkPos> anchors = new LinkedHashSet<>(planned);
             anchors.add(start.getChunkPos());
-            ArrayList<CompletableFuture<List<StructurePiece>>> sections = new ArrayList<>();
-            for (ChunkPos anchor : anchors) {
-                sections.add(anchor.equals(start.getChunkPos()) ? CompletableFuture.completedFuture(here)
-                        : pieces(level, anchor, anchor.equals(root) ? link.primary() : district, root));
-            }
+            List<CompletableFuture<List<StructurePiece>>> sections = new LinkedList<>();
+            for (ChunkPos anchor : anchors)
+                sections.add(anchor.equals(start.getChunkPos()) ? CompletableFuture.completedFuture(here) : pieces(level, anchor, anchor.equals(root) ? link.primary() : district, root));
             Identifier primaryId = structureId;
             ChunkPos campusRoot = root;
-            return CompletableFuture.allOf(sections.toArray(CompletableFuture[]::new)).thenApply(ignored ->
-                    new Result(new SectInfo.Id(primaryId, campusRoot), sections.stream().flatMap(section -> section.join().stream()).toList()));
+            return CompletableFuture.allOf(sections.toArray(CompletableFuture[]::new)).thenApply(ignored -> new Result(new SectInfo.Id(primaryId, campusRoot), sections.stream().flatMap(section -> section.join().stream()).toList()));
         }
         return CompletableFuture.completedFuture(new Result(null, List.of()));
     }
@@ -95,16 +84,13 @@ public final class SectMapSurvey {
                 new FieldSelector(CompoundTag.TYPE, "structures"));
         long seed = chunks.getGeneratorState().getLevelSeed();
         return chunks.chunkScanner().scanChunk(anchor, fields).thenApplyAsync(ignored -> {
-            if (fields.getResult() instanceof CompoundTag chunk && SerializableChunkData.getChunkStatusFromTag(chunk).isOrAfter(ChunkStatus.STRUCTURE_STARTS)) {
+            if (fields.getResult() instanceof CompoundTag chunk && SerializableChunkData.getChunkStatusFromTag(chunk).isOrAfter(ChunkStatus.STRUCTURE_STARTS))
                 return chunk.getCompoundOrEmpty("structures").getCompoundOrEmpty("starts").getCompound(id)
                         .map(tag -> owned(StructureStart.loadStaticStart(StructurePieceSerializationContext.fromLevel(level), tag, seed), root))
                         .orElseGet(List::of);
-            }
             ChunkGenerator generator = chunks.getGenerator();
-            Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(),
-                    chunks.randomState(), level.getStructureManager(), seed, anchor, level, structure.biomes()::contains);
-            return structure.findValidGenerationPoint(context).map(stub -> stub.getPiecesBuilder().build().pieces())
-                    .filter(list -> belongsTo(list, root)).orElseGet(List::of);
+            Structure.GenerationContext context = new Structure.GenerationContext(level.registryAccess(), generator, generator.getBiomeSource(), chunks.randomState(), level.getStructureManager(), seed, anchor, level, structure.biomes()::contains);
+            return structure.findValidGenerationPoint(context).map(stub -> stub.getPiecesBuilder().build().pieces()).filter(list -> belongsTo(list, root)).orElseGet(List::of);
         }, level.getServer());
     }
 
@@ -122,5 +108,8 @@ public final class SectMapSurvey {
                 return ground.districtRoot().getAsLong() == root.pack();
         }
         return true;
+    }
+
+    public record Result(SectInfo.@Nullable Id id, List<StructurePiece> pieces) {
     }
 }

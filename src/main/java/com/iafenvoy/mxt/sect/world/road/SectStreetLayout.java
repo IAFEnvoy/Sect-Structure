@@ -264,6 +264,7 @@ public final class SectStreetLayout {
 
     private static boolean isSideLot(PoolElementStructurePiece piece) {
         String name = templateName(piece);
+        //fixme::?
         return name.startsWith("library_") || name.startsWith("alchemy_house_")
                 || name.startsWith("training_yard_") || name.startsWith("herb_garden_")
                 || name.startsWith("lodging_") || name.startsWith("terminator_");
@@ -288,9 +289,7 @@ public final class SectStreetLayout {
         for (Port port : ports) {
             BlockPos pos = port.position();
             Optional<Port> adjacent = port.neighbor(byPosition).filter(peer -> !omitted.contains(peer.owner()));
-            int height = adjacent.map(peer -> isOpenStreet(peer.owner())
-                            ? jointHeight(pos, peer.position(), port.facing(), terrain)
-                            : peer.position().getY() + shifts.getOrDefault(peer.owner(), 0))
+            int height = adjacent.map(peer -> isOpenStreet(peer.owner()) ? jointHeight(pos, peer.position(), port.facing(), terrain) : peer.position().getY() + shifts.getOrDefault(peer.owner(), 0))
                     .orElseGet(() -> terrain.roadHeight(pos.getX(), pos.getZ()));
             ends.add(new End(pos.atY(height), port.facing(), adjacent.isPresent()));
         }

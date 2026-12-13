@@ -1,10 +1,12 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
 import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.SectPeak;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -21,11 +23,7 @@ import net.minecraft.world.level.material.MapColor;
 import org.joml.Matrix3x2fStack;
 import org.jspecify.annotations.NonNull;
 
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public final class SectMapScreen extends Screen {
     private static final Identifier PAPER = Sect.id("textures/gui/atlas_paper.png");
@@ -38,23 +36,21 @@ public final class SectMapScreen extends Screen {
     private final double overviewZoom;
     private final EnumMap<Kind, ItemStack> icons = new EnumMap<>(Kind.class);
     private final Map<Identifier, ItemStack> peakIcons = new HashMap<>();
-    private double u = .5, v = .5, zoom = 1;
+    private double u = .5, v = .5, zoom;
     private int left, top, side;
     private boolean uploaded, dragging;
 
     public SectMapScreen(SectMapS2CPayload chart) {
-        super(chart.name().<Component>map(name -> Component.translatable("sect_map.sect.named", name.displayName()))
-                .orElseGet(() -> Component.translatable("item.sect.sect_map")));
+        super(chart.name().<Component>map(name -> Component.translatable("sect_map.sect.named", name.displayName())).orElseGet(() -> Component.translatable("item.sect.sect_map")));
         this.chart = chart;
         // Previously drawn charts can still contain generic landmarks.
         this.markers = chart.markers().stream().filter(marker -> marker.kind() != Kind.LANDMARK).toList();
         this.roads = SectMapRoads.trace(chart);
         this.contours = SectMapContours.trace(chart.elevations());
-        int radius = 0, middle = SectMapS2CPayload.SIDE / 2;
+        int radius = 0, middle = SectMapChart.SIDE / 2;
         for (SectMapRoads.Line road : this.roads.lines()) {
             for (int point : new int[]{road.from(), road.to()})
-                radius = Math.max(radius, Math.max(Math.abs(point % SectMapS2CPayload.SIDE - middle),
-                        Math.abs(point / SectMapS2CPayload.SIDE - middle)));
+                radius = Math.max(radius, Math.max(Math.abs(point % SectMapChart.SIDE - middle), Math.abs(point / SectMapChart.SIDE - middle)));
         }
         for (SectMapMarker marker : this.markers) {
             BlockPos pos = marker.position();
@@ -63,6 +59,7 @@ public final class SectMapScreen extends Screen {
         }
         this.overviewZoom = radius == 0 ? 1 : Math.clamp(54.0 / radius, 1, 2);
         this.zoom = this.overviewZoom;
+        //FIXME::
         for (SectMapMarker marker : this.markers)
             this.icons.computeIfAbsent(marker.kind(), kind -> new ItemStack(switch (kind) {
                 case ALCHEMY, SWORD, SCRIPTURE, MEDITATION, HERBALISM, LANDMARK -> Items.AIR;
@@ -92,7 +89,7 @@ public final class SectMapScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("+"), b -> this.zoomAt(.5, .5, 1.5))
                 .bounds(center + 46, buttons, 20, 20).build());
         if (this.uploaded) return;
-        int size = SectMapS2CPayload.SIDE;
+        int size = SectMapChart.SIDE;
         NativeImage image = new NativeImage(size, size, false);
         for (int z = 0; z < size; z++)
             for (int x = 0; x < size; x++)
@@ -104,6 +101,7 @@ public final class SectMapScreen extends Screen {
     private static int chartColor(byte pixel) {
         MapColor material = MapColor.byId((pixel & 0xff) >> 2);
         int color;
+        //FIXME::
         if (material == MapColor.TERRACOTTA_GREEN) color = 0xa1a47c;
         else if (material == MapColor.TERRACOTTA_LIGHT_GREEN) color = 0xaeb589;
         else if (material == MapColor.TERRACOTTA_LIGHT_GRAY) color = 0xbaae97;
@@ -119,8 +117,7 @@ public final class SectMapScreen extends Screen {
             case 3 -> .77;
             default -> 1;
         };
-        return 0xff000000 | (int) ((color >> 16) * shade) << 16
-                | (int) ((color >> 8 & 255) * shade) << 8 | (int) ((color & 255) * shade);
+        return 0xff000000 | (int) ((color >> 16) * shade) << 16 | (int) ((color >> 8 & 255) * shade) << 8 | (int) ((color & 255) * shade);
     }
 
     @Override
@@ -143,6 +140,7 @@ public final class SectMapScreen extends Screen {
         for (SectMapMarker marker : this.markers) {
             int x = this.mapX(marker.position().getX()), y = this.mapZ(marker.position().getZ());
             if (!this.inside(x, y)) continue;
+            //FIXME::
             boolean minor = switch (marker.kind()) {
                 case GARDEN, STEWARD, DINING, COURT, ARENA -> this.zoom < this.overviewZoom * 1.35;
                 default -> false;
@@ -178,28 +176,22 @@ public final class SectMapScreen extends Screen {
         super.extractRenderState(graphics, mx, my, delta);
     }
 
-    private record Pin(int x, int y, int radius, SectMapMarker marker) {
-    }
-
     private ItemStack icon(SectMapMarker marker) {
-        return marker.peakId().map(id -> this.peakIcons.computeIfAbsent(id, this::peakIcon))
-                .orElseGet(() -> this.icons.getOrDefault(marker.kind(), ItemStack.EMPTY));
+        return marker.peakId().map(id -> this.peakIcons.computeIfAbsent(id, this::peakIcon)).orElseGet(() -> this.icons.getOrDefault(marker.kind(), ItemStack.EMPTY));
     }
 
     private ItemStack peakIcon(Identifier id) {
         if (this.minecraft.level == null) return ItemStack.EMPTY;
-        return this.minecraft.level.registryAccess().lookupOrThrow(SectPeak.REGISTRY).get(SectPeak.key(id))
-                .map(holder -> holder.value().mapIcon().create()).orElse(ItemStack.EMPTY);
+        return this.minecraft.level.registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK).get(SectPeak.key(id)).map(holder -> holder.value().mapIcon().create()).orElse(ItemStack.EMPTY);
     }
 
     private void drawLines(GuiGraphicsExtractor graphics) {
-        int size = SectMapS2CPayload.SIDE;
+        int size = SectMapChart.SIDE;
         double pixel = this.side * this.zoom / size;
         double originX = this.left + this.side * (.5 + (.5 / size - this.u) * this.zoom);
         double originY = this.top + this.side * (.5 + (.5 / size - this.v) * this.zoom);
         for (SectMapContours.Line contour : this.contours)
-            this.drawStroke(graphics, contour.from(), contour.to(), originX, originY, pixel,
-                    contour.index() ? .42f : .28f, contour.index() ? 0xffa79376 : 0xffb9aa8e);
+            this.drawStroke(graphics, contour.from(), contour.to(), originX, originY, pixel, contour.index() ? .42f : .28f, contour.index() ? 0xffa79376 : 0xffb9aa8e);
         for (int layer = 0; layer < 4; layer++) {
             boolean main = layer >= 2, casing = (layer & 1) == 0;
             for (SectMapRoads.Stroke line : this.roads.strokes()) {
@@ -211,30 +203,16 @@ public final class SectMapScreen extends Screen {
         }
     }
 
-    private void drawStroke(GuiGraphicsExtractor graphics, SectMapRoads.Point from, SectMapRoads.Point to,
-                            double originX, double originY, double pixel, float halfWidth, int ink) {
+    private void drawStroke(GuiGraphicsExtractor graphics, SectMapRoads.Point from, SectMapRoads.Point to, double originX, double originY, double pixel, float halfWidth, int ink) {
         double x = originX + from.x() * pixel, y = originY + from.z() * pixel;
         double lastX = originX + to.x() * pixel, lastY = originY + to.z() * pixel;
-        if (Math.max(x, lastX) < this.left || Math.min(x, lastX) >= this.left + this.side
-                || Math.max(y, lastY) < this.top || Math.min(y, lastY) >= this.top + this.side) return;
+        if (Math.max(x, lastX) < this.left || Math.min(x, lastX) >= this.left + this.side || Math.max(y, lastY) < this.top || Math.min(y, lastY) >= this.top + this.side)
+            return;
         Matrix3x2fStack pose = graphics.pose();
         pose.pushMatrix();
-        pose.translate((float) x, (float) y).rotate((float) Math.atan2(lastY - y, lastX - x))
-                .translate(-halfWidth, -halfWidth)
-                .scale((float) Math.hypot(lastX - x, lastY - y) + 2 * halfWidth, 2 * halfWidth);
+        pose.translate((float) x, (float) y).rotate((float) Math.atan2(lastY - y, lastX - x)).translate(-halfWidth, -halfWidth).scale((float) Math.hypot(lastX - x, lastY - y) + 2 * halfWidth, 2 * halfWidth);
         graphics.fill(0, 0, 1, 1, ink);
         pose.popMatrix();
-    }
-
-    private record Label(int x, int y, int width) {
-        boolean overlaps(Label other) {
-            return this.x < other.x + other.width + 4 && this.x + this.width + 4 > other.x && Math.abs(this.y - other.y) < 12;
-        }
-
-        boolean overlaps(Pin pin) {
-            return this.x - 2 < pin.x + pin.radius && this.x + this.width + 2 > pin.x - pin.radius
-                    && this.y - 1 < pin.y + pin.radius && this.y + 9 > pin.y - pin.radius;
-        }
     }
 
     private static Component label(SectMapMarker marker) {
@@ -254,7 +232,7 @@ public final class SectMapScreen extends Screen {
     }
 
     private int project(int block, int center, double pan) {
-        return (int) Math.round(this.side * (.5 + (.5 + (block - center + .5) / (this.chart.unitsPerPixel() * (double) SectMapS2CPayload.SIDE) - pan) * this.zoom));
+        return (int) Math.round(this.side * (.5 + (.5 + (block - center + .5) / (this.chart.unitsPerPixel() * (double) SectMapChart.SIDE) - pan) * this.zoom));
     }
 
     private boolean inside(double x, double y) {
@@ -314,5 +292,18 @@ public final class SectMapScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    private record Pin(int x, int y, int radius, SectMapMarker marker) {
+    }
+
+    private record Label(int x, int y, int width) {
+        boolean overlaps(Label other) {
+            return this.x < other.x + other.width + 4 && this.x + this.width + 4 > other.x && Math.abs(this.y - other.y) < 12;
+        }
+
+        boolean overlaps(Pin pin) {
+            return this.x - 2 < pin.x + pin.radius && this.x + this.width + 2 > pin.x - pin.radius && this.y - 1 < pin.y + pin.radius && this.y + 9 > pin.y - pin.radius;
+        }
     }
 }

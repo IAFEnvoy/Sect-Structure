@@ -49,8 +49,7 @@ public final class SectTerraceEdge extends StructurePiece implements Comparable<
     }
 
     private SectTerraceEdge(BoundingBox terrace, int deck, int minX, int minZ, int maxX, int maxZ) {
-        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0,
-                new BoundingBox(minX, deck - MAX_RELIEF, minZ, maxX, deck + SectTerrain.COUNTY_CUT_HEIGHT, maxZ));
+        super(SectStructurePieceTypes.TERRACE_EDGE.get(), 0, new BoundingBox(minX, deck - MAX_RELIEF, minZ, maxX, deck + SectTerrain.COUNTY_CUT_HEIGHT, maxZ));
         this.width = COUNTY_SLOPE_WIDTH;
         this.countyFootprint = new BoundingBox(terrace.minX(), deck, terrace.minZ(), terrace.maxX(), deck, terrace.maxZ());
     }
@@ -68,8 +67,7 @@ public final class SectTerraceEdge extends StructurePiece implements Comparable<
     public SectTerraceEdge(CompoundTag tag) {
         super(SectStructurePieceTypes.TERRACE_EDGE.get(), tag);
         this.countyFootprint = tag.read("county_footprint", BoundingBox.CODEC).orElse(null);
-        this.width = this.countyFootprint != null ? COUNTY_SLOPE_WIDTH
-                : tag.getBooleanOr("building", false) ? BUILDING_WIDTH : tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
+        this.width = this.countyFootprint != null ? COUNTY_SLOPE_WIDTH : tag.getBooleanOr("building", false) ? BUILDING_WIDTH : tag.getBooleanOr("county", false) ? COUNTY_WIDTH : WIDTH;
     }
 
     @Override
@@ -147,10 +145,8 @@ public final class SectTerraceEdge extends StructurePiece implements Comparable<
         BoundingBox terrace = this.countyFootprint;
         if (terrace == null) return Math.sqrt(squared) / this.width;
         BoundingBox bounds = this.boundingBox;
-        double dx = x < terrace.minX() ? (terrace.minX() - x) / (double) (terrace.minX() - bounds.minX())
-                : x > terrace.maxX() ? (x - terrace.maxX()) / (double) (bounds.maxX() - terrace.maxX()) : 0;
-        double dz = z < terrace.minZ() ? (terrace.minZ() - z) / (double) (terrace.minZ() - bounds.minZ())
-                : z > terrace.maxZ() ? (z - terrace.maxZ()) / (double) (bounds.maxZ() - terrace.maxZ()) : 0;
+        double dx = x < terrace.minX() ? (terrace.minX() - x) / (double) (terrace.minX() - bounds.minX()) : x > terrace.maxX() ? (x - terrace.maxX()) / (double) (bounds.maxX() - terrace.maxX()) : 0;
+        double dz = z < terrace.minZ() ? (terrace.minZ() - z) / (double) (terrace.minZ() - bounds.minZ()) : z > terrace.maxZ() ? (z - terrace.maxZ()) / (double) (bounds.maxZ() - terrace.maxZ()) : 0;
         return Math.hypot(dx, dz);
     }
 
@@ -182,12 +178,13 @@ public final class SectTerraceEdge extends StructurePiece implements Comparable<
         int lowest = Math.max(Math.max(level.getMinY(), this.boundingBox.minY()), top - MAX_GROUND_COVER);
         if (slope) {
             for (int y = top; y > surface; y--)
-                if (!isGroundCover(level.getBlockState(pos.set(x, y, z)))) return;
-        } else {
-            while (surface >= lowest && isGroundCover(level.getBlockState(pos.set(x, surface, z)))) surface--;
-        }
-        if (surface < (slope ? this.boundingBox.minY() : lowest) || surface > this.boundingBox.maxY()
-                || !SectTerrain.isNaturalTerrain(level.getBlockState(pos.set(x, surface, z)))) return;
+                if (!isGroundCover(level.getBlockState(pos.set(x, y, z))))
+                    return;
+        } else
+            while (surface >= lowest && isGroundCover(level.getBlockState(pos.set(x, surface, z))))
+                surface--;
+        if (surface < (slope ? this.boundingBox.minY() : lowest) || surface > this.boundingBox.maxY() || !SectTerrain.isNaturalTerrain(level.getBlockState(pos.set(x, surface, z))))
+            return;
 
         int deck = slope ? this.countyFootprint.minY() : this.boundingBox.maxY() - MAX_RELIEF;
         int relief = surface - deck;
@@ -255,9 +252,8 @@ public final class SectTerraceEdge extends StructurePiece implements Comparable<
         return CultivationRealmPlan.smooth(fraction);
     }
 
+    //FIXME::
     private static boolean isGroundCover(BlockState state) {
-        return state.isAir() || state.getFluidState().isEmpty()
-                && (state.is(Blocks.GLOW_LICHEN) || state.is(BlockTags.REPLACEABLE_BY_TREES) && !state.is(BlockTags.LEAVES));
+        return state.isAir() || state.getFluidState().isEmpty() && (state.is(Blocks.GLOW_LICHEN) || state.is(BlockTags.REPLACEABLE_BY_TREES) && !state.is(BlockTags.LEAVES));
     }
-
 }

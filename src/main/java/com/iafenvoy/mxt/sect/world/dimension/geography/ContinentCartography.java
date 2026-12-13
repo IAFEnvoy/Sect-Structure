@@ -60,15 +60,12 @@ public final class ContinentCartography {
         // chart symbol.
         for (CultivationRealmPlan.Island island : land.islands.get()) {
             double scale = width / (2.0 * reach);
-            int cx = (int) ((island.x() + reach) * scale),
-                    cz = (int) ((island.z() + reach) * scale);
+            int cx = (int) ((island.x() + reach) * scale), cz = (int) ((island.z() + reach) * scale);
             int r = (int) Math.ceil((island.radius() + land.islandShelfWidth) * scale) + 1;
             boolean visible = false;
             for (int z = Math.max(0, cz - r); z <= Math.min(width - 1, cz + r); z++)
                 for (int x = Math.max(0, cx - r); x <= Math.min(width - 1, cx + r); x++) {
-                    double d =
-                            island.coast(
-                                    offset(x, reach, width) - island.x(), offset(z, reach, width) - island.z());
+                    double d = island.coast(offset(x, reach, width) - island.x(), offset(z, reach, width) - island.z());
                     int at = 2 * (z * width + x);
                     if (d >= 0) {
                         pixels[at] = ISLAND;
@@ -90,8 +87,7 @@ public final class ContinentCartography {
             int steps = Math.max(1, (int) Math.ceil(segment.length() * scale * 2));
             for (int i = 0; i <= steps; i++) {
                 double t = i / (double) steps;
-                waterPixel(pixels, pixel(a.x() + (b.x() - a.x()) * t, reach, scale),
-                        pixel(a.z() + (b.z() - a.z()) * t, reach, scale), RIVER, width);
+                waterPixel(pixels, pixel(a.x() + (b.x() - a.x()) * t, reach, scale), pixel(a.z() + (b.z() - a.z()) * t, reach, scale), RIVER, width);
             }
         }
         for (CultivationWaters.Pond pond : water.chartPonds()) {

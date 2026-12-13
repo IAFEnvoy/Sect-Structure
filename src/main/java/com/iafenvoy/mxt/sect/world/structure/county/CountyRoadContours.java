@@ -29,8 +29,7 @@ final class CountyRoadContours {
                 return this.heights.computeIfAbsent(ChunkPos.pack(x, z), _ -> {
                     CultivationRealmPlan.Column column = geography.sample(x, z);
                     int floor = Mth.floor(column.floor());
-                    return (long) Math.max(floor, column.waterLevel() > 0 ? column.waterLevel() - 1 : floor) << 32
-                            | Integer.toUnsignedLong(floor);
+                    return (long) Math.max(floor, column.waterLevel() > 0 ? column.waterLevel() - 1 : floor) << 32 | Integer.toUnsignedLong(floor);
                 });
             }
 
@@ -44,15 +43,6 @@ final class CountyRoadContours {
                 return (int) this.height(x, z);
             }
         };
-    }
-
-    record Survey(List<BlockPos> controls, boolean needsDetour) {
-    }
-
-    private record Sample(BlockPos point, int height, boolean dry) {
-    }
-
-    private record Window(int segment, BlockPos from, BlockPos to, double grade) {
     }
 
     static Survey follow(List<BlockPos> path, Ground ground, Predicate<BlockPos> clear, boolean surveyCut) {
@@ -79,16 +69,14 @@ final class CountyRoadContours {
         }
         if (changes.isEmpty()) return new Survey(path, true);
         // Restore route order, including near gates and beside bridge approaches.
-        windows.sort(Comparator.comparingInt(Window::segment).thenComparingDouble(window ->
-                CountyRoadCurves.distance(path.get(window.segment() - 1), window.from())));
+        windows.sort(Comparator.comparingInt(Window::segment).thenComparingDouble(window -> CountyRoadCurves.distance(path.get(window.segment() - 1), window.from())));
         List<BlockPos> result = new ArrayList<>();
         result.add(path.getFirst());
         int next = 0;
         for (int i = 1; i < path.size(); i++) {
-            while (next < windows.size() && windows.get(next).segment() == i) {
+            while (next < windows.size() && windows.get(next).segment() == i)
                 for (BlockPos point : changes.getOrDefault(windows.get(next++), List.of()))
                     if (!point.atY(0).equals(result.getLast().atY(0))) result.add(point);
-            }
             BlockPos end = path.get(i);
             if (end.atY(0).equals(result.getLast().atY(0))) result.set(result.size() - 1, end);
             else result.add(end);
@@ -96,8 +84,7 @@ final class CountyRoadContours {
         return new Survey(result, true);
     }
 
-    private static void findWindows(int segment, List<Sample> line, Ground ground, Map<Long, Sample> samples,
-                                    boolean surveyCut, int reference, List<Window> output) {
+    private static void findWindows(int segment, List<Sample> line, Ground ground, Map<Long, Sample> samples, boolean surveyCut, int reference, List<Window> output) {
         BlockPos from = line.getFirst().point(), to = line.getLast().point();
         Direction heading = heading(from, to);
         int first = -1, last = -1;
@@ -141,8 +128,7 @@ final class CountyRoadContours {
         return true;
     }
 
-    private static List<BlockPos> traverse(Window window, Ground ground, Predicate<BlockPos> clear, Map<Long, Sample> samples,
-                                           boolean surveyCut, int reference) {
+    private static List<BlockPos> traverse(Window window, Ground ground, Predicate<BlockPos> clear, Map<Long, Sample> samples, boolean surveyCut, int reference) {
         BlockPos from = window.from(), to = window.to();
         double length = CountyRoadCurves.distance(from, to);
         double baseline = score(List.of(from, to), ground, _ -> true, samples, surveyCut, reference);
@@ -150,9 +136,8 @@ final class CountyRoadContours {
         List<BlockPos> selected = List.of();
         for (int turns : new int[]{2, 4, 0}) {
             if (turns == 4 && (length < 72 || window.grade() < .47)) continue;
-            double[] widths = turns == 0 && length >= 64 ? new double[]{8, 16, length * .25, length * .44}
-                    : new double[]{length * .25, length * .44};
-            for (double width : widths) {
+            double[] widths = turns == 0 && length >= 64 ? new double[]{8, 16, length * .25, length * .44} : new double[]{length * .25, length * .44};
+            for (double width : widths)
                 for (int side : new int[]{-1, 1}) {
                     double reach = Math.min(80, width) * side;
                     List<BlockPos> controls = CountyRoadCurves.openCorners(shape(from, to, length, turns, reach));
@@ -163,7 +148,6 @@ final class CountyRoadContours {
                     selected = controls;
                     best = score;
                 }
-            }
         }
         return selected;
     }
@@ -184,8 +168,7 @@ final class CountyRoadContours {
         return points;
     }
 
-    private static double score(List<BlockPos> path, Ground ground, Predicate<BlockPos> clear, Map<Long, Sample> cache,
-                                boolean surveyCut, int reference) {
+    private static double score(List<BlockPos> path, Ground ground, Predicate<BlockPos> clear, Map<Long, Sample> cache, boolean surveyCut, int reference) {
         Sample first = sample(path.getFirst(), ground, cache);
         if (!first.dry() || !clear.test(first.point())) return Double.POSITIVE_INFINITY;
         int previousHeight = first.height();
@@ -268,5 +251,14 @@ final class CountyRoadContours {
         double dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
         return new BlockPos(from.getX() + (int) Math.round(dx * t - dz * lateral / length), 0,
                 from.getZ() + (int) Math.round(dz * t + dx * lateral / length));
+    }
+
+    record Survey(List<BlockPos> controls, boolean needsDetour) {
+    }
+
+    private record Sample(BlockPos point, int height, boolean dry) {
+    }
+
+    private record Window(int segment, BlockPos from, BlockPos to, double grade) {
     }
 }

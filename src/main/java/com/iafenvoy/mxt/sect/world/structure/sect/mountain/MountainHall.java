@@ -1,10 +1,9 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.MountainTemplates;
-
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasTranslations;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
 import com.voxelutopia.ultramarine.world.block.RoofTiles;
@@ -39,25 +38,20 @@ import org.jspecify.annotations.Nullable;
 
 public final class MountainHall extends TemplateStructurePiece {
     private final @Nullable Name peakTerms;
-    private final boolean pregraded;
-    private final boolean separateFloor;
+    private final boolean pregraded, separateFloor;
     private final @Nullable Identifier peakSchool;
     private final String savedName;
 
-    public static MountainHall onPlatform(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation,
-                                          @Nullable Name peakTerms, @Nullable Identifier peakSchool) {
+    public static MountainHall onPlatform(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms, @Nullable Identifier peakSchool) {
         return new MountainHall(templates, id, origin, rotation, peakTerms, peakSchool, true);
     }
 
-    MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms,
-                 @Nullable Identifier peakSchool) {
+    MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms, @Nullable Identifier peakSchool) {
         this(templates, id, origin, rotation, peakTerms, peakSchool, false);
     }
 
-    private MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms,
-                         @Nullable Identifier peakSchool, boolean pregraded) {
-        super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), 0, templates, id, id.toString(),
-                settings(rotation), origin);
+    private MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms, @Nullable Identifier peakSchool, boolean pregraded) {
+        super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), 0, templates, id, id.toString(), settings(rotation), origin);
         this.peakTerms = peakTerms;
         this.peakSchool = peakSchool;
         this.savedName = "";
@@ -66,8 +60,7 @@ public final class MountainHall extends TemplateStructurePiece {
     }
 
     public MountainHall(StructureTemplateManager templates, CompoundTag tag) {
-        super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), tag, templates, ignored ->
-                settings(Rotation.valueOf(tag.getStringOr("Rot", "NONE"))));
+        super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), tag, templates, _ -> settings(Rotation.valueOf(tag.getStringOr("Rot", "NONE"))));
         this.peakTerms = tag.read("peak_terms", Name.CODEC).orElse(null);
         String school = tag.getStringOr("peak_school", "");
         this.peakSchool = school.isEmpty() ? null : Identifier.tryParse(school);
@@ -96,13 +89,12 @@ public final class MountainHall extends TemplateStructurePiece {
     // lighting, timber interiors and jigsaw thresholds, not just exterior masonry.
     private static final StructureProcessor SHELL = new StructureProcessor() {
         @Override
-        public @Nullable StructureBlockInfo processBlock(@NonNull LevelReader level, @NonNull BlockPos origin, @NonNull BlockPos pivot,
-                                                         StructureBlockInfo original, @NonNull StructureBlockInfo placed, @NonNull StructurePlaceSettings settings) {
+        public @Nullable StructureBlockInfo processBlock(@NonNull LevelReader level, @NonNull BlockPos origin, @NonNull BlockPos pivot, StructureBlockInfo original, @NonNull StructureBlockInfo placed, @NonNull StructurePlaceSettings settings) {
             int y = original.pos().getY();
             if (y < 2) return null;
             BlockState state = original.state();
-            if (y == 2 && (state.is(Blocks.ANDESITE) || state.is(Blocks.POLISHED_ANDESITE)
-                    || state.is(Blocks.STONE_BRICKS) || state.is(Blocks.SMOOTH_STONE))) return null;
+            if (y == 2 && (state.is(Blocks.ANDESITE) || state.is(Blocks.POLISHED_ANDESITE) || state.is(Blocks.STONE_BRICKS) || state.is(Blocks.SMOOTH_STONE)))
+                return null;
             return placed;
         }
 
@@ -113,8 +105,7 @@ public final class MountainHall extends TemplateStructurePiece {
     };
 
     @Override
-    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
-                            @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
         if (this.pregraded) {
             StructureSnow.allowSnow(level, () -> {
                 StructurePlaceSettings settings = this.placeSettings.copy().setBoundingBox(bounds);
@@ -177,8 +168,9 @@ public final class MountainHall extends TemplateStructurePiece {
         return AtlasTranslations.signText(resources, this.peakTerms);
     }
 
+    //FIXME::
     public String label(ResourceManager resources) {
-        return switch (MountainTemplates.family(this.templateName)) {
+        return switch (SectTemplates.family(this.templateName)) {
             case "great_hall" -> "宗门大殿";
             case "side_hall" -> "配殿";
             case "ancestral_hall" -> "祖师殿";
@@ -190,7 +182,7 @@ public final class MountainHall extends TemplateStructurePiece {
     }
 
     public boolean isGate() {
-        return MountainTemplates.family(this.templateName).equals("gate");
+        return SectTemplates.family(this.templateName).equals("gate");
     }
 
     public boolean hasPeakName() {
@@ -201,6 +193,7 @@ public final class MountainHall extends TemplateStructurePiece {
         return this.peakSchool;
     }
 
+    //FIXME::
     public @Nullable Kind mapKind() {
         if (this.peakSchool != null) return switch (this.peakSchool.getPath()) {
             case "alchemy" -> Kind.ALCHEMY;
@@ -210,7 +203,7 @@ public final class MountainHall extends TemplateStructurePiece {
             case "herbalism" -> Kind.HERBALISM;
             default -> null;
         };
-        String family = MountainTemplates.family(this.templateName);
+        String family = SectTemplates.family(this.templateName);
         if (family.equals("gate")) return Kind.GATE;
         if (this.hasPeakName()) return switch (family) {
             case "alchemy" -> Kind.ALCHEMY;
