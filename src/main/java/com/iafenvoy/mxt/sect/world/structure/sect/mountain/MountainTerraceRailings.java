@@ -73,7 +73,7 @@ public final class MountainTerraceRailings {
             }
             if (line.size() > budget - used) continue;
             List<MountainWorks.Run> runs = new LinkedList<>(site.runs());
-            LongSet shiftedLine = new LongLinkedOpenHashSet();
+            LongSet shiftedLine = new LongLinkedOpenHashSet(line);
             List<MountainWorks.Run> caps = extend(edge, line, shiftedLine, walls, entrances, occupied, rails, buildings, y);
             if ((long) shiftedLine.size() + caps.size() <= budget - used) {
                 line = shiftedLine;
