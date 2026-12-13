@@ -17,6 +17,25 @@ import java.util.*;
 public final class MountainWorks {
     static final int FIT_DEPTH = 8;
 
+    static long volume(Collection<Run> runs) {
+        return runs.stream().mapToLong(Run::volume).sum();
+    }
+
+    static BoundingBox bounds(Collection<Run> runs) {
+        BoundingBox box = null;
+        for (Run r : runs) {
+            int low = r.low - r.material.foundationDepth();
+            int high = r.material == Material.FIT_CUT ? r.high + FIT_DEPTH : r.high;
+            BoundingBox column = new BoundingBox(r.x, low, r.z, r.x, high, r.z);
+            if (box == null) box = column;
+            else box.encapsulate(column);
+        }
+        return Objects.requireNonNull(box, "Empty mountain works");
+    }
+
+    private MountainWorks() {
+    }
+
     public enum Material {
         AIR(Blocks.AIR), EARTH(Blocks.STONE), TERRACE(Blocks.ANDESITE), PAVING(Blocks.STONE_BRICKS),
         PATH(Blocks.COBBLESTONE), DECK(Blocks.SPRUCE_PLANKS), PIER(Blocks.STRIPPED_SPRUCE_LOG),
@@ -69,26 +88,7 @@ public final class MountainWorks {
         }
     }
 
-    static long volume(Collection<Run> runs) {
-        return runs.stream().mapToLong(Run::volume).sum();
-    }
-
-    static BoundingBox bounds(Collection<Run> runs) {
-        BoundingBox box = null;
-        for (Run r : runs) {
-            int low = r.low - r.material.foundationDepth();
-            int high = r.material == Material.FIT_CUT ? r.high + FIT_DEPTH : r.high;
-            BoundingBox column = new BoundingBox(r.x, low, r.z, r.x, high, r.z);
-            if (box == null) box = column;
-            else box.encapsulate(column);
-        }
-        return Objects.requireNonNull(box, "Empty mountain works");
-    }
-
     static final class Batch {
-        private record Surface(Material material, BlockState state) {
-        }
-
         // Breakpoints hold the surface that starts there; null marks empty space.
         // Keep the envelope as spans, rather than planning individual block writes.
         private final Map<Long, NavigableMap<Integer, Surface>> columns = new LinkedHashMap<>();
@@ -110,7 +110,7 @@ public final class MountainWorks {
         }
 
         List<Run> runs() {
-            ArrayList<Run> result = new ArrayList<>();
+            List<Run> result = new LinkedList<>();
             this.columns.forEach((key, column) -> {
                 ChunkPos pos = ChunkPos.unpack(key);
                 int low = 0;
@@ -125,8 +125,8 @@ public final class MountainWorks {
             });
             return List.copyOf(result);
         }
-    }
 
-    private MountainWorks() {
+        private record Surface(Material material, BlockState state) {
+        }
     }
 }

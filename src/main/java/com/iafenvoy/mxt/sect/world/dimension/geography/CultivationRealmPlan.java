@@ -34,12 +34,9 @@ public final class CultivationRealmPlan {
     static final int ISLAND_BELT = 4608;
     public static final int SEA = 63; // First air block over still water.
     public static final int INLAND_LAKE_LEVEL = SEA + 5; // First air block over a closed coastal basin.
-    public static final int MIN_OCEAN_FLOOR = -44;
+    public static final int MIN_OCEAN_FLOOR = -44, OCEAN_BED_COVER = 6;
     public static final int LOWEST_PLANNED_WATER = MIN_OCEAN_FLOOR + 1;
-    public static final int OCEAN_BED_COVER = 6;
-    public static final int MAX_LAKE_LEVEL = 110;
-    public static final int MAX_RIVER_LEVEL = 176;
-    public static final int MAX_PLANNED_WATER_LEVEL = Math.max(MAX_LAKE_LEVEL, MAX_RIVER_LEVEL);
+    public static final int MAX_LAKE_LEVEL = 110, MAX_RIVER_LEVEL = 176, MAX_PLANNED_WATER_LEVEL = Math.max(MAX_LAKE_LEVEL, MAX_RIVER_LEVEL);
     public static final int WATER_AIR_CLEARANCE = 10;
     private static final int LAKE_BANK_WIDTH = 48, LAKE_BANK_EDGE = 8;
     private static final WaterColumn COASTAL_LAKE_BANK = new WaterColumn(INLAND_LAKE_LEVEL, INLAND_LAKE_LEVEL);
@@ -78,25 +75,6 @@ public final class CultivationRealmPlan {
      */
     public CultivationRealmPlan independentSurvey() {
         return new CultivationRealmPlan(this.seed, this.settings);
-    }
-
-    public record Site(int gridX, int gridZ, long centerX, long centerZ, int domainCount, int reach, double landScale) {
-        private boolean contains(long x, long z) {
-            long dx = x - this.centerX, dz = z - this.centerZ;
-            return dx * dx + dz * dz <= (long) this.reach * this.reach;
-        }
-    }
-
-    private record Region(int x, int z, List<Site> sites) {
-    }
-
-    /**
-     * Radius of a circle with the same dry-land area as this domain. Coordinates are in blocks.
-     */
-    public record DomainCenter(long x, long z, double radius) {
-        public double relativeDistance(int blockX, int blockZ) {
-            return Math.hypot(blockX - this.x, blockZ - this.z) / this.radius;
-        }
     }
 
     public @Nullable DomainCenter domainCenterAt(int x, int z) {
@@ -141,8 +119,7 @@ public final class CultivationRealmPlan {
 
     public PlateCartography.Chart plateChart(int x, int z) {
         PlateCartography.Region region = this.plates.chart(x, z);
-        List<ContinentOutline> continents = region.sites().stream().filter(site ->
-                Math.abs(site.centerX() - x) <= region.reach() + site.reach() && Math.abs(site.centerZ() - z) <= region.reach() + site.reach()).map(this::outline).toList();
+        List<ContinentOutline> continents = region.sites().stream().filter(site -> Math.abs(site.centerX() - x) <= region.reach() + site.reach() && Math.abs(site.centerZ() - z) <= region.reach() + site.reach()).map(this::outline).toList();
         return new PlateCartography.Chart(region.reach(), region.sites(), region.edges(), PlateCartography.drawLand(region, x, z, continents));
     }
 
@@ -177,120 +154,13 @@ public final class CultivationRealmPlan {
             for (int dz = -radius; dz <= radius; dz++)
                 for (int dx = -radius; dx <= radius; dx++) {
                     Site site = this.siteInWorld(gx + dx, gz + dz);
-                    if (site != null && site.contains(Math.clamp(site.centerX, west, west + size - 1),
-                            Math.clamp(site.centerZ, north, north + size - 1))) sites.add(site);
+                    if (site != null && site.contains(Math.clamp(site.centerX, west, west + size - 1), Math.clamp(site.centerZ, north, north + size - 1)))
+                        sites.add(site);
                 }
             return new Region(gx, gz, List.copyOf(sites));
         });
         this.recentRegion = region;
         return region;
-    }
-
-    public enum Zone implements StringRepresentable {
-        // Atlas surveys store indices into this palette. Append new zones to keep existing indices stable.
-        BAMBOO_VALLEY(Biomes.BAMBOO_JUNGLE), CLOUD_PINE_HIGHLANDS(Biomes.WINDSWEPT_FOREST),
-        FROSTSTONE_PEAKS(Biomes.FROZEN_PEAKS), GREEN_RIVER(Biomes.RIVER), TIDAL_SHORE(Biomes.BEACH),
-        FORBIDDEN_LAND(Biomes.BASALT_DELTAS), SHALLOW_SEA(Biomes.WARM_OCEAN), ENDLESS_SEA(seaBiome("endless_sea")),
-        FROSTPINE_VALLEY(Biomes.SNOWY_TAIGA), FROZEN_RIVER(Biomes.FROZEN_RIVER),
-        OCHRE_DUNES(Biomes.DESERT), SUNBAKED_MESA(Biomes.BADLANDS),
-        FORBIDDEN_CRIMSON_FOREST(Biomes.CRIMSON_FOREST), FORBIDDEN_WARPED_FOREST(Biomes.WARPED_FOREST),
-        FORBIDDEN_SOUL_SAND_VALLEY(Biomes.SOUL_SAND_VALLEY), FORBIDDEN_NETHER_WASTES(Biomes.NETHER_WASTES),
-        TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST), INLAND_LAKE(Biomes.RIVER), FAR_SEA(seaBiome("far_sea")),
-        DEEP_SHELF(Biomes.DEEP_OCEAN), FROZEN_SEA(Biomes.FROZEN_OCEAN), FROZEN_SHORE(Biomes.SNOWY_BEACH);
-        public static final Codec<Zone> CODEC = StringRepresentable.fromValues(Zone::values);
-        static final List<Zone> FORBIDDEN_ZONES = List.of(FORBIDDEN_LAND, FORBIDDEN_CRIMSON_FOREST, FORBIDDEN_WARPED_FOREST, FORBIDDEN_SOUL_SAND_VALLEY, FORBIDDEN_NETHER_WASTES);
-        private final String serializedName = this.name().toLowerCase(Locale.ROOT);
-        private final ResourceKey<Biome> defaultBiome;
-
-        Zone(ResourceKey<Biome> defaultBiome) {
-            this.defaultBiome = defaultBiome;
-        }
-
-        private static ResourceKey<Biome> seaBiome(String name) {
-            return ResourceKey.create(Registries.BIOME, Sect.id(name));
-        }
-
-        public ResourceKey<Biome> defaultBiome() {
-            return this.defaultBiome;
-        }
-
-        public boolean isForbidden() {
-            return FORBIDDEN_ZONES.contains(this);
-        }
-
-        public boolean isHighland() {
-            return this == CLOUD_PINE_HIGHLANDS || this == FROSTSTONE_PEAKS || this == SUNBAKED_MESA;
-        }
-
-        public boolean isOcean() {
-            return this.isCoastalSea() || this == FAR_SEA || this == ENDLESS_SEA;
-        }
-
-        public boolean isCoastalSea() {
-            return this == SHALLOW_SEA || this == DEEP_SHELF || this == FROZEN_SEA;
-        }
-
-        @Override
-        public @NonNull String getSerializedName() {
-            return this.serializedName;
-        }
-    }
-
-    public enum Theme {
-        TEMPERATE(1), FROZEN(1), DESERT(1), FORBIDDEN(4.5);
-
-        final double travelCost;
-
-        Theme(double travelCost) {
-            this.travelCost = travelCost;
-        }
-    }
-
-    /**
-     * Solid surface Y. Islands have a continent of origin but no mainland domain.
-     */
-    public record Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
-                         boolean island, int lakeLevel, int riverLevel, double mountainRelief) {
-        public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme, boolean island) {
-            this(floor, zone, continent, domain, theme, island, 0, 0, 0);
-        }
-
-        public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
-                      boolean island, int lakeLevel, int riverLevel) {
-            this(floor, zone, continent, domain, theme, island, lakeLevel, riverLevel, 0);
-        }
-
-        public boolean inlandLake() {
-            return this.lakeLevel > 0;
-        }
-
-        public boolean ocean() {
-            return this.zone.isOcean();
-        }
-
-        public int waterLevel() {
-            if (this.lakeLevel > 0) return this.lakeLevel;
-            if (this.riverLevel > 0) return this.riverLevel;
-            return this.ocean() ? SEA : 0;
-        }
-    }
-
-    /**
-     * A dry shoreline column has bottom equal to level. Waterfall walls protect the rock
-     * between wallFrom and the water bed or the dry crest.
-     */
-    public record WaterColumn(int bottom, int level, boolean ocean, int fallingFrom, int wallFrom) {
-        public WaterColumn(int bottom, int level) {
-            this(bottom, level, false, 0, 0);
-        }
-
-        public WaterColumn(int bottom, int level, boolean ocean) {
-            this(bottom, level, ocean, 0, 0);
-        }
-
-        public boolean wet() {
-            return this.bottom < this.level;
-        }
     }
 
     public @Nullable WaterColumn waterColumnAt(int x, int z) {
@@ -360,11 +230,6 @@ public final class CultivationRealmPlan {
         double coast = land.coast(dx, dz);
         if (coast < 0) return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz));
         return land.column(dx, dz, coast);
-    }
-
-    @FunctionalInterface
-    public interface ColumnSurvey {
-        Column sample(int x, int z);
     }
 
     /**
@@ -594,6 +459,137 @@ public final class CultivationRealmPlan {
         return t * t * (3 - 2 * t);
     }
 
+    public record Site(int gridX, int gridZ, long centerX, long centerZ, int domainCount, int reach, double landScale) {
+        private boolean contains(long x, long z) {
+            long dx = x - this.centerX, dz = z - this.centerZ;
+            return dx * dx + dz * dz <= (long) this.reach * this.reach;
+        }
+    }
+
+    private record Region(int x, int z, List<Site> sites) {
+    }
+
+    /**
+     * Radius of a circle with the same dry-land area as this domain. Coordinates are in blocks.
+     */
+    public record DomainCenter(long x, long z, double radius) {
+        public double relativeDistance(int blockX, int blockZ) {
+            return Math.hypot(blockX - this.x, blockZ - this.z) / this.radius;
+        }
+    }
+
+    public enum Zone implements StringRepresentable {
+        // Atlas surveys store indices into this palette. Append new zones to keep existing indices stable.
+        BAMBOO_VALLEY(Biomes.BAMBOO_JUNGLE), CLOUD_PINE_HIGHLANDS(Biomes.WINDSWEPT_FOREST),
+        FROSTSTONE_PEAKS(Biomes.FROZEN_PEAKS), GREEN_RIVER(Biomes.RIVER), TIDAL_SHORE(Biomes.BEACH),
+        FORBIDDEN_LAND(Biomes.BASALT_DELTAS), SHALLOW_SEA(Biomes.WARM_OCEAN), ENDLESS_SEA(seaBiome("endless_sea")),
+        FROSTPINE_VALLEY(Biomes.SNOWY_TAIGA), FROZEN_RIVER(Biomes.FROZEN_RIVER),
+        OCHRE_DUNES(Biomes.DESERT), SUNBAKED_MESA(Biomes.BADLANDS),
+        FORBIDDEN_CRIMSON_FOREST(Biomes.CRIMSON_FOREST), FORBIDDEN_WARPED_FOREST(Biomes.WARPED_FOREST),
+        FORBIDDEN_SOUL_SAND_VALLEY(Biomes.SOUL_SAND_VALLEY), FORBIDDEN_NETHER_WASTES(Biomes.NETHER_WASTES),
+        TEMPERATE_LOWLANDS(Biomes.PLAINS), TEMPERATE_FOREST(Biomes.FOREST), INLAND_LAKE(Biomes.RIVER), FAR_SEA(seaBiome("far_sea")),
+        DEEP_SHELF(Biomes.DEEP_OCEAN), FROZEN_SEA(Biomes.FROZEN_OCEAN), FROZEN_SHORE(Biomes.SNOWY_BEACH);
+        public static final Codec<Zone> CODEC = StringRepresentable.fromValues(Zone::values);
+        static final List<Zone> FORBIDDEN_ZONES = List.of(FORBIDDEN_LAND, FORBIDDEN_CRIMSON_FOREST, FORBIDDEN_WARPED_FOREST, FORBIDDEN_SOUL_SAND_VALLEY, FORBIDDEN_NETHER_WASTES);
+        private final String serializedName = this.name().toLowerCase(Locale.ROOT);
+        private final ResourceKey<Biome> defaultBiome;
+
+        Zone(ResourceKey<Biome> defaultBiome) {
+            this.defaultBiome = defaultBiome;
+        }
+
+        private static ResourceKey<Biome> seaBiome(String name) {
+            return ResourceKey.create(Registries.BIOME, Sect.id(name));
+        }
+
+        public ResourceKey<Biome> defaultBiome() {
+            return this.defaultBiome;
+        }
+
+        public boolean isForbidden() {
+            return FORBIDDEN_ZONES.contains(this);
+        }
+
+        public boolean isHighland() {
+            return this == CLOUD_PINE_HIGHLANDS || this == FROSTSTONE_PEAKS || this == SUNBAKED_MESA;
+        }
+
+        public boolean isOcean() {
+            return this.isCoastalSea() || this == FAR_SEA || this == ENDLESS_SEA;
+        }
+
+        public boolean isCoastalSea() {
+            return this == SHALLOW_SEA || this == DEEP_SHELF || this == FROZEN_SEA;
+        }
+
+        @Override
+        public @NonNull String getSerializedName() {
+            return this.serializedName;
+        }
+    }
+
+    public enum Theme {
+        TEMPERATE(1), FROZEN(1), DESERT(1), FORBIDDEN(4.5);
+
+        final double travelCost;
+
+        Theme(double travelCost) {
+            this.travelCost = travelCost;
+        }
+    }
+
+    /**
+     * Solid surface Y. Islands have a continent of origin but no mainland domain.
+     */
+    public record Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
+                         boolean island, int lakeLevel, int riverLevel, double mountainRelief) {
+        public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme, boolean island) {
+            this(floor, zone, continent, domain, theme, island, 0, 0, 0);
+        }
+
+        public Column(double floor, Zone zone, @Nullable Site continent, int domain, @Nullable Theme theme,
+                      boolean island, int lakeLevel, int riverLevel) {
+            this(floor, zone, continent, domain, theme, island, lakeLevel, riverLevel, 0);
+        }
+
+        public boolean inlandLake() {
+            return this.lakeLevel > 0;
+        }
+
+        public boolean ocean() {
+            return this.zone.isOcean();
+        }
+
+        public int waterLevel() {
+            if (this.lakeLevel > 0) return this.lakeLevel;
+            if (this.riverLevel > 0) return this.riverLevel;
+            return this.ocean() ? SEA : 0;
+        }
+    }
+
+    /**
+     * A dry shoreline column has bottom equal to level. Waterfall walls protect the rock
+     * between wallFrom and the water bed or the dry crest.
+     */
+    public record WaterColumn(int bottom, int level, boolean ocean, int fallingFrom, int wallFrom) {
+        public WaterColumn(int bottom, int level) {
+            this(bottom, level, false, 0, 0);
+        }
+
+        public WaterColumn(int bottom, int level, boolean ocean) {
+            this(bottom, level, ocean, 0, 0);
+        }
+
+        public boolean wet() {
+            return this.bottom < this.level;
+        }
+    }
+
+    @FunctionalInterface
+    public interface ColumnSurvey {
+        Column sample(int x, int z);
+    }
+
     // The tips of the curved spine lie a diameter apart. The circular envelope bounds the full shore.
     record Island(int x, int z, double radius, double cos, double sin, double width, double bend, double twist,
                   double waist) {
@@ -724,9 +720,7 @@ public final class CultivationRealmPlan {
         Theme coastalTheme(int x, int z) {
             int col = Math.floorDiv(x, COASTAL_CLIMATE_STEP), row = Math.floorDiv(z, COASTAL_CLIMATE_STEP);
             long key = ChunkPos.pack(col, row);
-            return this.coastalThemes.asMap().computeIfAbsent(key, _ -> this.shoreTheme(
-                    col * COASTAL_CLIMATE_STEP + COASTAL_CLIMATE_STEP / 2,
-                    row * COASTAL_CLIMATE_STEP + COASTAL_CLIMATE_STEP / 2));
+            return this.coastalThemes.asMap().computeIfAbsent(key, _ -> this.shoreTheme(col * COASTAL_CLIMATE_STEP + COASTAL_CLIMATE_STEP / 2, row * COASTAL_CLIMATE_STEP + COASTAL_CLIMATE_STEP / 2));
         }
 
         private Theme shoreTheme(double x, double z) {

@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.road;
 
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
 import com.iafenvoy.mxt.sect.world.processor.SectLanternSupportProcessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,9 +33,7 @@ public final class SectRailings {
         int connections = 0;
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             BlockPos neighbor = column.relative(direction);
-            if (hasRail.test(neighbor)
-                    && (sameEdge(column, neighbor, direction.getClockWise(), hasDeck)
-                    || sameEdge(column, neighbor, direction.getCounterClockWise(), hasDeck)))
+            if (hasRail.test(neighbor) && (sameEdge(column, neighbor, direction.getClockWise(), hasDeck) || sameEdge(column, neighbor, direction.getCounterClockWise(), hasDeck)))
                 connections |= connection(direction);
         }
         return connections;

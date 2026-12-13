@@ -29,9 +29,7 @@ import java.util.function.Consumer;
 public final class AtlasBiomeSurvey extends SavedData {
     public static final int WIDTH = 512, SIDE = 32, TILES = WIDTH / SIDE;
 
-    private record Tile(int index, byte[] samples) {
-    }
-
+    //FIXME::
     private static final Codec<byte[]> SAMPLES = Codec.BYTE_BUFFER.comapFlatMap(b -> {
         if (b.remaining() != SIDE * SIDE)
             return DataResult.error(() -> "Invalid atlas survey tile");
@@ -43,8 +41,7 @@ public final class AtlasBiomeSurvey extends SavedData {
             Codec.intRange(0, TILES * TILES - 1).fieldOf("index").forGetter(Tile::index),
             SAMPLES.fieldOf("samples").forGetter(Tile::samples)
     ).apply(i, Tile::new));
-    private static final Codec<AtlasBiomeSurvey> CODEC = TILE.listOf()
-            .xmap(AtlasBiomeSurvey::new, survey -> survey.tiles.entrySet().stream().map(e -> new Tile(e.getKey(), e.getValue())).toList());
+    private static final Codec<AtlasBiomeSurvey> CODEC = TILE.listOf().xmap(AtlasBiomeSurvey::new, survey -> survey.tiles.entrySet().stream().map(e -> new Tile(e.getKey(), e.getValue())).toList());
     private final Map<Integer, byte[]> tiles = new HashMap<>();
 
     private AtlasBiomeSurvey() {
@@ -59,32 +56,22 @@ public final class AtlasBiomeSurvey extends SavedData {
         return new SavedDataType<>(id.storageId("survey" + settingsSuffix + "_v2"), AtlasBiomeSurvey::new, CODEC);
     }
 
-    public record Reading(int x, int z, byte biome) {
-    }
-
     public static Reading read(LevelChunk chunk, Site site, List<Identifier> biomeIds) {
         int x = station(chunk.getPos().getMiddleBlockX(), site.centerX(), site.reach());
         int z = station(chunk.getPos().getMiddleBlockZ(), site.centerZ(), site.reach());
-        if (x < 0 || x >= WIDTH || z < 0 || z >= WIDTH)
-            return null;
+        if (x < 0 || x >= WIDTH || z < 0 || z >= WIDTH) return null;
         int bx = (int) site.centerX() + ContinentCartography.offset(x, site.reach(), WIDTH);
         int bz = (int) site.centerZ() + ContinentCartography.offset(z, site.reach(), WIDTH);
         if ((bx >> 4) != chunk.getPos().x() || (bz >> 4) != chunk.getPos().z()) return null;
         int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, bx & 15, bz & 15);
-        Optional<ResourceKey<Biome>> key =
-                chunk.getNoiseBiome(
-                                QuartPos.fromBlock(bx),
-                                QuartPos.fromBlock(y),
-                                QuartPos.fromBlock(bz))
-                        .unwrapKey();
+        Optional<ResourceKey<Biome>> key = chunk.getNoiseBiome(QuartPos.fromBlock(bx), QuartPos.fromBlock(y), QuartPos.fromBlock(bz)).unwrapKey();
         if (key.isEmpty()) return null;
         int biome = biomeIds.indexOf(key.get().identifier());
         return biome < 0 ? null : new Reading(x, z, (byte) (biome + 1));
     }
 
     private static int station(int coord, long center, int reach) {
-        return (int)
-                Math.floor((coord - center + reach) * WIDTH / (2.0 * reach));
+        return (int) Math.floor((coord - center + reach) * WIDTH / (2.0 * reach));
     }
 
     public AtlasSurveyS2CPayload record(ContinentId id, Reading r) {
@@ -98,8 +85,12 @@ public final class AtlasBiomeSurvey extends SavedData {
     }
 
     public void send(ContinentId id, Consumer<AtlasSurveyS2CPayload> recipient) {
-        this.tiles.forEach(
-                (index, samples) ->
-                        recipient.accept(new AtlasSurveyS2CPayload(id, index, samples.clone())));
+        this.tiles.forEach((index, samples) -> recipient.accept(new AtlasSurveyS2CPayload(id, index, samples.clone())));
+    }
+
+    private record Tile(int index, byte[] samples) {
+    }
+
+    public record Reading(int x, int z, byte biome) {
     }
 }

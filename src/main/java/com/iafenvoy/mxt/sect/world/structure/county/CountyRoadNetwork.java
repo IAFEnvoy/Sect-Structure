@@ -25,69 +25,25 @@ import static com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.*;
  * County and junction vertices share one physical graph. Only towns are mandatory terminals.
  */
 public final class CountyRoadNetwork {
-    public record ForkSettings(int minLength, int maxLength, double minAngle, double penalty) {
-        public static final ForkSettings DEFAULT = new ForkSettings(144, 384, 25, 24);
-        public static final Codec<ForkSettings> CODEC = RecordCodecBuilder.<ForkSettings>create(i -> i.group(
-                Codec.intRange(96, 1024).optionalFieldOf("min_length", DEFAULT.minLength).forGetter(ForkSettings::minLength),
-                Codec.intRange(96, 1024).optionalFieldOf("max_length", DEFAULT.maxLength).forGetter(ForkSettings::maxLength),
-                Codec.doubleRange(1, 85).optionalFieldOf("min_angle", DEFAULT.minAngle).forGetter(ForkSettings::minAngle),
-                Codec.doubleRange(0, 4096).optionalFieldOf("penalty", DEFAULT.penalty).forGetter(ForkSettings::penalty)
-        ).apply(i, ForkSettings::new)).validate(s -> s.minLength <= s.maxLength ? DataResult.success(s)
-                : DataResult.error(() -> "county_road_forks.min_length exceeds max_length"));
-    }
-
-
-    private record Fork(long a, long b, long c, BlockPos point, double gain) {
-    }
-
     private final Map<Long, BlockPos> nodes = new TreeMap<>();
     private final Map<BlockPos, Long> towns = new HashMap<>();
     private final Map<Edge, CountyRoadCorridors.Route> routes = new HashMap<>();
     private final CountyRoadCorridors corridors;
     private final List<CountyRoadCorridors> lanes;
 
-    public record Surface(double baseCost, double height, boolean ocean, boolean freshwater) {
-        public Surface(double baseCost, double height) {
-            this(baseCost, height, false, false);
-        }
-
-        public Surface(double baseCost, double height, boolean ocean) {
-            this(baseCost, height, ocean, false);
-        }
-
-        boolean wet() {
-            return this.ocean || this.freshwater();
-        }
-
-        double travelCost() {
-            if (this.wet()) return this.baseCost;
-            double excess = Math.max(0, this.height - 112) / 20;
-            return this.baseCost + Math.min(20, excess * excess);
-        }
-
-        double gradeCost(Surface next, double run) {
-            if (this.wet() || next.wet() || run == 0) return 0;
-            double rise = Math.abs(next.height - this.height);
-            double steep = Math.max(0, rise / run - .18);
-            return rise + run * 16 * steep * steep;
-        }
-    }
-
     private final Function<BlockPos, Surface> terrain;
     private final Map<Long, Long> forkOrigins = new HashMap<>();
     private final int range, limit;
     private final ForkSettings settings;
 
-    public static Map<Edge, Link> plan(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks,
-                                       List<Cluster> clusters, ToDoubleFunction<BlockPos> terrain) {
+    public static Map<Edge, Link> plan(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks, List<Cluster> clusters, ToDoubleFunction<BlockPos> terrain) {
         return planTerrain(centers, range, limit, forks, clusters, p -> new Surface(terrain.applyAsDouble(p), 0));
     }
 
     /**
      * Finite base costs must be at least 1 for the Euclidean A* lower bound.
      */
-    public static Map<Edge, Link> planTerrain(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks,
-                                              List<Cluster> clusters, Function<BlockPos, Surface> terrain) {
+    public static Map<Edge, Link> planTerrain(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks, List<Cluster> clusters, Function<BlockPos, Surface> terrain) {
         if (range == 0 || centers.size() < 2) return Map.of();
         return new CountyRoadNetwork(centers, range, limit, forks, clusters, () -> terrain, 1).build();
     }
@@ -95,15 +51,13 @@ public final class CountyRoadNetwork {
     /**
      * Like planTerrain, but supplies one independent, deterministic sampler per CPU lane.
      */
-    public static Map<Edge, Link> survey(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks,
-                                         List<Cluster> clusters, Supplier<Function<BlockPos, Surface>> sampler) {
+    public static Map<Edge, Link> survey(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks, List<Cluster> clusters, Supplier<Function<BlockPos, Surface>> sampler) {
         if (range == 0 || centers.size() < 2) return Map.of();
         int workers = centers.size() < 8 ? 1 : PlanningWorkers.parallelism();
         return new CountyRoadNetwork(centers, range, limit, forks, clusters, sampler, workers).build();
     }
 
-    private CountyRoadNetwork(Map<Long, BlockPos> centers, int range, int limit, ForkSettings settings,
-                              List<Cluster> clusters, Supplier<Function<BlockPos, Surface>> sampler, int workers) {
+    private CountyRoadNetwork(Map<Long, BlockPos> centers, int range, int limit, ForkSettings settings, List<Cluster> clusters, Supplier<Function<BlockPos, Surface>> sampler, int workers) {
         centers.forEach((id, p) -> this.nodes.put(id, p.atY(0)));
         this.nodes.forEach((id, p) -> this.towns.put(p, id));
         this.range = range;
@@ -171,8 +125,7 @@ public final class CountyRoadNetwork {
             CountyRoadCorridors.Route stem = this.route(arms.get(0));
             double total = stem.cost() + this.route(arms.get(1)).cost() + this.route(arms.get(2)).cost();
             double separate = this.route(Edge.between(f.a, f.b)).cost() + this.route(Edge.between(f.a, f.c)).cost();
-            if (Double.isFinite(total) && total + this.settings.penalty < separate && CountyRoadCurves.length(stem.points()) <= this.settings.maxLength + 1
-                    && this.distinctArms(f.point, arms)) {
+            if (Double.isFinite(total) && total + this.settings.penalty < separate && CountyRoadCurves.length(stem.points()) <= this.settings.maxLength + 1 && this.distinctArms(f.point, arms)) {
                 this.forkOrigins.put(s, f.a);
                 chosen.addAll(arms);
                 used.addAll(List.of(f.a, f.b, f.c));
@@ -184,8 +137,7 @@ public final class CountyRoadNetwork {
             mesh.addAll(CountyTriangulation.edges(this.nodes));
         }
         Set<Edge> longer = new TreeSet<>(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder()));
-        near.forEach((a, neighbors) -> neighbors.stream().map(b -> Edge.between(a, b))
-                .filter(e -> !mesh.contains(e)).findFirst().ifPresent(longer::add));
+        near.forEach((a, neighbors) -> neighbors.stream().map(b -> Edge.between(a, b)).filter(e -> !mesh.contains(e)).findFirst().ifPresent(longer::add));
         // Spread the extra chords over the continent.
         Set<Long> chordEnds = new HashSet<>();
         for (Edge e : longer) {
@@ -198,8 +150,7 @@ public final class CountyRoadNetwork {
         Map<Long, Integer> issued = new HashMap<>();
         used.forEach(county -> issued.put(county, 1));
         List<Edge> candidates = new ArrayList<>();
-        List<Edge> ordered = mesh.stream().filter(e -> !chosen.contains(e) && this.span(e) <= this.range)
-                .sorted(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder())).toList();
+        List<Edge> ordered = mesh.stream().filter(e -> !chosen.contains(e) && this.span(e) <= this.range).sorted(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder())).toList();
         if (this.lanes.size() > 1) {
             // Assume viable candidates for the shortlist only. Real issuance below still handles unreachable edges.
             HashMap<Long, Integer> expected = new HashMap<>(issued);
@@ -431,11 +382,48 @@ public final class CountyRoadNetwork {
         return distance(this.nodes.get(a), this.nodes.get(b));
     }
 
+    public record ForkSettings(int minLength, int maxLength, double minAngle, double penalty) {
+        public static final ForkSettings DEFAULT = new ForkSettings(144, 384, 25, 24);
+        public static final Codec<ForkSettings> CODEC = RecordCodecBuilder.<ForkSettings>create(i -> i.group(
+                Codec.intRange(96, 1024).optionalFieldOf("min_length", DEFAULT.minLength).forGetter(ForkSettings::minLength),
+                Codec.intRange(96, 1024).optionalFieldOf("max_length", DEFAULT.maxLength).forGetter(ForkSettings::maxLength),
+                Codec.doubleRange(1, 85).optionalFieldOf("min_angle", DEFAULT.minAngle).forGetter(ForkSettings::minAngle),
+                Codec.doubleRange(0, 4096).optionalFieldOf("penalty", DEFAULT.penalty).forGetter(ForkSettings::penalty)
+        ).apply(i, ForkSettings::new)).validate(s -> s.minLength <= s.maxLength ? DataResult.success(s) : DataResult.error(() -> "county_road_forks.min_length exceeds max_length"));
+    }
+
+    private record Fork(long a, long b, long c, BlockPos point, double gain) {
+    }
+
+    public record Surface(double baseCost, double height, boolean ocean, boolean freshwater) {
+        public Surface(double baseCost, double height) {
+            this(baseCost, height, false, false);
+        }
+
+        public Surface(double baseCost, double height, boolean ocean) {
+            this(baseCost, height, ocean, false);
+        }
+
+        boolean wet() {
+            return this.ocean || this.freshwater();
+        }
+
+        double travelCost() {
+            if (this.wet()) return this.baseCost;
+            double excess = Math.max(0, this.height - 112) / 20;
+            return this.baseCost + Math.min(20, excess * excess);
+        }
+
+        double gradeCost(Surface next, double run) {
+            if (this.wet() || next.wet() || run == 0) return 0;
+            double rise = Math.abs(next.height - this.height);
+            double steep = Math.max(0, rise / run - .18);
+            return rise + run * 16 * steep * steep;
+        }
+    }
+
     static final class Graph {
         private final Map<Long, Map<Long, Double>> neighbors = new HashMap<>();
-
-        private record Visit(long node, double cost) {
-        }
 
         void add(Edge e, double cost) {
             this.neighbors.computeIfAbsent(e.first(), _ -> new HashMap<>()).put(e.second(), cost);
@@ -459,10 +447,6 @@ public final class CountyRoadNetwork {
                 }
             }
             return false;
-        }
-
-        // Tarjan low links. Pop a component exactly when its incoming tree edge is a bridge.
-        private record Frame(long node, long parent, Iterator<Long> adjacent) {
         }
 
         static Map<Long, Integer> bridgeComponents(Set<Edge> edges) {
@@ -506,6 +490,13 @@ public final class CountyRoadNetwork {
                 }
             }
             return blocks;
+        }
+
+        private record Visit(long node, double cost) {
+        }
+
+        // Tarjan low links. Pop a component exactly when its incoming tree edge is a bridge.
+        private record Frame(long node, long parent, Iterator<Long> adjacent) {
         }
     }
 }

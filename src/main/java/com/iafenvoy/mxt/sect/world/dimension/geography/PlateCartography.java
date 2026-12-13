@@ -3,6 +3,9 @@ package com.iafenvoy.mxt.sect.world.dimension.geography;
 import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.ContinentOutline;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
+import io.netty.buffer.ByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.level.Level;
 
 import java.util.List;
@@ -12,15 +15,6 @@ public final class PlateCartography {
     static final int REACH_IN_PLATE_SPACINGS = 3;
     public static final int MAX_EDGES = 512, MAX_LABELS = 96;
     public static final byte OCEAN = 0, SHELF = 1, LAND = 2, OUTSIDE = 3, FAR_SEA = 4;
-
-    public record Edge(int fromX, int fromZ, int toX, int toZ) {
-    }
-
-    record Region(int reach, List<Site> sites, List<Edge> edges) {
-    }
-
-    public record Chart(int reach, List<Site> sites, List<Edge> edges, byte[] land) {
-    }
 
     static byte[] drawLand(Region region, int centerX, int centerZ, List<ContinentOutline> continents) {
         byte[] land = new byte[SIZE * SIZE];
@@ -65,6 +59,18 @@ public final class PlateCartography {
         return (int) Math.floor((pixel + .5) * (2.0 * reach / SIZE) - reach);
     }
 
-    private PlateCartography() {
+    public record Edge(int fromX, int fromZ, int toX, int toZ) {
+        public static final StreamCodec<ByteBuf, Edge> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Edge::fromX,
+                ByteBufCodecs.VAR_INT, Edge::fromZ,
+                ByteBufCodecs.VAR_INT, Edge::toX,
+                ByteBufCodecs.VAR_INT, Edge::toZ,
+                Edge::new);
+    }
+
+    record Region(int reach, List<Site> sites, List<Edge> edges) {
+    }
+
+    public record Chart(int reach, List<Site> sites, List<Edge> edges, byte[] land) {
     }
 }

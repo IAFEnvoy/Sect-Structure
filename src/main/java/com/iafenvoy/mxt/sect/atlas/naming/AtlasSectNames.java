@@ -20,16 +20,8 @@ public final class AtlasSectNames extends SavedData {
             Identifier.CODEC.fieldOf("structure").forGetter(SectInfo.Id::structure),
             ChunkPos.CODEC.fieldOf("chunk").forGetter(SectInfo.Id::startChunk)
     ).apply(i, SectInfo.Id::new));
-
-    private record Reservation(SectInfo.Id id, Name name) {
-        private static final Codec<Reservation> CODEC = RecordCodecBuilder.create(i -> i.group(
-                ID.fieldOf("id").forGetter(Reservation::id),
-                Name.CODEC.fieldOf("name").forGetter(Reservation::name)
-        ).apply(i, Reservation::new));
-    }
-
-    private static final Codec<AtlasSectNames> CODEC = Reservation.CODEC.listOf()
-            .xmap(AtlasSectNames::new, names -> names.reserved.entrySet().stream().map(e -> new Reservation(e.getKey(), e.getValue())).toList());
+    //FIXME::Pair
+    private static final Codec<AtlasSectNames> CODEC = Reservation.CODEC.listOf().xmap(AtlasSectNames::new, names -> names.reserved.entrySet().stream().map(e -> new Reservation(e.getKey(), e.getValue())).toList());
     private final Map<SectInfo.Id, Name> reserved = new HashMap<>();
 
     private AtlasSectNames() {
@@ -53,5 +45,12 @@ public final class AtlasSectNames extends SavedData {
 
     public Name get(SectInfo.Id id) {
         return Objects.requireNonNull(this.reserved.get(id));
+    }
+
+    private record Reservation(SectInfo.Id id, Name name) {
+        private static final Codec<Reservation> CODEC = RecordCodecBuilder.create(i -> i.group(
+                ID.fieldOf("id").forGetter(Reservation::id),
+                Name.CODEC.fieldOf("name").forGetter(Reservation::name)
+        ).apply(i, Reservation::new));
     }
 }

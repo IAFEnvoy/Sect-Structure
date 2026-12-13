@@ -29,9 +29,9 @@ import java.util.OptionalInt;
 public final class SectJigsawStructure extends Structure {
     private static final TagKey<Biome> CULTIVATION_HIGHLANDS = TagKey.create(Registries.BIOME, Sect.id("has_structure/local_sect_highlands"));
     public static final MapCodec<SectJigsawStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
-            JigsawStructure.CODEC.forGetter(s -> s.jigsaw), CultivationSiting.FIELD.forGetter(s -> s.siting)
+            JigsawStructure.CODEC.forGetter(s -> s.jigsaw),
+            CultivationSiting.FIELD.forGetter(s -> s.siting)
     ).apply(i, SectJigsawStructure::new));
-
     private final JigsawStructure jigsaw;
     private final CultivationSiting siting;
 
@@ -56,8 +56,7 @@ public final class SectJigsawStructure extends Structure {
                 : new GenerationContext(context.registryAccess(), context.chunkGenerator(), context.biomeSource(),
                 context.randomState(), context.structureTemplateManager(), context.random(), context.seed(),
                 context.chunkPos(), context.heightAccessor(),
-                biome -> context.validBiome().test(biome) && !biome.is(Biomes.FOREST) && !biome.is(CULTIVATION_HIGHLANDS)
-                        && CultivationSiting.permitsPrimaryBiome(context, biome));
+                biome -> context.validBiome().test(biome) && !biome.is(Biomes.FOREST) && !biome.is(CULTIVATION_HIGHLANDS) && CultivationSiting.permitsPrimaryBiome(context, biome));
         SectTerrain.Ground terrain = SectTerrain.ground(context);
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -85,12 +84,10 @@ public final class SectJigsawStructure extends Structure {
             if (start.isEmpty()) return Optional.empty();
             List<StructurePiece> core = SectRetreats.core(context, start.get().getPiecesBuilder().build().pieces());
             if (core.isEmpty()) continue;
-            Optional<PiecesContainer> fitted = SectStreetLayout.fitRetreat(context, core, terrain).map(StructurePiecesBuilder::build)
-                    .filter(pieces -> {
-                        BoundingBox bounds = builtBounds(pieces);
-                        return SectStructureSpacing.clearCity(context, bounds)
-                                && LargeSectStructure.clearOfDistricts(context, List.of(bounds), 0);
-                    });
+            Optional<PiecesContainer> fitted = SectStreetLayout.fitRetreat(context, core, terrain).map(StructurePiecesBuilder::build).filter(pieces -> {
+                BoundingBox bounds = builtBounds(pieces);
+                return SectStructureSpacing.clearCity(context, bounds) && LargeSectStructure.clearOfDistricts(context, List.of(bounds), 0);
+            });
             if (fitted.isPresent()) return fitted;
         }
         return Optional.empty();
@@ -116,8 +113,7 @@ public final class SectJigsawStructure extends Structure {
     }
 
     private static BoundingBox builtBounds(PiecesContainer pieces) {
-        return BoundingBox.encapsulatingBoxes(pieces.pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge))
-                .map(StructurePiece::getBoundingBox).toList()).orElseThrow();
+        return BoundingBox.encapsulatingBoxes(pieces.pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge)).map(StructurePiece::getBoundingBox).toList()).orElseThrow();
     }
 
     @Override

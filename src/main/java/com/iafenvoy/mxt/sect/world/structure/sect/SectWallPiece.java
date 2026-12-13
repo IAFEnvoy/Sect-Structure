@@ -65,9 +65,4 @@ public final class SectWallPiece extends StructurePiece {
         return (base.is(Blocks.STONE_BRICKS) || base.is(Blocks.MOSSY_STONE_BRICKS)) && cap.is(Blocks.POLISHED_DEEPSLATE_SLAB)
                 && (body.is(Blocks.CALCITE) || FLOWER_WINDOW.equals(BuiltInRegistries.BLOCK.getKey(body.getBlock())));
     }
-
-    private static BoundingBox bounds(List<BlockPos> columns) {
-        BoundingBox deck = BoundingBox.encapsulatingPositions(columns).orElseThrow();
-        return new BoundingBox(deck.minX(), deck.minY(), deck.minZ(), deck.maxX(), deck.maxY() + 3, deck.maxZ());
-    }
 }

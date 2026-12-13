@@ -12,18 +12,6 @@ import java.util.function.Supplier;
  * blocks.
  */
 final class MainlandShape {
-    private record Ellipse(double x, double z, double a, double b, double cos, double sin) {
-        Ellipse(double x, double z, double a, double b, double angle) {
-            this(x, z, a, b, Math.cos(angle), Math.sin(angle));
-        }
-
-        double distance(double x, double z) {
-            double dx = x - this.x, dz = z - this.z;
-            double u = (dx * this.cos + dz * this.sin) / this.a, v = (dz * this.cos - dx * this.sin) / this.b;
-            return (1 - Math.sqrt(u * u + v * v)) * Math.min(this.a, this.b);
-        }
-    }
-
     private final Ellipse[] masses, inlets;
     private final SimplexNoise[] octaves = new SimplexNoise[4];
     private final double scale;
@@ -35,13 +23,11 @@ final class MainlandShape {
         this.bound = (int) Math.ceil(1.85 * this.scale);
         double angle = random.nextDouble() * Math.TAU;
         this.masses = new Ellipse[random.nextInt(3, 6)];
-        this.masses[0] =
-                new Ellipse(0, 0, random.nextDouble(.88, 1.13), random.nextDouble(.48, .72), angle);
+        this.masses[0] = new Ellipse(0, 0, random.nextDouble(.88, 1.13), random.nextDouble(.48, .72), angle);
         for (int i = 1; i < this.masses.length; i++) {
             Ellipse parent = this.masses[random.nextInt(i)];
             double direction = random.nextDouble() * Math.TAU, length = random.nextDouble(.50, .80);
-            double x = parent.x + .70 * length * Math.cos(direction),
-                    z = parent.z + .70 * length * Math.sin(direction);
+            double x = parent.x + .70 * length * Math.cos(direction), z = parent.z + .70 * length * Math.sin(direction);
             double divisor = Math.max(1, Math.hypot(x, z) / .94);
             this.masses[i] = new Ellipse(x / divisor, z / divisor, length, random.nextDouble(.32, .54), direction);
         }
@@ -130,6 +116,18 @@ final class MainlandShape {
                 return (land + sea) * .5;
             }
             sea = radius;
+        }
+    }
+
+    private record Ellipse(double x, double z, double a, double b, double cos, double sin) {
+        Ellipse(double x, double z, double a, double b, double angle) {
+            this(x, z, a, b, Math.cos(angle), Math.sin(angle));
+        }
+
+        double distance(double x, double z) {
+            double dx = x - this.x, dz = z - this.z;
+            double u = (dx * this.cos + dz * this.sin) / this.a, v = (dz * this.cos - dx * this.sin) / this.b;
+            return (1 - Math.sqrt(u * u + v * v)) * Math.min(this.a, this.b);
         }
     }
 }

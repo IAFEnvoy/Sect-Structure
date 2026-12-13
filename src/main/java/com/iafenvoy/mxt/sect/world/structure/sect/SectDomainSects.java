@@ -8,6 +8,8 @@ import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast.Candidate;
 import it.unimi.dsi.fastutil.HashCommon;
+import it.unimi.dsi.fastutil.ints.Int2ObjectAVLTreeMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.Identifier;
@@ -24,30 +26,6 @@ import java.util.concurrent.CancellationException;
 final class SectDomainSects {
     private static final int CAMPUS_GAP = 64;
 
-    private record Key(long seed, CultivationRealmPlan.Site site, CultivationRealmBiomeSource biomes) {
-    }
-
-    private record Ranked(Candidate candidate, double score, int reach) implements Comparable<Ranked> {
-        @Override
-        public int compareTo(Ranked other) {
-            int order = Double.compare(this.score, other.score);
-            if (order != 0) return order;
-            ChunkPos root = this.candidate.root(), otherRoot = other.candidate.root();
-            order = Integer.compare(root.x(), otherRoot.x());
-            return order != 0 ? order : Integer.compare(root.z(), otherRoot.z());
-        }
-    }
-
-    private record DomainOptions(List<Ranked> large, List<Ranked> enormous) {
-        DomainOptions() {
-            this(new ArrayList<>(), new ArrayList<>());
-        }
-
-        void add(Ranked option) {
-            (option.candidate.tier() == Tier.ENORMOUS ? this.enormous : this.large).add(option);
-        }
-    }
-
     private final List<SectPlacementLinks.Link> grids;
     private final PlanningCache<Key, Map<ChunkPos, Candidate>> selections = new PlanningCache<>(64);
 
@@ -55,6 +33,7 @@ final class SectDomainSects {
         this.grids = grids.stream().filter(link -> tier(link.primaryKey().identifier()) != null).toList();
     }
 
+    //FIXME
     static @Nullable Tier tier(Identifier id) {
         if (id.equals(Tier.LARGE.structure())) return Tier.LARGE;
         if (id.equals(Tier.ENORMOUS.structure())) return Tier.ENORMOUS;
@@ -66,14 +45,12 @@ final class SectDomainSects {
         return site == null ? null : this.select(seed, plan, biomes, site).get(root);
     }
 
-    Map<ChunkPos, Candidate> select(long seed, CultivationRealmPlan plan, CultivationRealmBiomeSource biomes,
-                                    CultivationRealmPlan.Site site) {
+    Map<ChunkPos, Candidate> select(long seed, CultivationRealmPlan plan, CultivationRealmBiomeSource biomes, CultivationRealmPlan.Site site) {
         return this.selections.computeIfAbsent(new Key(seed, site, biomes), ignored -> this.allocate(seed, plan, biomes, site));
     }
 
-    private Map<ChunkPos, Candidate> allocate(long seed, CultivationRealmPlan plan, CultivationRealmBiomeSource biomes,
-                                              CultivationRealmPlan.Site site) {
-        Map<Integer, DomainOptions> domains = new TreeMap<>();
+    private Map<ChunkPos, Candidate> allocate(long seed, CultivationRealmPlan plan, CultivationRealmBiomeSource biomes, CultivationRealmPlan.Site site) {
+        Int2ObjectMap<DomainOptions> domains = new Int2ObjectAVLTreeMap<>();
         int minX = SectionPos.blockToSectionCoord((int) site.centerX() - site.reach());
         int minZ = SectionPos.blockToSectionCoord((int) site.centerZ() - site.reach());
         int maxX = SectionPos.blockToSectionCoord((int) site.centerX() + site.reach());
@@ -88,8 +65,8 @@ final class SectDomainSects {
                 int margin = Level.MAX_LEVEL_SIZE - 16;
                 if (Math.abs(x) >= margin || Math.abs(z) >= margin) continue;
                 CultivationRealmPlan.Column column = plan.sample(x, z);
-                if (column.domain() < 0 || !site.equals(column.continent()) || column.waterLevel() > 0 || column.floor() < CultivationRealmPlan.SEA
-                        || !link.primary().biomes().contains(biomes.biomeForZone(column.zone()))) continue;
+                if (column.domain() < 0 || !site.equals(column.continent()) || column.waterLevel() > 0 || column.floor() < CultivationRealmPlan.SEA || !link.primary().biomes().contains(biomes.biomeForZone(column.zone())))
+                    continue;
                 double chance = siting.chance(root, plan, column);
                 double roll = CultivationSiting.roll(seed, root);
                 if (chance <= 0 || tier == Tier.ENORMOUS && roll >= chance
@@ -98,23 +75,22 @@ final class SectDomainSects {
                         || !CultivationSiting.permitsNaturalStructure(seed, root, column.theme())) continue;
 
                 Candidate candidate = new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z));
-                domains.computeIfAbsent(column.domain(), _ -> new DomainOptions()).add(new Ranked(candidate,
-                        roll / chance, link.reach()));
+                domains.computeIfAbsent(column.domain(), _ -> new DomainOptions()).add(new Ranked(candidate, roll / chance, link.reach()));
             }
         }
 
         long continentSeed = seed ^ HashCommon.murmurHash3(ChunkPos.pack(site.gridX(), site.gridZ()));
-        List<Map.Entry<Integer, DomainOptions>> ordered = domains.entrySet().stream()
-                .sorted(Comparator.comparingLong(entry -> HashCommon.murmurHash3(continentSeed ^ entry.getKey())))
+        List<Int2ObjectMap.Entry<DomainOptions>> ordered = domains.int2ObjectEntrySet().stream()
+                .sorted(Comparator.comparingLong(entry -> HashCommon.murmurHash3(continentSeed ^ entry.getIntKey())))
                 .toList();
         Map<ChunkPos, Ranked> selected = new HashMap<>();
         Set<Integer> flagships = new HashSet<>();
-        for (Map.Entry<Integer, DomainOptions> entry : ordered) {
+        for (Int2ObjectMap.Entry<DomainOptions> entry : ordered) {
             DomainOptions options = entry.getValue();
-            if (reserve(selected, options.enormous, 1)) flagships.add(entry.getKey());
+            if (reserve(selected, options.enormous, 1)) flagships.add(entry.getIntKey());
         }
-        for (Map.Entry<Integer, DomainOptions> entry : ordered) {
-            int domain = entry.getKey();
+        for (Int2ObjectMap.Entry<DomainOptions> entry : ordered) {
+            int domain = entry.getIntKey();
             DomainOptions options = entry.getValue();
             if (flagships.contains(domain)) {
                 reserve(selected, options.large, 1);
@@ -141,5 +117,29 @@ final class SectDomainSects {
             if (--remaining == 0) break;
         }
         return remaining < limit;
+    }
+
+    private record Key(long seed, CultivationRealmPlan.Site site, CultivationRealmBiomeSource biomes) {
+    }
+
+    private record Ranked(Candidate candidate, double score, int reach) implements Comparable<Ranked> {
+        @Override
+        public int compareTo(Ranked other) {
+            int order = Double.compare(this.score, other.score);
+            if (order != 0) return order;
+            ChunkPos root = this.candidate.root(), otherRoot = other.candidate.root();
+            order = Integer.compare(root.x(), otherRoot.x());
+            return order != 0 ? order : Integer.compare(root.z(), otherRoot.z());
+        }
+    }
+
+    private record DomainOptions(List<Ranked> large, List<Ranked> enormous) {
+        DomainOptions() {
+            this(new ArrayList<>(), new ArrayList<>());
+        }
+
+        void add(Ranked option) {
+            (option.candidate.tier() == Tier.ENORMOUS ? this.enormous : this.large).add(option);
+        }
     }
 }

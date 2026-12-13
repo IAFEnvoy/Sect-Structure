@@ -6,9 +6,9 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 
 public record AtlasNeighbor(int dx, int dz, AtlasName name) {
-    public static final StreamCodec<ByteBuf, AtlasNeighbor> STREAM = StreamCodec.composite(
+    public static final StreamCodec<ByteBuf, AtlasNeighbor> STREAM_CODEC = StreamCodec.composite(
             ByteBufCodecs.INT, AtlasNeighbor::dx,
             ByteBufCodecs.INT, AtlasNeighbor::dz,
-            AtlasName.STREAM, AtlasNeighbor::name,
+            AtlasName.STREAM_CODEC, AtlasNeighbor::name,
             AtlasNeighbor::new);
 }

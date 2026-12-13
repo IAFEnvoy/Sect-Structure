@@ -29,6 +29,7 @@ import java.util.stream.Stream;
 import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Zone.FORBIDDEN_LAND;
 import static com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Zone.values;
 
+@SuppressWarnings("NullableProblems")
 public final class CultivationRealmBiomeSource extends BiomeSource {
     private static final Codec<Holder<Biome>> BIOME_REFERENCE = RegistryFileCodec.create(Registries.BIOME, Biome.DIRECT_CODEC, false);
     public static final MapCodec<CultivationRealmBiomeSource> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
@@ -43,8 +44,7 @@ public final class CultivationRealmBiomeSource extends BiomeSource {
     private final Holder<ConfiguredWorldCarver<?>> oceanCarver;
     private final Cache<BiomeGenerationSettings, BiomeGenerationSettings> shelfGeneration = CacheBuilder.newBuilder().weakKeys().build();
 
-    private CultivationRealmBiomeSource(HolderGetter<Biome> registry, HolderGetter<ConfiguredWorldCarver<?>> carvers,
-                                        Map<CultivationRealmPlan.Zone, Holder<Biome>> overrides) {
+    private CultivationRealmBiomeSource(HolderGetter<Biome> registry, HolderGetter<ConfiguredWorldCarver<?>> carvers, Map<CultivationRealmPlan.Zone, Holder<Biome>> overrides) {
         this.oceanCarver = carvers.getOrThrow(ResourceKey.create(Registries.CONFIGURED_CARVER, Sect.id("cultivation_realm/ocean_chamber")));
         this.overrides = Map.copyOf(overrides);
         Holder<Biome> forbiddenOverride = overrides.get(FORBIDDEN_LAND);

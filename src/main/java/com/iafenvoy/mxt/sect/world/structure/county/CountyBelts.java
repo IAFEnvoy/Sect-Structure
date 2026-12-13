@@ -15,17 +15,9 @@ import java.util.*;
  * Spreads the county budget along the outer sides of the occupied interiors.
  */
 final class CountyBelts {
-    private static final int SECTORS = 8;
-    private static final int INDEX_CELL = 1024;
+    private static final int SECTORS = 8, INDEX_CELL = 1024;
     static final int BOUNDARY_CLEARANCE = 144;
     static final CountyBelts EMPTY = new CountyBelts(Map.of());
-
-    record Site(long root, BlockPos center, Cluster cluster, int sector, double offset) {
-    }
-
-    private record Sector(BlockPos center, int bearing) {
-    }
-
     private final Map<Long, BlockPos> counties;
     private final Map<Long, List<Map.Entry<Long, BlockPos>>> index = new HashMap<>();
 
@@ -91,5 +83,11 @@ final class CountyBelts {
 
     private static int cell(int block) {
         return Math.floorDiv(block, INDEX_CELL);
+    }
+
+    record Site(long root, BlockPos center, Cluster cluster, int sector, double offset) {
+    }
+
+    private record Sector(BlockPos center, int bearing) {
     }
 }

@@ -16,41 +16,11 @@ public final class CountyRoadCrossings {
     private CountyRoadCrossings() {
     }
 
-    private record Segment(BlockPos a, BlockPos b, Set<BlockPos> cuts) {
-        Segment(BlockPos a, BlockPos b) {
-            this(a, b, new HashSet<>(List.of(a, b)));
-        }
-
-        int minX() {
-            return Math.min(this.a.getX(), this.b.getX());
-        }
-
-        int maxX() {
-            return Math.max(this.a.getX(), this.b.getX());
-        }
-
-        int minZ() {
-            return Math.min(this.a.getZ(), this.b.getZ());
-        }
-
-        int maxZ() {
-            return Math.max(this.a.getZ(), this.b.getZ());
-        }
-
-        void cutIfInside(BlockPos p) {
-            if (p.getX() >= this.minX() && p.getX() <= this.maxX() && p.getZ() >= this.minZ() && p.getZ() <= this.maxZ())
-                this.cuts.add(p);
-        }
-    }
-
-    public static Map<Edge, Link> split(Collection<List<BlockPos>> routes, Map<BlockPos, Long> nodes,
-                                        Map<Long, Long> forkOrigins, ToDoubleBiFunction<BlockPos, BlockPos> cost) {
+    public static Map<Edge, Link> split(Collection<List<BlockPos>> routes, Map<BlockPos, Long> nodes, Map<Long, Long> forkOrigins, ToDoubleBiFunction<BlockPos, BlockPos> cost) {
         return split(routes, nodes, forkOrigins, cost, _ -> true);
     }
 
-    public static Map<Edge, Link> split(Collection<List<BlockPos>> routes, Map<BlockPos, Long> nodes,
-                                        Map<Long, Long> forkOrigins, ToDoubleBiFunction<BlockPos, BlockPos> cost,
-                                        Predicate<BlockPos> dry) {
+    public static Map<Edge, Link> split(Collection<List<BlockPos>> routes, Map<BlockPos, Long> nodes, Map<Long, Long> forkOrigins, ToDoubleBiFunction<BlockPos, BlockPos> cost, Predicate<BlockPos> dry) {
         List<Segment> segments = new ArrayList<>();
         List<List<Segment>> byRoute = new ArrayList<>();
         Set<BlockPos> fixed = new HashSet<>();
@@ -89,8 +59,7 @@ public final class CountyRoadCrossings {
             }
             lines.add(line);
         }
-        Set<BlockPos> merged = CountyDepartureForks.merge(lines, neighbors, nodes, forkOrigins,
-                (a, b) -> cost.applyAsDouble(a.atY(0), b.atY(0)));
+        Set<BlockPos> merged = CountyDepartureForks.merge(lines, neighbors, nodes, forkOrigins, (a, b) -> cost.applyAsDouble(a.atY(0), b.atY(0)));
         Map<BlockPos, Long> ids = new HashMap<>(nodes);
         for (BlockPos p : merged) if (neighbors.get(p).size() == 3) ids.putIfAbsent(p, forkId(p));
         CountyRoadSnapping.snap(neighbors, fixed, ids, dry);
@@ -203,5 +172,32 @@ public final class CountyRoadCrossings {
         if (!dry.test(p)) return;
         s.cuts.add(p);
         t.cuts.add(p);
+    }
+
+    private record Segment(BlockPos a, BlockPos b, Set<BlockPos> cuts) {
+        Segment(BlockPos a, BlockPos b) {
+            this(a, b, new HashSet<>(List.of(a, b)));
+        }
+
+        int minX() {
+            return Math.min(this.a.getX(), this.b.getX());
+        }
+
+        int maxX() {
+            return Math.max(this.a.getX(), this.b.getX());
+        }
+
+        int minZ() {
+            return Math.min(this.a.getZ(), this.b.getZ());
+        }
+
+        int maxZ() {
+            return Math.max(this.a.getZ(), this.b.getZ());
+        }
+
+        void cutIfInside(BlockPos p) {
+            if (p.getX() >= this.minX() && p.getX() <= this.maxX() && p.getZ() >= this.minZ() && p.getZ() <= this.maxZ())
+                this.cuts.add(p);
+        }
     }
 }

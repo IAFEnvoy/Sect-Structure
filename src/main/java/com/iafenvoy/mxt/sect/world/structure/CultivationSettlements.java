@@ -125,9 +125,6 @@ public final class CultivationSettlements {
         })).get();
     }
 
-    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
-    }
-
     public List<PlannedSect> sectsAt(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         ArrayList<PlannedSect> found = new ArrayList<>();
         Registry<Structure> registry = this.registries.lookupOrThrow(Registries.STRUCTURE);
@@ -228,6 +225,9 @@ public final class CultivationSettlements {
 
     private static Optional<Choice> choice(Structure structure, Optional<Structure.GenerationStub> start) {
         return start.map(stub -> new Choice(structure, stub.position().immutable(), stub.getPiecesBuilder().build())).filter(choice -> !choice.pieces().isEmpty());
+    }
+
+    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
     }
 
     public record Choice(Structure structure, BlockPos position, PiecesContainer pieces) {

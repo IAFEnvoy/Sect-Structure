@@ -9,18 +9,6 @@ import java.util.function.ToDoubleBiFunction;
  * Replace redundant approaches from the same town at their actual point of reunion.
  */
 final class CountyDepartureForks {
-    private record Arrival(List<BlockPos> line, int index) {
-        BlockPos incoming() {
-            return this.line.get(this.index - 1);
-        }
-
-        double prefixCost(ToDoubleBiFunction<BlockPos, BlockPos> cost) {
-            double sum = 0;
-            for (int i = 1; i <= this.index; i++) sum += cost.applyAsDouble(this.line.get(i - 1), this.line.get(i));
-            return sum;
-        }
-    }
-
     static Set<BlockPos> merge(List<List<BlockPos>> routes, Map<BlockPos, Set<BlockPos>> neighbors, Map<BlockPos, Long> nodes, Map<Long, Long> forkOrigins, ToDoubleBiFunction<BlockPos, BlockPos> cost) {
         Map<BlockPos, Map<Long, Map<BlockPos, Arrival>>> arrivals = new TreeMap<>();
         for (List<BlockPos> line : routes) {
@@ -96,5 +84,17 @@ final class CountyDepartureForks {
             for (BlockPos q : neighbors.get(p)) if (seen.add(q)) queue.addLast(q);
         }
         return false;
+    }
+
+    private record Arrival(List<BlockPos> line, int index) {
+        BlockPos incoming() {
+            return this.line.get(this.index - 1);
+        }
+
+        double prefixCost(ToDoubleBiFunction<BlockPos, BlockPos> cost) {
+            double sum = 0;
+            for (int i = 1; i <= this.index; i++) sum += cost.applyAsDouble(this.line.get(i - 1), this.line.get(i));
+            return sum;
+        }
     }
 }

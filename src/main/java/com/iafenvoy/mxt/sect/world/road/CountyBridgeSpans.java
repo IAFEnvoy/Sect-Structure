@@ -9,28 +9,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class CountyBridgeSpans {
-    private static final int MIN_RISE = 8, MAX_PIER_HEIGHT = SectGroundPiece.FOUNDATION_DEPTH - 2;
+    private static final int MIN_RISE = 8, MAX_PIER_HEIGHT = SectGroundPiece.FOUNDATION_DEPTH - 2, MAX_DECK_RISE = 8;
     private static final int ABUTMENT_FILL = 4, ABUTMENT_CUT = 3;
-    static final int MIN_DRY_SPAN = 4, DRY_STEP_SPACING = 2;
     private static final int MIN_DRY_BRIDGE_DROP = 5, MAX_DRY_BRIDGE_RUN_PER_DROP = 3;
-    static final int STEP_SPACING = 5;
-    private static final int MAX_DECK_RISE = 8;
+    static final int MIN_DRY_SPAN = 4, DRY_STEP_SPACING = 2, STEP_SPACING = 5;
 
     private CountyBridgeSpans() {
-    }
-
-    record Span(int firstWet, int lastWet, int firstBank, int lastBank, int deck, int farDeck, boolean dry) {
-        Span(int firstWet, int lastWet, int firstBank, int lastBank, int deck, boolean dry) {
-            this(firstWet, lastWet, firstBank, lastBank, deck, deck, dry);
-        }
-
-        boolean raised() {
-            return this.firstBank >= 0;
-        }
-
-        int height(int row) {
-            return this.deck + (int) Math.round((this.farDeck - this.deck) * (double) (row - this.firstBank) / (this.lastBank - this.firstBank));
-        }
     }
 
     static @Nullable List<Span> crossings(List<SectStairway.Row> rows, boolean raisedBridges, int maxLength, SectTerrain.Ground terrain) {
@@ -177,9 +161,6 @@ final class CountyBridgeSpans {
             }
         }
         return selected;
-    }
-
-    private record Bank(int row, int height) {
     }
 
     private static List<Bank> upperBanks(List<SectStairway.Row> rows, int wet, int step, int limit, int water) {
@@ -333,5 +314,22 @@ final class CountyBridgeSpans {
             if (land.low() >= deck - ABUTMENT_FILL) return i;
         }
         return -1;
+    }
+
+    record Span(int firstWet, int lastWet, int firstBank, int lastBank, int deck, int farDeck, boolean dry) {
+        Span(int firstWet, int lastWet, int firstBank, int lastBank, int deck, boolean dry) {
+            this(firstWet, lastWet, firstBank, lastBank, deck, deck, dry);
+        }
+
+        boolean raised() {
+            return this.firstBank >= 0;
+        }
+
+        int height(int row) {
+            return this.deck + (int) Math.round((this.farDeck - this.deck) * (double) (row - this.firstBank) / (this.lastBank - this.firstBank));
+        }
+    }
+
+    private record Bank(int row, int height) {
     }
 }

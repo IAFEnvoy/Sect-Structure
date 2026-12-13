@@ -23,8 +23,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 final class SectPlacementLinks {
-    private static final Cache<RegistryAccess, SectPlacementLinks> CACHE = CacheBuilder.newBuilder().weakKeys().build();
-    private static final Cache<RegistryAccess, SectPlacementLinks> CULTIVATION_CACHE = CacheBuilder.newBuilder().weakKeys().build();
+    private static final Cache<RegistryAccess, SectPlacementLinks> CACHE = CacheBuilder.newBuilder().weakKeys().build(), CULTIVATION_CACHE = CacheBuilder.newBuilder().weakKeys().build();
     private static final Cache<ChunkGeneratorStructureState, SectPlacementLinks> GENERATOR_CACHE = CacheBuilder.newBuilder().weakKeys().build();
     private final Map<Structure, Link> structures = new IdentityHashMap<>();
     private final Map<SectPlacement, Link> placements = new IdentityHashMap<>();
@@ -39,13 +38,11 @@ final class SectPlacementLinks {
     static SectPlacementLinks get(RegistryAccess registries, RandomState random) {
         boolean cultivation = random.sampler().continentalness() instanceof CultivationRealmTerrain;
         Cache<RegistryAccess, SectPlacementLinks> cache = cultivation ? CULTIVATION_CACHE : CACHE;
-        return cache.asMap().computeIfAbsent(registries, access ->
-                new SectPlacementLinks(access.lookupOrThrow(Registries.STRUCTURE_SET).listElements(), cultivation));
+        return cache.asMap().computeIfAbsent(registries, access -> new SectPlacementLinks(access.lookupOrThrow(Registries.STRUCTURE_SET).listElements(), cultivation));
     }
 
     static SectPlacementLinks get(ChunkGeneratorStructureState state) {
-        return GENERATOR_CACHE.asMap().computeIfAbsent(state, generator -> new SectPlacementLinks(generator.possibleStructureSets().stream(),
-                generator.randomState().sampler().continentalness() instanceof CultivationRealmTerrain));
+        return GENERATOR_CACHE.asMap().computeIfAbsent(state, generator -> new SectPlacementLinks(generator.possibleStructureSets().stream(), generator.randomState().sampler().continentalness() instanceof CultivationRealmTerrain));
     }
 
     private SectPlacementLinks(Stream<? extends Holder<StructureSet>> sets, boolean cultivation) {
@@ -70,8 +67,7 @@ final class SectPlacementLinks {
             if (district == null) continue;
             if (this.structures.containsKey(core.structure()) || this.structures.containsKey(district.structure()) || this.placements.containsKey(core.placement()) || this.placements.containsKey(district.placement()))
                 continue;
-            Link link = new Link(core.key(), core.structure(), core.placement(), district.placement(),
-                    cultivation ? core.placement().cultivationGrid : core.placement());
+            Link link = new Link(core.key(), core.structure(), core.placement(), district.placement(), cultivation ? core.placement().cultivationGrid : core.placement());
             this.structures.put(core.structure(), link);
             this.structures.put(district.structure(), link);
             this.placements.put(core.placement(), link);
@@ -100,10 +96,8 @@ final class SectPlacementLinks {
     }
 
     record Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core,
-                SectPlacement district, RandomSpreadStructurePlacement grid,
-                int gridStride) {
-        Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core, SectPlacement district,
-             RandomSpreadStructurePlacement grid) {
+                SectPlacement district, RandomSpreadStructurePlacement grid, int gridStride) {
+        Link(ResourceKey<Structure> primaryKey, LargeSectStructure primary, SectPlacement core, SectPlacement district, RandomSpreadStructurePlacement grid) {
             this(primaryKey, primary, core, district, grid, gridStride(grid, primary.campusReach()));
         }
 
@@ -134,19 +128,17 @@ final class SectPlacementLinks {
 
         boolean isCandidateRoot(long seed, ChunkPos root) {
             int spacing = this.grid.spacing();
-            return Math.floorDiv(root.x(), spacing) % this.gridStride == 0 && Math.floorDiv(root.z(), spacing) % this.gridStride == 0
-                    && this.grid.getPotentialStructureChunk(seed, root.x(), root.z()).equals(root);
+            return Math.floorDiv(root.x(), spacing) % this.gridStride == 0 && Math.floorDiv(root.z(), spacing) % this.gridStride == 0 && this.grid.getPotentialStructureChunk(seed, root.x(), root.z()).equals(root);
         }
 
         List<ChunkPos> candidateRoots(long seed, ChunkPos position, boolean district) {
             if (!district) return this.isCandidateRoot(seed, position) ? List.of(position) : List.of();
             int reach = SectionPos.blockToSectionCoord(this.reach());
-            return this.rootsIn(seed, position.x() - reach, position.z() - reach, position.x() + reach, position.z() + reach,
-                    root -> {
-                        int dx = Math.abs(root.x() - position.x()), dz = Math.abs(root.z() - position.z());
-                        return (dx != 0 || dz != 0) && dx <= reach && dz <= reach
-                                && dx % MountainSect.SECTOR_CHUNKS == 0 && dz % MountainSect.SECTOR_CHUNKS == 0;
-                    });
+            return this.rootsIn(seed, position.x() - reach, position.z() - reach, position.x() + reach, position.z() + reach, root -> {
+                int dx = Math.abs(root.x() - position.x()), dz = Math.abs(root.z() - position.z());
+                return (dx != 0 || dz != 0) && dx <= reach && dz <= reach
+                        && dx % MountainSect.SECTOR_CHUNKS == 0 && dz % MountainSect.SECTOR_CHUNKS == 0;
+            });
         }
 
         List<ChunkPos> rootsNear(long seed, BoundingBox footprint) {

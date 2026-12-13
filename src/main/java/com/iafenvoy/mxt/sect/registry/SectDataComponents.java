@@ -13,9 +13,7 @@ public final class SectDataComponents {
     @SuppressWarnings("NullableProblems")
     public static final DeferredRegister.DataComponents REGISTRY = DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, Sect.MOD_ID);
 
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ContinentId>> CONTINENT = REGISTRY.registerComponentType("continent", b -> b.persistent(ContinentId.CODEC).networkSynchronized(ContinentId.STREAM));
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<AtlasName>> ATLAS_NAME = REGISTRY.registerComponentType("atlas_name",
-            b -> b.persistent(AtlasName.CODEC).networkSynchronized(AtlasName.STREAM));
-    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SectMapChart>> SECT_MAP_CHART =
-            REGISTRY.registerComponentType("sect_map_chart", b -> b.persistent(SectMapChart.CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ContinentId>> CONTINENT = REGISTRY.registerComponentType("continent", b -> b.persistent(ContinentId.CODEC).networkSynchronized(ContinentId.STREAM_CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<AtlasName>> ATLAS_NAME = REGISTRY.registerComponentType("atlas_name", b -> b.persistent(AtlasName.CODEC).networkSynchronized(AtlasName.STREAM_CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<SectMapChart>> SECT_MAP_CHART = REGISTRY.registerComponentType("sect_map_chart", b -> b.persistent(SectMapChart.CODEC));
 }

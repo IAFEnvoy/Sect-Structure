@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
@@ -21,11 +21,9 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 
+//FIXME
 @EventBusSubscriber(Dist.CLIENT)
 public final class AtlasClient {
-    private record Opening(ItemStack stack, int slot) {
-    }
-
     private static @Nullable Opening opening;
 
     @SubscribeEvent
@@ -70,5 +68,8 @@ public final class AtlasClient {
         ItemStack renamed = original.copy();
         renamed.set(SectDataComponents.ATLAS_NAME, atlasName);
         return ItemStack.matches(renamed, current) ? current : original;
+    }
+
+    private record Opening(ItemStack stack, int slot) {
     }
 }

@@ -13,14 +13,6 @@ final class CountyRoadTriangles {
     private static final int MAX_OFFSET = 256;
     private static final int MAX_JUNCTION_LOOP = 256;
 
-    private record MeasuredRoad(Edge edge, double length) implements Comparable<MeasuredRoad> {
-        @Override
-        public int compareTo(MeasuredRoad other) {
-            int order = Double.compare(other.length, this.length);
-            return order != 0 ? order : this.edge.compareTo(other.edge);
-        }
-    }
-
     static Set<Edge> redundant(Map<Edge, List<BlockPos>> roads, Map<Long, BlockPos> points) {
         Map<Long, Set<Long>> neighbors = new HashMap<>();
         List<MeasuredRoad> measured = new ArrayList<>(roads.size());
@@ -145,5 +137,13 @@ final class CountyRoadTriangles {
             if (distanceSq <= MAX_OFFSET * MAX_OFFSET && distanceSq <= endDistance) return true;
         }
         return false;
+    }
+
+    private record MeasuredRoad(Edge edge, double length) implements Comparable<MeasuredRoad> {
+        @Override
+        public int compareTo(MeasuredRoad other) {
+            int order = Double.compare(other.length, this.length);
+            return order != 0 ? order : this.edge.compareTo(other.edge);
+        }
     }
 }

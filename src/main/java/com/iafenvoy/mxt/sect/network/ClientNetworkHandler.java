@@ -2,8 +2,9 @@ package com.iafenvoy.mxt.sect.network;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.network.payload.*;
-import com.iafenvoy.mxt.sect.screen.gui.atlas.*;
+import com.iafenvoy.mxt.sect.screen.atlas.*;
 import com.iafenvoy.mxt.sect.world.dimension.geography.PlateCartography;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,7 +24,7 @@ final class ClientNetworkHandler {
     }
 
     static void handleSectMap(SectMapS2CPayload payload, IPayloadContext context) {
-        if (payload.pixels().length == SectMapS2CPayload.SIDE * SectMapS2CPayload.SIDE && payload.unitsPerPixel() > 0)
+        if (payload.pixels().length == SectMapChart.SIDE * SectMapChart.SIDE && payload.unitsPerPixel() > 0)
             Minecraft.getInstance().setScreen(new SectMapScreen(payload));
     }
 

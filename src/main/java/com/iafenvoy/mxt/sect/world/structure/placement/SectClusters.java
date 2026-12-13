@@ -14,76 +14,7 @@ import java.util.*;
  * The same seed-derived interiors and county belts are used for placement, roads and the atlas.
  */
 public final class SectClusters {
-    private static final int CENTER_SPACING = 2544, MEMBER_REACH = 1170, CELL = 2048;
-    private static final int COUNTY_BELT_WIDTH = 960;
-
-    public record Proposal(Candidate candidate, double chance, boolean passedDensityRoll) {
-    }
-
-    public record Cluster(BlockPos center, int interiorRadius, List<Candidate> members) {
-        public int beltRadius() {
-            return this.interiorRadius + 340;
-        }
-
-        public double angle(BlockPos pos) {
-            return Math.atan2(pos.getZ() - this.center.getZ(), pos.getX() - this.center.getX());
-        }
-
-        public boolean contains(int x, int z) {
-            return square(this.center, x, z) < (double) this.interiorRadius * this.interiorRadius;
-        }
-
-        public boolean crosses(BlockPos from, BlockPos to) {
-            double dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
-            double x = this.center.getX() - from.getX(), z = this.center.getZ() - from.getZ();
-            double length = dx * dx + dz * dz;
-            double t = length == 0 ? 0 : Math.clamp((x * dx + z * dz) / length, 0, 1);
-            return Math.hypot(x - t * dx, z - t * dz) < this.interiorRadius;
-        }
-    }
-
-    private static final class Group {
-        private final BlockPos center;
-        private final List<Candidate> members = new ArrayList<>();
-        private final PriorityQueue<Proposal> options;
-
-        Group(Candidate anchor, long seed) {
-            this.center = anchor.position();
-            this.members.add(anchor);
-            this.options = new PriorityQueue<>(Comparator.comparingDouble((Proposal p) -> {
-                double roll = (hash(seed, p.candidate) >>> 11) * 0x1.0p-53;
-                return -Math.log1p(-roll) / p.chance * (1 + square(this.center, p.candidate.position()) / (MEMBER_REACH * (double) MEMBER_REACH));
-            }).thenComparing(Proposal::candidate));
-        }
-
-        void add(Map<Tier, Integer> budget, Set<ChunkPos> used, List<Candidate> campuses) {
-            for (Proposal next; (next = this.options.poll()) != null; ) {
-                Candidate candidate = next.candidate;
-                if (budget.getOrDefault(candidate.tier(), 0) == 0 || used.contains(candidate.root())
-                        || this.members.stream().anyMatch(member -> square(member.position(), candidate.position()) < 272 * 272)
-                        || campuses.stream().anyMatch(member -> square(member.position(), candidate.position()) < campusClearance(member)))
-                    continue;
-                this.members.add(candidate);
-                used.add(candidate.root());
-                budget.merge(candidate.tier(), -1, Integer::sum);
-                return;
-            }
-        }
-
-        Cluster finish() {
-            int radius = 420;
-            for (Candidate member : this.members) {
-                int clearance = switch (member.tier()) {
-                    case ENORMOUS -> 1160;
-                    case LARGE -> 560;
-                    default -> 216;
-                };
-                radius = Math.max(radius, (int) Math.ceil(Math.sqrt(square(this.center, member.position()))) + clearance);
-            }
-            return new Cluster(this.center, radius, List.copyOf(this.members));
-        }
-    }
-
+    private static final int CENTER_SPACING = 2544, MEMBER_REACH = 1170, CELL = 2048, COUNTY_BELT_WIDTH = 960;
     private final List<Cluster> clusters;
     private final Map<ChunkPos, Candidate> roots;
     private final Map<Long, List<Cluster>> index = new HashMap<>();
@@ -172,8 +103,8 @@ public final class SectClusters {
             for (int x = cell(bounds.minX()); x <= cell(bounds.maxX()); x++)
                 for (Cluster cluster : this.index.getOrDefault(ChunkPos.pack(x, z), List.of())) {
                     BlockPos p = cluster.center;
-                    if (bounds.intersects(p.getX() - cluster.interiorRadius, p.getZ() - cluster.interiorRadius,
-                            p.getX() + cluster.interiorRadius, p.getZ() + cluster.interiorRadius)) result.add(cluster);
+                    if (bounds.intersects(p.getX() - cluster.interiorRadius, p.getZ() - cluster.interiorRadius, p.getX() + cluster.interiorRadius, p.getZ() + cluster.interiorRadius))
+                        result.add(cluster);
                 }
         return List.copyOf(result);
     }
@@ -213,5 +144,72 @@ public final class SectClusters {
     private static double square(BlockPos first, int x, int z) {
         double dx = first.getX() - x, dz = first.getZ() - z;
         return dx * dx + dz * dz;
+    }
+
+    public record Proposal(Candidate candidate, double chance, boolean passedDensityRoll) {
+    }
+
+    public record Cluster(BlockPos center, int interiorRadius, List<Candidate> members) {
+        public int beltRadius() {
+            return this.interiorRadius + 340;
+        }
+
+        public double angle(BlockPos pos) {
+            return Math.atan2(pos.getZ() - this.center.getZ(), pos.getX() - this.center.getX());
+        }
+
+        public boolean contains(int x, int z) {
+            return square(this.center, x, z) < (double) this.interiorRadius * this.interiorRadius;
+        }
+
+        public boolean crosses(BlockPos from, BlockPos to) {
+            double dx = to.getX() - from.getX(), dz = to.getZ() - from.getZ();
+            double x = this.center.getX() - from.getX(), z = this.center.getZ() - from.getZ();
+            double length = dx * dx + dz * dz;
+            double t = length == 0 ? 0 : Math.clamp((x * dx + z * dz) / length, 0, 1);
+            return Math.hypot(x - t * dx, z - t * dz) < this.interiorRadius;
+        }
+    }
+
+    private static final class Group {
+        private final BlockPos center;
+        private final List<Candidate> members = new ArrayList<>();
+        private final PriorityQueue<Proposal> options;
+
+        Group(Candidate anchor, long seed) {
+            this.center = anchor.position();
+            this.members.add(anchor);
+            this.options = new PriorityQueue<>(Comparator.comparingDouble((Proposal p) -> {
+                double roll = (hash(seed, p.candidate) >>> 11) * 0x1.0p-53;
+                return -Math.log1p(-roll) / p.chance * (1 + square(this.center, p.candidate.position()) / (MEMBER_REACH * (double) MEMBER_REACH));
+            }).thenComparing(Proposal::candidate));
+        }
+
+        void add(Map<Tier, Integer> budget, Set<ChunkPos> used, List<Candidate> campuses) {
+            for (Proposal next; (next = this.options.poll()) != null; ) {
+                Candidate candidate = next.candidate;
+                if (budget.getOrDefault(candidate.tier(), 0) == 0 || used.contains(candidate.root())
+                        || this.members.stream().anyMatch(member -> square(member.position(), candidate.position()) < 272 * 272)
+                        || campuses.stream().anyMatch(member -> square(member.position(), candidate.position()) < campusClearance(member)))
+                    continue;
+                this.members.add(candidate);
+                used.add(candidate.root());
+                budget.merge(candidate.tier(), -1, Integer::sum);
+                return;
+            }
+        }
+
+        Cluster finish() {
+            int radius = 420;
+            for (Candidate member : this.members) {
+                int clearance = switch (member.tier()) {
+                    case ENORMOUS -> 1160;
+                    case LARGE -> 560;
+                    default -> 216;
+                };
+                radius = Math.max(radius, (int) Math.ceil(Math.sqrt(square(this.center, member.position()))) + clearance);
+            }
+            return new Cluster(this.center, radius, List.copyOf(this.members));
+        }
     }
 }

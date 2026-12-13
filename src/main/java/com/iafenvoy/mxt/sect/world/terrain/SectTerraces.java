@@ -11,8 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 
 public final class SectTerraces {
-    public static final int MAX_FILL = 5, DISTRICT_MAX_FILL = MAX_FILL + 2;
-    public static final int MAX_CUT = 6, DISTRICT_MAX_CUT = MAX_CUT + 2;
+    public static final int MAX_FILL = 5, DISTRICT_MAX_FILL = MAX_FILL + 2, MAX_CUT = 6, DISTRICT_MAX_CUT = MAX_CUT + 2;
     public static final int EXTRA_EDGE_FILL = 5, LOW_EDGE_DIVISOR = 5, DISTRICT_MAX_EDGE_FILL = DISTRICT_MAX_FILL + EXTRA_EDGE_FILL;
     private static final int SAMPLE_STEP = 4;
     private static final int MAX_SHORE_DEPTH = 3;
@@ -49,8 +48,7 @@ public final class SectTerraces {
 
     private static boolean samplesCenter(BoundingBox bounds, int step) {
         BlockPos center = bounds.getCenter();
-        return (center.getX() == bounds.maxX() || (center.getX() - bounds.minX()) % step == 0)
-                && (center.getZ() == bounds.maxZ() || (center.getZ() - bounds.minZ()) % step == 0);
+        return (center.getX() == bounds.maxX() || (center.getX() - bounds.minX()) % step == 0) && (center.getZ() == bounds.maxZ() || (center.getZ() - bounds.minZ()) % step == 0);
     }
 
     private static Range range(BoundingBox bounds, int deck, SectTerrain.Ground terrain, int step, int shoreLimit, int maxCut, int maxFill) {

@@ -9,8 +9,9 @@ import org.jspecify.annotations.NonNull;
 
 public record AtlasCloseC2SPayload(ContinentId id) implements CustomPacketPayload {
     public static final Type<AtlasCloseC2SPayload> TYPE = new Type<>(Sect.id("atlas_close"));
-    public static final StreamCodec<ByteBuf, AtlasCloseC2SPayload> STREAM =
-            ContinentId.STREAM.map(AtlasCloseC2SPayload::new, AtlasCloseC2SPayload::id);
+    public static final StreamCodec<ByteBuf, AtlasCloseC2SPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasCloseC2SPayload::id,
+            AtlasCloseC2SPayload::new);
 
     @Override
     public @NonNull Type<AtlasCloseC2SPayload> type() {

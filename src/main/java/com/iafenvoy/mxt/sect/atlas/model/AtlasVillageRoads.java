@@ -1,5 +1,9 @@
 package com.iafenvoy.mxt.sect.atlas.model;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.world.level.ChunkPos;
 
 import java.util.*;
@@ -10,20 +14,10 @@ final class AtlasVillageRoads {
     private AtlasVillageRoads() {
     }
 
-    private record End(int x, int z, int dx, int dz) {
-        long key() {
-            return ChunkPos.pack(this.x, this.z);
-        }
-
-        boolean faces(int x, int z) {
-            return this.dx * (double) x + this.dz * (double) z > .25 * Math.hypot(this.dx, this.dz) * Math.hypot(x, z);
-        }
-    }
-
     static List<AtlasRoadSegment> connect(List<AtlasRoadSegment> trace, Collection<AtlasFootprint> villages) {
         if (trace.size() < 2 || villages.isEmpty()) return trace;
-        Map<Long, End> open = new LinkedHashMap<>();
-        Set<Long> paired = new HashSet<>();
+        Long2ObjectMap<End> open = new Long2ObjectOpenHashMap<>();
+        LongSet paired = new LongLinkedOpenHashSet();
         for (AtlasRoadSegment segment : trace) {
             int dx = segment.toX() - segment.fromX(), dz = segment.toZ() - segment.fromZ();
             if (dx == 0 && dz == 0) continue;
@@ -37,7 +31,7 @@ final class AtlasVillageRoads {
         }
         open.keySet().removeAll(paired);
         if (open.size() < 2) return trace;
-        ArrayList<AtlasRoadSegment> display = new ArrayList<>(trace);
+        List<AtlasRoadSegment> display = new LinkedList<>(trace);
         for (AtlasFootprint village : villages) {
             List<End> nearby = open.values().stream().filter(end -> nearVillage(end, village)).toList();
             End first = null, last = null;
@@ -63,7 +57,7 @@ final class AtlasVillageRoads {
         return List.copyOf(display);
     }
 
-    private static void add(Map<Long, End> open, Set<Long> paired, End end) {
+    private static void add(Long2ObjectMap<End> open, LongSet paired, End end) {
         if (open.putIfAbsent(end.key(), end) != null) paired.add(end.key());
     }
 
@@ -83,5 +77,15 @@ final class AtlasVillageRoads {
         double zFar = dz == 0 ? 1 : ((dz > 0 ? bottom : top) - from.z()) / (double) dz;
         double entry = Math.max(xNear, zNear), exit = Math.min(xFar, zFar);
         return entry > 0 && exit < 1 && (exit - entry) * distance >= 8;
+    }
+
+    private record End(int x, int z, int dx, int dz) {
+        long key() {
+            return ChunkPos.pack(this.x, this.z);
+        }
+
+        boolean faces(int x, int z) {
+            return this.dx * (double) x + this.dz * (double) z > .25 * Math.hypot(this.dx, this.dz) * Math.hypot(x, z);
+        }
     }
 }

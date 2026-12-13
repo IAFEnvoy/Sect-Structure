@@ -42,16 +42,10 @@ public final class CountySiting {
     private static final int RADIUS = WALL_RADIUS + CityStructure.TEMPLATE_APPROACH_LENGTH + CityStructure.OUTER_APPROACH_LENGTH;
     private static final int REFERENCE_RADIUS = 8 * 16;
     private static final int MAX_CELLS_PER_AXIS = 400;
-    private static final List<ChunkPos> OFFSETS = List.of(new ChunkPos(0, 0), new ChunkPos(-2, 0), new ChunkPos(2, 0),
-            new ChunkPos(0, -2), new ChunkPos(0, 2), new ChunkPos(-2, -2), new ChunkPos(2, -2),
-            new ChunkPos(-2, 2), new ChunkPos(2, 2));
-
-    private record Key(Structure county, ChunkPos root) {
-    }
-
-    private record SurveyKey(Structure county, RandomSpreadStructurePlacement placement,
-                             CultivationRealmPlan.Site site) {
-    }
+    private static final List<ChunkPos> OFFSETS = List.of(
+            new ChunkPos(0, 0), new ChunkPos(-2, 0), new ChunkPos(2, 0),
+            new ChunkPos(0, -2), new ChunkPos(0, 2), new ChunkPos(-2, -2),
+            new ChunkPos(2, -2), new ChunkPos(-2, 2), new ChunkPos(2, 2));
 
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmBiomeSource biomes;
@@ -149,8 +143,7 @@ public final class CountySiting {
                         gridZ += Math.floorMod((int) (order >>> 32), Math.min(cellStride, maxZ - z + 1));
                     }
                     ChunkPos root = placement.getPotentialStructureChunk(seed, gridX * spacing, gridZ * spacing);
-                    if (!placement.isStructureChunk(this.state, root.x(), root.z())
-                            || !site.equals(this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ())))
+                    if (!placement.isStructureChunk(this.state, root.x(), root.z()) || !site.equals(this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ())))
                         continue;
                     this.at(key.county(), root).ifPresent(position -> found.put(root.pack(), position));
                 }
@@ -169,12 +162,11 @@ public final class CountySiting {
             if (Math.abs(x) >= Level.MAX_LEVEL_SIZE - RADIUS || Math.abs(z) >= Level.MAX_LEVEL_SIZE - RADIUS) continue;
             if (clusters.belt(new BlockPos(x, 0, z), CountyBelts.BOUNDARY_CLEARANCE) == null) continue;
             CultivationRealmPlan.Column center = this.geography.sample(x, z);
-            if (!continent.equals(center.continent()) || !dry(center)
-                    || !county.biomes().contains(this.biomes.biomeForZone(center.zone()))) continue;
+            if (!continent.equals(center.continent()) || !dry(center) || !county.biomes().contains(this.biomes.biomeForZone(center.zone())))
+                continue;
             BlockPos platform = this.platform(x, z, center);
             if (platform != null && this.clear(platform))
-                return CultivationSiting.permitsNaturalStructure(this.state.getLevelSeed(), root, center.theme())
-                        ? Optional.of(platform) : Optional.empty();
+                return CultivationSiting.permitsNaturalStructure(this.state.getLevelSeed(), root, center.theme()) ? Optional.of(platform) : Optional.empty();
         }
         return Optional.empty();
     }
@@ -208,10 +200,9 @@ public final class CountySiting {
         }
         // Either pair of gates may face the road, depending on the selected template rotation.
         int y = Math.clamp((int) Math.ceil(center), low, high);
-        for (int side : new int[]{-RADIUS, RADIUS}) {
+        for (int side : new int[]{-RADIUS, RADIUS})
             if (!landing(this.geography.sample(x + side, z), y) || !landing(this.geography.sample(x, z + side), y))
                 return null;
-        }
         return new BlockPos(x, y, z);
     }
 
@@ -240,5 +231,12 @@ public final class CountySiting {
             }
         }
         return this.clearOfDistricts.test(reserved);
+    }
+
+    private record Key(Structure county, ChunkPos root) {
+    }
+
+    private record SurveyKey(Structure county, RandomSpreadStructurePlacement placement,
+                             CultivationRealmPlan.Site site) {
     }
 }

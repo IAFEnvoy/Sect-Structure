@@ -110,21 +110,6 @@ final class ContinentPlates {
         });
     }
 
-    record Center(int gridX, int gridZ, long x, long z, int baseDomains) {
-        long distanceSquared(long x, long z) {
-            long dx = x - this.x, dz = z - this.z;
-            return dx * dx + dz * dz;
-        }
-    }
-
-    private record Candidate(Center center, long priority, int index) {
-        boolean precedes(Candidate other) {
-            int order = Long.compareUnsigned(this.priority, other.priority);
-            if (order == 0) order = compareCells(this.center, other.center);
-            return order < 0 || (order == 0 && this.index < other.index);
-        }
-    }
-
     private static int compareCells(Center a, Center b) {
         int x = Integer.compare(a.gridX, b.gridX);
         return x != 0 ? x : Integer.compare(a.gridZ, b.gridZ);
@@ -165,12 +150,13 @@ final class ContinentPlates {
         double radius = Math.hypot(owner.centerX() - x, owner.centerZ() - z) + 2 * Math.sqrt(2) * reach;
         int rings = Math.ceilDiv((int) Math.ceil(radius), this.cellSize);
         int gx = this.cellAt(x), gz = this.cellAt(z);
-        ArrayList<Center> centers = new ArrayList<>();
+        List<Center> centers = new LinkedList<>();
         for (int ring = 0; ring <= rings; ring++)
             for (Center center : this.centersInRing(gx, gz, ring))
-                if (center.distanceSquared(x, z) <= radius * radius) centers.add(center);
+                if (center.distanceSquared(x, z) <= radius * radius)
+                    centers.add(center);
 
-        ArrayList<Site> sites = new ArrayList<>();
+        List<Site> sites = new LinkedList<>();
         LinkedHashSet<PlateCartography.Edge> edges = new LinkedHashSet<>();
         for (Center center : centers) {
             List<Vertex> polygon = List.of(new Vertex(left - center.x, top - center.z), new Vertex(right - center.x, top - center.z),
@@ -190,8 +176,7 @@ final class ContinentPlates {
                 previous = vertex;
                 if ((ax == bx && (ax == left || ax == right)) || (az == bz && (az == top || az == bottom))) continue;
                 if (ax == bx && az == bz) continue;
-                edges.add(ax < bx || ax == bx && az < bz ? new PlateCartography.Edge(ax, az, bx, bz)
-                        : new PlateCartography.Edge(bx, bz, ax, az));
+                edges.add(ax < bx || ax == bx && az < bz ? new PlateCartography.Edge(ax, az, bx, bz) : new PlateCartography.Edge(bx, bz, ax, az));
             }
         }
         return new PlateCartography.Region(reach, List.copyOf(sites), List.copyOf(edges));
@@ -199,8 +184,11 @@ final class ContinentPlates {
 
     private Site sizeSite(Center center) {
         long limit = Level.MAX_LEVEL_SIZE;
-        List<Vertex> polygon = List.of(new Vertex(-limit - center.x, -limit - center.z), new Vertex(limit - center.x, -limit - center.z),
-                new Vertex(limit - center.x, limit - center.z), new Vertex(-limit - center.x, limit - center.z));
+        List<Vertex> polygon = List.of(
+                new Vertex(-limit - center.x, -limit - center.z),
+                new Vertex(limit - center.x, -limit - center.z),
+                new Vertex(limit - center.x, limit - center.z),
+                new Vertex(-limit - center.x, limit - center.z));
         double nearestSquared = Double.POSITIVE_INFINITY;
         for (int radius = 1, last = this.lastRing(center.gridX, center.gridZ); radius <= last; radius++) {
             for (Center other : this.centersInRing(center.gridX, center.gridZ, radius)) {
@@ -238,9 +226,6 @@ final class ContinentPlates {
         double landScale = Math.min(availableScale, this.settings.landScale(domains) * plateMultiplier);
         int reach = Math.min(maxReach, CultivationRealmPlan.reach(landScale));
         return new Site(center.gridX, center.gridZ, center.x, center.z, domains, reach, landScale);
-    }
-
-    private record Vertex(double x, double z) {
     }
 
     private static List<Vertex> clip(List<Vertex> polygon, double dx, double dz, double bisector) {
@@ -283,5 +268,23 @@ final class ContinentPlates {
             }
         }
         return centers;
+    }
+
+    record Center(int gridX, int gridZ, long x, long z, int baseDomains) {
+        long distanceSquared(long x, long z) {
+            long dx = x - this.x, dz = z - this.z;
+            return dx * dx + dz * dz;
+        }
+    }
+
+    private record Candidate(Center center, long priority, int index) {
+        boolean precedes(Candidate other) {
+            int order = Long.compareUnsigned(this.priority, other.priority);
+            if (order == 0) order = compareCells(this.center, other.center);
+            return order < 0 || (order == 0 && this.index < other.index);
+        }
+    }
+
+    private record Vertex(double x, double z) {
     }
 }

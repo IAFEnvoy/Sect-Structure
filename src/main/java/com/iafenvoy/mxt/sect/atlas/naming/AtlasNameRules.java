@@ -9,9 +9,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.HashCommon;
-import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
 
 import java.text.Normalizer;
@@ -27,6 +25,168 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
     private static final int CONTINENT_NAME_RADIUS = 2 * CultivationRealmPlan.CONTINENT_SEARCH_RADIUS;
     private static final long RETRY_SALT = 0x9e3779b97f4a7c15L;
 
+    public AtlasName present(Name name) {
+        return this.translations.render(name);
+    }
+
+    public AtlasName continent(long seed, Identifier dimension, ContinentId continentId) {
+        return this.present(this.continent.draw(this.continentKey(seed, dimension, continentId)));
+    }
+
+    public AtlasName continent(long seed, Identifier dimension, ContinentId id, CultivationRealmPlan plan) {
+        long key = this.continentKey(seed, dimension, id);
+        Name base = this.continent.draw(key);
+        if (!this.continentNameUsed(seed, dimension, id, plan, base, true, 0)) return this.present(base);
+
+        Name alternative = this.continent.draw(key + RETRY_SALT);
+        if (!this.continentNameUsed(seed, dimension, id, plan, alternative, false, 0)
+                && !this.continentNameUsed(seed, dimension, id, plan, alternative, true, RETRY_SALT))
+            return this.present(alternative);
+
+        // The grid coordinates uniquely identify qualified names. Check custom base and retry words too.
+        String coordinates = id.x() + "," + id.z();
+        Name qualified = this.continent.draw(key, coordinates);
+        for (int number = 2; this.continentNameUsed(seed, dimension, id, plan, qualified, false, 0)
+                || this.continentNameUsed(seed, dimension, id, plan, qualified, false, RETRY_SALT); number++)
+            qualified = this.continent.draw(key, coordinates + "-" + number);
+        return this.present(qualified);
+    }
+
+    private boolean continentNameUsed(long seed, Identifier dimension, ContinentId id, CultivationRealmPlan plan, Name name, boolean earlierOnly, long salt) {
+        Set<LocalizedKey> used = new HashSet<>();
+        this.reserve(name, used);
+        for (int dz = -CONTINENT_NAME_RADIUS; dz <= CONTINENT_NAME_RADIUS; dz++)
+            for (int dx = -CONTINENT_NAME_RADIUS; dx <= CONTINENT_NAME_RADIUS; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                ContinentId other = new ContinentId(id.x() + dx, id.z() + dz, id.dimension());
+                if (!other.withinWorldGrid() || earlierOnly && !earlier(other, id)) continue;
+                Name candidate = this.continent.draw(this.continentKey(seed, dimension, other) + salt);
+                if (!name.equals(candidate) && !this.used(candidate, used)) continue;
+                if (plan.siteInWorld(other.x(), other.z()) != null) return true;
+            }
+        return false;
+    }
+
+    private static boolean earlier(ContinentId a, ContinentId b) {
+        int av = a.x() * a.x() + a.z() * a.z(), bv = b.x() * b.x() + b.z() * b.z();
+        if (av != bv) return av < bv;
+        return a.x() == b.x() ? a.z() < b.z() : a.x() < b.x();
+    }
+
+    public List<AtlasName> domains(long seed, Identifier dimension, ContinentId continentId, List<CultivationRealmPlan.Theme> themes) {
+        long key = this.continentKey(seed, dimension, continentId) ^ 0xc6bc279692b5cc83L;
+        List<AtlasName> names = new ArrayList<>(themes.size());
+        Set<LocalizedKey> used = new HashSet<>();
+        for (int domain = 0; domain < themes.size(); domain++) {
+            long domainKey = HashCommon.murmurHash3(key ^ domain);
+            Pool pool = this.domains.pool(themes.get(domain));
+            long candidateKey = domainKey;
+            Name name = pool.draw(candidateKey);
+            for (int attempt = 1; attempt <= 8 && this.used(name, used); attempt++) {
+                candidateKey = domainKey + attempt * 0x9e3779b97f4a7c15L;
+                name = pool.draw(candidateKey);
+            }
+            for (int number = domain + 1; this.used(name, used); number++)
+                name = pool.draw(candidateKey, number);
+            names.add(this.present(name));
+            this.reserve(name, used);
+        }
+        return List.copyOf(names);
+    }
+
+    public AtlasName sect(long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
+        return this.present(this.sects.draw(sectKey(seed, dimension, structure, chunkX, chunkZ)));
+    }
+
+    /**
+     * Returns the deterministic, untranslated sect name terms used by world
+     * generation. This keeps data-driven peak matching independent of the
+     * client language and of resource-manager access.
+     */
+    public static Name drawSect(Pool sects, long seed, Identifier dimension, Identifier structure, ChunkPos root) {
+        return sects.draw(sectKey(seed, dimension, structure, root.x(), root.z()));
+    }
+
+    public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
+        return this.present(this.counties.draw(sectKey(seed, dimension, COUNTY, root.x(), root.z())));
+    }
+
+    public AtlasName village(long seed, Identifier dimension, ChunkPos root) {
+        return this.present(this.villages.draw(sectKey(seed, dimension, VILLAGE, root.x(), root.z())));
+    }
+
+    /**
+     * Reserves base names in a stable order before retrying conflicts. Existing assignments take
+     * precedence over newly surveyed starts, even if a start's position or construction changes.
+     */
+    public Map<SectInfo.Id, Name> newSectNames(long seed, Identifier dimension, Map<SectInfo.Id, Name> reserved, Collection<SectInfo.Id> sites) {
+        List<SectInfo.Id> missing = sites.stream().distinct().filter(id -> !reserved.containsKey(id)).sorted().toList();
+        if (missing.isEmpty()) return Map.of();
+        Set<LocalizedKey> used = new HashSet<>();
+        for (Name name : reserved.values()) this.reserve(name, used);
+        Map<SectInfo.Id, Name> result = new HashMap<>();
+        List<SectInfo.Id> conflicts = new LinkedList<>();
+        for (SectInfo.Id id : missing) {
+            Name name = this.sects.draw(sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z()));
+            if (this.used(name, used)) conflicts.add(id);
+            else {
+                result.put(id, name);
+                this.reserve(name, used);
+            }
+        }
+        int qualifier = 2;
+        for (SectInfo.Id id : conflicts) {
+            long key = sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z());
+            Name name = this.sects.draw(key + RETRY_SALT);
+            for (int attempt = 2; attempt <= 8 && this.used(name, used); attempt++)
+                name = this.sects.draw(key + attempt * RETRY_SALT);
+            while (this.used(name, used)) name = this.sects.draw(key, qualifier++);
+            result.put(id, name);
+            this.reserve(name, used);
+        }
+        return Map.copyOf(result);
+    }
+
+    private static long sectKey(long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
+        long key = worldKey(seed, dimension, 0x8d58ac26afe12e47L);
+        key = HashCommon.murmurHash3(key ^ ChunkPos.pack(chunkX, chunkZ));
+        return HashCommon.murmurHash3(key ^ textKey(structure));
+    }
+
+    private long continentKey(long seed, Identifier dimension, ContinentId id) {
+        return HashCommon.murmurHash3(worldKey(seed, dimension, 0xa1e3b95f4327d681L) ^ ChunkPos.pack(id.x(), id.z()));
+    }
+
+    private static long worldKey(long seed, Identifier dimension, long salt) {
+        // Keep the existing draw sequence when migrating the built-in pools to term IDs.
+        return HashCommon.murmurHash3(seed ^ salt ^ 1L) ^ textKey(dimension);
+    }
+
+    private static long textKey(Identifier id) {
+        long hash = 0xcbf29ce484222325L;
+        String text = id.toString();
+        for (int i = 0; i < text.length(); i++) hash = (hash ^ text.charAt(i)) * 0x100000001b3L;
+        return hash;
+    }
+
+    private void reserve(Name name, Set<LocalizedKey> used) {
+        for (String locale : this.translations.languages().keySet()) used.add(this.localizedKey(name, locale));
+    }
+
+    private boolean used(Name name, Set<LocalizedKey> used) {
+        for (String locale : this.translations.languages().keySet())
+            if (used.contains(this.localizedKey(name, locale))) return true;
+        return false;
+    }
+
+    private LocalizedKey localizedKey(Name name, String locale) {
+        return new LocalizedKey(locale, normalized(this.translations.render(name, locale)));
+    }
+
+    private static String normalized(String name) {
+        return Normalizer.normalize(name.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+    }
+
     public record Name(Identifier prefix, Identifier root, Identifier suffix, String qualifier) {
         public static final Codec<Name> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.fieldOf("prefix").forGetter(Name::prefix),
@@ -40,10 +200,6 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
     private record LocalizedKey(String language, String text) {
     }
 
-    public AtlasName present(Name name) {
-        return this.translations.render(name);
-    }
-
     public record Title(Identifier term, int weight) {
         static final Codec<Title> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.fieldOf("term").forGetter(Title::term),
@@ -52,19 +208,12 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
     }
 
     public record Pool(List<Identifier> prefixes, List<Identifier> roots, List<Title> suffixes) {
-        public static final ResourceKey<Registry<Pool>> REGISTRY = ResourceKey.createRegistryKey(Sect.id("atlas_name_pool"));
         static final int MAX_TERMS = 256, MAX_SUFFIXES = 32;
-        public static final Codec<Pool> CONTRIBUTION_CODEC = RecordCodecBuilder.create(i -> i.group(
+        public static final Codec<Pool> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.listOf(0, MAX_TERMS).optionalFieldOf("prefixes", List.of()).forGetter(Pool::prefixes),
                 Identifier.CODEC.listOf(0, MAX_TERMS).optionalFieldOf("roots", List.of()).forGetter(Pool::roots),
                 Title.CODEC.listOf(0, MAX_SUFFIXES).optionalFieldOf("suffixes", List.of()).forGetter(Pool::suffixes)
         ).apply(i, Pool::new));
-
-        public Pool {
-            prefixes = List.copyOf(prefixes);
-            roots = List.copyOf(roots);
-            suffixes = List.copyOf(suffixes);
-        }
 
         /**
          * Merges another contribution using the same first-entry-wins rules as
@@ -127,171 +276,5 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
                 case FORBIDDEN -> this.forbidden;
             };
         }
-    }
-
-    public AtlasName continent(long seed, Identifier dimension, ContinentId continentId) {
-        return this.present(this.continent.draw(this.continentKey(seed, dimension, continentId)));
-    }
-
-    public AtlasName continent(long seed, Identifier dimension, ContinentId id, CultivationRealmPlan plan) {
-        long key = this.continentKey(seed, dimension, id);
-        Name base = this.continent.draw(key);
-        if (!this.continentNameUsed(seed, dimension, id, plan, base, true, 0)) return this.present(base);
-
-        Name alternative = this.continent.draw(key + RETRY_SALT);
-        if (!this.continentNameUsed(seed, dimension, id, plan, alternative, false, 0)
-                && !this.continentNameUsed(seed, dimension, id, plan, alternative, true, RETRY_SALT))
-            return this.present(alternative);
-
-        // The grid coordinates uniquely identify qualified names. Check custom base and retry words too.
-        String coordinates = id.x() + "," + id.z();
-        Name qualified = this.continent.draw(key, coordinates);
-        for (int number = 2; this.continentNameUsed(seed, dimension, id, plan, qualified, false, 0)
-                || this.continentNameUsed(seed, dimension, id, plan, qualified, false, RETRY_SALT); number++)
-            qualified = this.continent.draw(key, coordinates + "-" + number);
-        return this.present(qualified);
-    }
-
-    private boolean continentNameUsed(long seed, Identifier dimension, ContinentId id, CultivationRealmPlan plan,
-                                      Name name, boolean earlierOnly, long salt) {
-        Set<LocalizedKey> used = new HashSet<>();
-        this.reserve(name, used);
-        for (int dz = -CONTINENT_NAME_RADIUS; dz <= CONTINENT_NAME_RADIUS; dz++)
-            for (int dx = -CONTINENT_NAME_RADIUS; dx <= CONTINENT_NAME_RADIUS; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                ContinentId other = new ContinentId(id.x() + dx, id.z() + dz, id.dimension());
-                if (!other.withinWorldGrid() || earlierOnly && !earlier(other, id)) continue;
-                Name candidate = this.continent.draw(this.continentKey(seed, dimension, other) + salt);
-                if (!name.equals(candidate) && !this.used(candidate, used)) continue;
-                if (plan.siteInWorld(other.x(), other.z()) != null) return true;
-            }
-        return false;
-    }
-
-    private static boolean earlier(ContinentId a, ContinentId b) {
-        int av = a.x() * a.x() + a.z() * a.z(), bv = b.x() * b.x() + b.z() * b.z();
-        if (av != bv) return av < bv;
-        return a.x() == b.x() ? a.z() < b.z() : a.x() < b.x();
-    }
-
-    public List<AtlasName> domains(
-            long seed,
-            Identifier dimension,
-            ContinentId continentId,
-            List<CultivationRealmPlan.Theme> themes) {
-        long key = this.continentKey(seed, dimension, continentId) ^ 0xc6bc279692b5cc83L;
-        ArrayList<AtlasName> names = new ArrayList<>(themes.size());
-        Set<LocalizedKey> used = new HashSet<>();
-        for (int domain = 0; domain < themes.size(); domain++) {
-            long domainKey = HashCommon.murmurHash3(key ^ domain);
-            Pool pool = this.domains.pool(themes.get(domain));
-            long candidateKey = domainKey;
-            Name name = pool.draw(candidateKey);
-            for (int attempt = 1; attempt <= 8 && this.used(name, used); attempt++) {
-                candidateKey = domainKey + attempt * 0x9e3779b97f4a7c15L;
-                name = pool.draw(candidateKey);
-            }
-            for (int number = domain + 1; this.used(name, used); number++)
-                name = pool.draw(candidateKey, number);
-            names.add(this.present(name));
-            this.reserve(name, used);
-        }
-        return List.copyOf(names);
-    }
-
-    public AtlasName sect(
-            long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
-        return this.present(this.sects.draw(sectKey(seed, dimension, structure, chunkX, chunkZ)));
-    }
-
-    /**
-     * Returns the deterministic, untranslated sect name terms used by world
-     * generation. This keeps data-driven peak matching independent of the
-     * client language and of resource-manager access.
-     */
-    public static Name drawSect(Pool sects, long seed, Identifier dimension, Identifier structure, ChunkPos root) {
-        return sects.draw(sectKey(seed, dimension, structure, root.x(), root.z()));
-    }
-
-    public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
-        return this.present(this.counties.draw(sectKey(seed, dimension, COUNTY, root.x(), root.z())));
-    }
-
-    public AtlasName village(long seed, Identifier dimension, ChunkPos root) {
-        return this.present(this.villages.draw(sectKey(seed, dimension, VILLAGE, root.x(), root.z())));
-    }
-
-    /**
-     * Reserves base names in a stable order before retrying conflicts. Existing assignments take
-     * precedence over newly surveyed starts, even if a start's position or construction changes.
-     */
-    public Map<SectInfo.Id, Name> newSectNames(long seed, Identifier dimension,
-                                               Map<SectInfo.Id, Name> reserved, Collection<SectInfo.Id> sites) {
-        List<SectInfo.Id> missing = sites.stream().distinct().filter(id -> !reserved.containsKey(id)).sorted().toList();
-        if (missing.isEmpty()) return Map.of();
-        Set<LocalizedKey> used = new HashSet<>();
-        for (Name name : reserved.values()) this.reserve(name, used);
-        Map<SectInfo.Id, Name> result = new HashMap<>();
-        ArrayList<SectInfo.Id> conflicts = new ArrayList<>();
-        for (SectInfo.Id id : missing) {
-            Name name = this.sects.draw(sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z()));
-            if (this.used(name, used)) conflicts.add(id);
-            else {
-                result.put(id, name);
-                this.reserve(name, used);
-            }
-        }
-        int qualifier = 2;
-        for (SectInfo.Id id : conflicts) {
-            long key = sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z());
-            Name name = this.sects.draw(key + RETRY_SALT);
-            for (int attempt = 2; attempt <= 8 && this.used(name, used); attempt++)
-                name = this.sects.draw(key + attempt * RETRY_SALT);
-            while (this.used(name, used)) name = this.sects.draw(key, qualifier++);
-            result.put(id, name);
-            this.reserve(name, used);
-        }
-        return Map.copyOf(result);
-    }
-
-    private static long sectKey(long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
-        long key = worldKey(seed, dimension, 0x8d58ac26afe12e47L);
-        key = HashCommon.murmurHash3(key ^ ChunkPos.pack(chunkX, chunkZ));
-        return HashCommon.murmurHash3(key ^ textKey(structure));
-    }
-
-    private long continentKey(long seed, Identifier dimension, ContinentId id) {
-        return HashCommon.murmurHash3(
-                worldKey(seed, dimension, 0xa1e3b95f4327d681L) ^ ChunkPos.pack(id.x(), id.z()));
-    }
-
-    private static long worldKey(long seed, Identifier dimension, long salt) {
-        // Keep the existing draw sequence when migrating the built-in pools to term IDs.
-        return HashCommon.murmurHash3(seed ^ salt ^ 1L) ^ textKey(dimension);
-    }
-
-    private static long textKey(Identifier id) {
-        long hash = 0xcbf29ce484222325L;
-        String text = id.toString();
-        for (int i = 0; i < text.length(); i++) hash = (hash ^ text.charAt(i)) * 0x100000001b3L;
-        return hash;
-    }
-
-    private void reserve(Name name, Set<LocalizedKey> used) {
-        for (String locale : this.translations.languages().keySet()) used.add(this.localizedKey(name, locale));
-    }
-
-    private boolean used(Name name, Set<LocalizedKey> used) {
-        for (String locale : this.translations.languages().keySet())
-            if (used.contains(this.localizedKey(name, locale))) return true;
-        return false;
-    }
-
-    private LocalizedKey localizedKey(Name name, String locale) {
-        return new LocalizedKey(locale, normalized(this.translations.render(name, locale)));
-    }
-
-    private static String normalized(String name) {
-        return Normalizer.normalize(name.strip(), Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
     }
 }

@@ -21,18 +21,11 @@ final class CountyRoadDetours {
     private CountyRoadDetours() {
     }
 
-    private record Node(BlockPos pos, double cost, double rank, Node previous) {
-    }
-
-    private record Surface(double height, double depth, int relief) {
-    }
-
     static double score(List<BlockPos> path, CultivationRealmPlan geography, Predicate<BlockPos> allowed) {
         double wetSpan = 0, score = 0, previous = Double.NaN;
         BlockPos first = path.getFirst();
         BlockPos last = path.getLast();
-        double reference = Math.max(elevation(geography.sample(first.getX(), first.getZ())),
-                elevation(geography.sample(last.getX(), last.getZ())));
+        double reference = Math.max(elevation(geography.sample(first.getX(), first.getZ())), elevation(geography.sample(last.getX(), last.getZ())));
         for (int i = 1; i < path.size(); i++) {
             BlockPos start = path.get(i - 1), end = path.get(i);
             double length = CountyRoadCurves.distance(start, end);
@@ -62,25 +55,15 @@ final class CountyRoadDetours {
         return score;
     }
 
-    static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed) {
-        return find(from, fromOutward, to, toOutward, geography, survey, allowed, STEP);
-    }
-
-    static List<BlockPos> find(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, @Nullable Ground survey, Predicate<BlockPos> allowed, int grid) {
-        return find(from, fromOutward, to, toOutward, geography, survey, allowed, grid, false);
-    }
-
     static List<BlockPos> findDry(BlockPos from, Direction fromOutward, BlockPos to, Direction toOutward, CultivationRealmPlan geography, Predicate<BlockPos> allowed) {
         return find(from, fromOutward, to, toOutward, geography, null, allowed, STEP, true);
     }
 
     static List<BlockPos> alongShore(BlockPos from, BlockPos to, List<BlockPos> crossing, Ground ground, Predicate<BlockPos> allowed) {
         if (from.atY(0).equals(to.atY(0))) return List.of();
-        BoundingBox bounds = BoundingBox.encapsulatingPositions(crossing).orElseThrow()
-                .inflatedBy(SHORE_REACH, 0, SHORE_REACH);
+        BoundingBox bounds = BoundingBox.encapsulatingPositions(crossing).orElseThrow().inflatedBy(SHORE_REACH, 0, SHORE_REACH);
         Map<BlockPos, Boolean> dry = new HashMap<>();
-        Predicate<BlockPos> walkable = p -> dry.computeIfAbsent(p, point -> bounds.isInside(point.atY(0))
-                && wideDry(point, ground, allowed));
+        Predicate<BlockPos> walkable = p -> dry.computeIfAbsent(p, point -> bounds.isInside(point.atY(0)) && wideDry(point, ground, allowed));
         BlockPos start = from.atY(0), finish = to.atY(0);
         if (!walkable.test(start) || !walkable.test(finish)) return List.of();
         double limit = CountyRoadCurves.distance(start, finish) * 1.35 + 28;
@@ -180,8 +163,7 @@ final class CountyRoadDetours {
             if (pos.equals(finish)) return compress(node, finish);
             Surface before = heights.computeIfAbsent(key(pos), _ -> surface(pos, start, finish, geography, survey));
             if (CountyRoadCurves.distance(pos, finish) <= grid * 1.6 && onOutwardSide(finish, toOutward, pos)) {
-                double tail = score(List.of(pos, finish), geography, dry
-                        ? point -> allowed.test(point) && depth(geography.sample(point.getX(), point.getZ())) == 0 : allowed);
+                double tail = score(List.of(pos, finish), geography, dry ? point -> allowed.test(point) && depth(geography.sample(point.getX(), point.getZ())) == 0 : allowed);
                 double cost = node.cost() + tail;
                 if (cost < costs.getOrDefault(key(finish), Double.POSITIVE_INFINITY)) {
                     costs.put(key(finish), cost);
@@ -204,10 +186,8 @@ final class CountyRoadDetours {
                     double step = Math.hypot(dx, dz);
                     double grade = Math.max(0, Math.abs(before.height() - after.height()) - step * .23);
                     double roughness = Math.max(0, after.relief() - 4);
-                    double turn = node.previous() != null && (pos.getX() - node.previous().pos().getX() != dx
-                            || pos.getZ() - node.previous().pos().getZ() != dz) ? 7 : 0;
-                    double bridge = waterCost(step / 2, before.depth(), middle.depth())
-                            + waterCost(step / 2, middle.depth(), after.depth());
+                    double turn = node.previous() != null && (pos.getX() - node.previous().pos().getX() != dx || pos.getZ() - node.previous().pos().getZ() != dz) ? 7 : 0;
+                    double bridge = waterCost(step / 2, before.depth(), middle.depth()) + waterCost(step / 2, middle.depth(), after.depth());
                     double altitude = landCost(step / 2, before, middle, reference) + landCost(step / 2, middle, after, reference);
                     double cost = node.cost() + step + grade * grade + roughness * roughness + bridge + altitude + turn;
                     long key = key(next);
@@ -226,17 +206,14 @@ final class CountyRoadDetours {
 
     private static double landCost(double distance, Surface from, Surface to, double reference) {
         if (to.depth() > 0) return 0;
-        return distance * CountyRoadContours.heightCost(to.height(), reference)
-                + (from.depth() == 0 ? Math.abs(from.height() - to.height()) : 0);
+        return distance * CountyRoadContours.heightCost(to.height(), reference) + (from.depth() == 0 ? Math.abs(from.height() - to.height()) : 0);
     }
 
     static boolean onOutwardSide(BlockPos gate, Direction outward, BlockPos approach) {
-        return (approach.getX() - gate.getX()) * outward.getStepX()
-                + (approach.getZ() - gate.getZ()) * outward.getStepZ() >= 0;
+        return (approach.getX() - gate.getX()) * outward.getStepX() + (approach.getZ() - gate.getZ()) * outward.getStepZ() >= 0;
     }
 
-    private static Surface surface(BlockPos pos, BlockPos start, BlockPos finish, CultivationRealmPlan geography,
-                                   @Nullable Ground terrain) {
+    private static Surface surface(BlockPos pos, BlockPos start, BlockPos finish, CultivationRealmPlan geography, @Nullable Ground terrain) {
         int x = pos.getX(), z = pos.getZ();
         if (terrain != null && (pos.distSqr(start) <= SURVEY_REACH * SURVEY_REACH || pos.distSqr(finish) <= SURVEY_REACH * SURVEY_REACH)) {
             int height = terrain.at(x, z), low = height, high = height;
@@ -284,5 +261,11 @@ final class CountyRoadDetours {
 
     private static long key(BlockPos pos) {
         return ChunkPos.pack(pos.getX(), pos.getZ());
+    }
+
+    private record Node(BlockPos pos, double cost, double rank, Node previous) {
+    }
+
+    private record Surface(double height, double depth, int relief) {
     }
 }

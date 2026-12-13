@@ -37,6 +37,7 @@ public final class SectTerrain {
     private SectTerrain() {
     }
 
+    //FIXME::
     public static boolean isNaturalTerrain(BlockState state) {
         return !state.hasBlockEntity() && state.getFluidState().isEmpty()
                 && (state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES) || state.is(Blocks.SNOW_BLOCK)
@@ -71,10 +72,6 @@ public final class SectTerrain {
 
     public static Ground ground(Structure.GenerationContext context) {
         return new SectTerrainColumns(context);
-    }
-
-    public static boolean mayHoldDistrict(Structure.GenerationContext context, Ground ground) {
-        return SectTerraces.mayFit(platformBounds(context.chunkPos().getMiddleBlockPosition(0)), context.heightAccessor().getMinY() + 2, context.heightAccessor().getMaxY() - 22, ground);
     }
 
     public static Optional<Plan> survey(ChunkPos root, long seed, Ground ground, int minY, int maxY) {
@@ -216,10 +213,8 @@ public final class SectTerrain {
                     Direction heading = DIRECTIONS[(first + step) % DIRECTIONS.length];
                     if (exits.get(stage).contains(heading) || !mayExpand(expansionSeed, center, heading)) continue;
                     int shift = local.nextBoolean() ? 1 : -1;
-                    int[] offsets = local.nextInt(100) < 70 ? new int[]{shift, -shift, 2 * shift, -2 * shift, 0}
-                            : new int[]{0, shift, -shift, 2 * shift, -2 * shift};
-                    Plan extension = addBranch(direction, entrance, plazas, roads, stage, heading, districtSpans(local), offsets,
-                            reach, gate, ground, mountain, minY, maxY, allowed, platforms, routes, steepFallback);
+                    int[] offsets = local.nextInt(100) < 70 ? new int[]{shift, -shift, 2 * shift, -2 * shift, 0} : new int[]{0, shift, -shift, 2 * shift, -2 * shift};
+                    Plan extension = addBranch(direction, entrance, plazas, roads, stage, heading, districtSpans(local), offsets, reach, gate, ground, mountain, minY, maxY, allowed, platforms, routes, steepFallback);
                     if (extension == null) continue;
                     branched = extension;
                     exits.get(stage).add(heading);
@@ -241,8 +236,7 @@ public final class SectTerrain {
     }
 
     private static @Nullable Plan addBranch(Direction direction, Road entrance, List<BlockPos> plazas, List<Road> roads, int junction, Direction branch, List<Integer> spans, int[] offsets, int reach, List<BoundingBox> gate, Ground ground, boolean mountain, int minY, int maxY, Predicate<Plan> allowed, Map<BlockPos, Optional<BlockPos>> platforms, Map<Link, Optional<Road>> routes, boolean steepFallback) {
-        BlockPos start = plazas.get(junction);
-        BlockPos root = plazas.getFirst();
+        BlockPos start = plazas.get(junction), root = plazas.getFirst();
         Direction across = branch.getClockWise();
         int maxSpan = SectPlacement.MAX_DISTRICT_SPACING;
         for (int offset : offsets)

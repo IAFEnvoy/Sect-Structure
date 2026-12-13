@@ -12,6 +12,9 @@ import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
+import java.util.function.Supplier;
+
+@SuppressWarnings("unused")
 @EventBusSubscriber
 public final class SectItems {
     public static final DeferredRegister.Items REGISTRY = DeferredRegister.createItems(Sect.MOD_ID);
@@ -24,12 +27,7 @@ public final class SectItems {
 
     @SubscribeEvent
     public static void appendItems(BuildCreativeModeTabContentsEvent event) {
-        if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES)) {
-            event.accept(CONTINENT_MAP.get());
-            event.accept(PLATE_MAP.get());
-            event.accept(SECT_MAP.get());
-            event.accept(CONTINENT_COMPASS.get());
-            event.accept(EXPLORER_COMPASS.get());
-        }
+        if (event.getTabKey().equals(CreativeModeTabs.TOOLS_AND_UTILITIES))
+            REGISTRY.getEntries().stream().map(Supplier::get).forEach(event::accept);
     }
 }

@@ -17,20 +17,14 @@ import java.util.Map;
  * A chunk-local raster of accepted, saved construction surfaces. No lookups into neighboring terrain.
  */
 public final class SectHeightMap {
-    static final int HALO = 32;
-    static final int NEAR = 14;
-    private static final int STEP = 4;
-    private static final int WIDTH = 16 + HALO * 2;
-    private static final int COURT = 1, ROAD = 2;
-    private static final int ROADSIDE_RADIUS_SQUARED = 2;
+    static final int HALO = 32, NEAR = 14;
+    private static final int STEP = 4, WIDTH = 16 + HALO * 2;
+    private static final int COURT = 1, ROAD = 2, ROADSIDE_RADIUS_SQUARED = 2;
     private static final int MAX_ROADSIDE_DROP = 3;
     private final int minX, minZ;
-    private final int[] surface = new int[WIDTH * WIDTH];
-    private final byte[] rank = new byte[WIDTH * WIDTH];
-    private final byte[] radius = new byte[WIDTH * WIDTH];
+    private final int[] surface = new int[WIDTH * WIDTH], ceiling = new int[256], cover = new int[256];
+    private final byte[] rank = new byte[WIDTH * WIDTH], radius = new byte[WIDTH * WIDTH];
     private final boolean[] layered = new boolean[WIDTH * WIDTH];
-    private final int[] ceiling = new int[256];
-    private final int[] cover = new int[256];
     private boolean active;
 
     public SectHeightMap(ChunkPos pos) {

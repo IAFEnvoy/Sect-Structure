@@ -92,10 +92,8 @@ public final class SectLocate {
                     }
                     case Ring ring -> this.expand(ring);
                     case DistrictRoot district -> {
-                        for (ChunkPos start : district.placement().districtStartsAt(this.level, this.seed, district.chunk())) {
-                            this.pending.add(new Start(district.placement(), district.structures(), start,
-                                    district.placement().getLocatePos(start).distSqr(this.origin)));
-                        }
+                        for (ChunkPos start : district.placement().districtStartsAt(this.level, this.seed, district.chunk()))
+                            this.pending.add(new Start(district.placement(), district.structures(), start, district.placement().getLocatePos(start).distSqr(this.origin)));
                     }
                 }
             }

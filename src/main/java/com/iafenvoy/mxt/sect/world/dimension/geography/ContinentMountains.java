@@ -40,8 +40,7 @@ final class ContinentMountains {
             }
             if (best < 1500) continue;
             double angle = land.angle + random.nextDouble(-1.15, 1.15);
-            ranges.add(new Range(cx, cz, Math.cos(angle), Math.sin(angle), random.nextDouble(3000, 5600),
-                    random.nextDouble(600, 1000), random.nextDouble(90, 125), random.nextDouble() * Math.TAU));
+            ranges.add(new Range(cx, cz, Math.cos(angle), Math.sin(angle), random.nextDouble(3000, 5600), random.nextDouble(600, 1000), random.nextDouble(90, 125), random.nextDouble() * Math.TAU));
         }
         this.ranges = List.copyOf(ranges);
         List<Range> spurs = new ArrayList<>();
@@ -61,8 +60,7 @@ final class ContinentMountains {
             double across = range.bend(along);
             double x = range.x + along * range.halfLength * range.cos - across * range.sin;
             double z = range.z + along * range.halfLength * range.sin + across * range.cos;
-            double angle = Math.atan2(range.sin, range.cos) + (random.nextBoolean() ? 1 : -1) * Math.PI / 2
-                    + random.nextDouble(-.55, .55);
+            double angle = Math.atan2(range.sin, range.cos) + (random.nextBoolean() ? 1 : -1) * Math.PI / 2 + random.nextDouble(-.55, .55);
             addSpur(spurs, random, x, z, angle);
         }
         this.spurs = List.copyOf(spurs);
@@ -70,8 +68,7 @@ final class ContinentMountains {
 
     private static void addSpur(List<Range> spurs, Random random, double x, double z, double angle) {
         double dx = Math.cos(angle), dz = Math.sin(angle), length = random.nextDouble(2200, 3900);
-        spurs.add(new Range(x + dx * length * .67, z + dz * length * .67, dx, dz, length,
-                random.nextDouble(720, 1150), random.nextDouble(94, 138), random.nextDouble() * Math.TAU));
+        spurs.add(new Range(x + dx * length * .67, z + dz * length * .67, dx, dz, length, random.nextDouble(720, 1150), random.nextDouble(94, 138), random.nextDouble() * Math.TAU));
     }
 
     private double spineSide(double x, double z) {
@@ -112,8 +109,8 @@ final class ContinentMountains {
         return height;
     }
 
-    private record Range(double x, double z, double cos, double sin, double halfLength, double width,
-                         double peak, double phase) {
+    private record Range(double x, double z, double cos, double sin, double halfLength, double width, double peak,
+                         double phase) {
         private double side(double x, double z) {
             double dx = x - this.x, dz = z - this.z;
             double along = (dx * this.cos + dz * this.sin) / this.halfLength;

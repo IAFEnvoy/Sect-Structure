@@ -10,6 +10,5 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class SectPlacementModifierTypes {
     public static final DeferredRegister<PlacementModifierType<?>> REGISTRY = DeferredRegister.create(Registries.PLACEMENT_MODIFIER_TYPE, Sect.MOD_ID);
 
-    public static final DeferredHolder<PlacementModifierType<?>, PlacementModifierType<CultivationRealmPlacementFilter>> CULTIVATION_REALM =
-            REGISTRY.register("cultivation_realm", () -> () -> CultivationRealmPlacementFilter.CODEC);
+    public static final DeferredHolder<PlacementModifierType<?>, PlacementModifierType<CultivationRealmPlacementFilter>> CULTIVATION_REALM = REGISTRY.register("cultivation_realm", () -> () -> CultivationRealmPlacementFilter.CODEC);
 }

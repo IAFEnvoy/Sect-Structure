@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -13,9 +13,6 @@ import java.util.TreeSet;
  * A union of projected structure bounds, with single-coverage fill and no interior seams.
  */
 final class FootprintShape {
-    private record Edge(int x0, int y0, int x1, int y1) {
-    }
-
     private final Area area = new Area();
     private final List<Rectangle> fill = new ArrayList<>();
     private final List<Edge> outline = new ArrayList<>();
@@ -64,5 +61,8 @@ final class FootprintShape {
         if (bounds.width <= 3 || bounds.height <= 3) return;
         for (Edge edge : this.outline)
             g.fill(edge.x0, edge.y0, Math.max(edge.x0 + 1, edge.x1), Math.max(edge.y0 + 1, edge.y1), outlineColor);
+    }
+
+    private record Edge(int x0, int y0, int x1, int y1) {
     }
 }

@@ -15,15 +15,13 @@ public final class CultivationNoiseChunk extends NoiseChunk {
     private final int minX, minZ, width;
     private final @Nullable CultivationRealmPlan plan;
     private int @Nullable [] columns;
-    private final int @Nullable [] overrideFrom, targets;
+    private final int[] overrideFrom, targets;
 
     public CultivationNoiseChunk(int cells, RandomState random, int minX, int minZ, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, NoiseGeneratorSettings settings, Aquifer.FluidPicker fluids, Blender blender) {
         this(cells, random, minX, minZ, noise, beardifier, settings, fluids, blender, null);
     }
 
-    CultivationNoiseChunk(int cells, RandomState random, int minX, int minZ, NoiseSettings noise,
-                          DensityFunctions.BeardifierOrMarker beardifier, NoiseGeneratorSettings settings,
-                          Aquifer.FluidPicker fluids, Blender blender, @Nullable SectHeightMap field) {
+    CultivationNoiseChunk(int cells, RandomState random, int minX, int minZ, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, NoiseGeneratorSettings settings, Aquifer.FluidPicker fluids, Blender blender, @Nullable SectHeightMap field) {
         super(cells, random, minX, minZ, noise, beardifier, settings, fluids, blender);
         this.minX = minX;
         this.minZ = minZ;
@@ -39,8 +37,7 @@ public final class CultivationNoiseChunk extends NoiseChunk {
                     int floor = (int) Math.round(column.floor());
                     int target = column.waterLevel() > 0 ? floor : field.height(x, z, floor);
                     this.targets[i] = target;
-                    this.overrideFrom[i] = target != floor || column.waterLevel() == 0 && field.locked(x, z)
-                            ? Math.min(floor, target) - 5 : Integer.MAX_VALUE;
+                    this.overrideFrom[i] = target != floor || column.waterLevel() == 0 && field.locked(x, z) ? Math.min(floor, target) - 5 : Integer.MAX_VALUE;
                 }
         } else this.overrideFrom = this.targets = null;
     }

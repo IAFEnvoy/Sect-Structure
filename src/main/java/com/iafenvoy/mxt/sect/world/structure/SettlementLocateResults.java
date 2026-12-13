@@ -18,15 +18,8 @@ import java.util.Set;
  * Layout checks for candidate chunks that do not yet have saved structure starts.
  */
 public final class SettlementLocateResults extends SavedData {
-    private record Check(long root, Set<Identifier> starts) {
-        private static final Codec<Check> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Codec.LONG.fieldOf("root").forGetter(Check::root),
-                Identifier.CODEC.listOf().xmap(Set::copyOf, List::copyOf).fieldOf("starts").forGetter(Check::starts)
-        ).apply(i, Check::new));
-    }
-
-    private static final Codec<SettlementLocateResults> CODEC = Check.CODEC.listOf().xmap(SettlementLocateResults::new,
-            data -> data.checks.entrySet().stream().map(entry -> new Check(entry.getKey(), entry.getValue())).toList());
+    //FIXME::
+    private static final Codec<SettlementLocateResults> CODEC = Check.CODEC.listOf().xmap(SettlementLocateResults::new, data -> data.checks.entrySet().stream().map(entry -> new Check(entry.getKey(), entry.getValue())).toList());
     private final Map<Long, Set<Identifier>> checks = new HashMap<>();
 
     private SettlementLocateResults(List<Check> checks) {
@@ -34,8 +27,7 @@ public final class SettlementLocateResults extends SavedData {
     }
 
     public static SavedDataType<SettlementLocateResults> type(ContinentId id, String suffix) {
-        return new SavedDataType<>(id.storageId("locate" + suffix + "_v1"),
-                () -> new SettlementLocateResults(List.of()), CODEC);
+        return new SavedDataType<>(id.storageId("locate" + suffix + "_v1"), () -> new SettlementLocateResults(List.of()), CODEC);
     }
 
     @Nullable Set<Identifier> get(ChunkPos root) {
@@ -45,5 +37,12 @@ public final class SettlementLocateResults extends SavedData {
     void record(ChunkPos root, Set<Identifier> starts) {
         if (starts.equals(this.checks.put(root.pack(), starts))) return;
         this.setDirty();
+    }
+
+    private record Check(long root, Set<Identifier> starts) {
+        private static final Codec<Check> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.LONG.fieldOf("root").forGetter(Check::root),
+                Identifier.CODEC.listOf().xmap(Set::copyOf, List::copyOf).fieldOf("starts").forGetter(Check::starts)
+        ).apply(i, Check::new));
     }
 }

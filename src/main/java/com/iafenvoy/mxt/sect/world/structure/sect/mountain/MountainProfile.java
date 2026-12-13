@@ -9,9 +9,6 @@ import java.util.List;
  * Opt-in wall-clock splits on the actual planner thread. No file I/O, logging or replay during planning.
  */
 public final class MountainProfile {
-    public record Split(ChunkPos root, int attempt, int phase, String part, long nanos) {
-    }
-
     private static final ScopedValue<MountainProfile> CURRENT = ScopedValue.newInstance();
     private final List<Split> splits = new ArrayList<>();
     private ChunkPos root;
@@ -41,5 +38,8 @@ public final class MountainProfile {
         long now = System.nanoTime();
         profile.splits.add(new Split(profile.root, profile.attempt, phase, part, now - profile.previous));
         profile.previous = now;
+    }
+
+    public record Split(ChunkPos root, int attempt, int phase, String part, long nanos) {
     }
 }

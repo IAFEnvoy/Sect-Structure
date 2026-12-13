@@ -1,82 +1,19 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import net.minecraft.client.gui.Font;
 import org.jspecify.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedList;
 import java.util.List;
 
 final class MapLabelLayout {
-    record Domain(int index, int x, int z, int area) {
-    }
-
-    static List<Domain> domains(byte[] pixels, int count) {
-        // A two-pass distance transform finds a label anchor inside each domain, away from its
-        // edge.
-        int width = ContinentCartography.WIDTH;
-        short[] distance = new short[width * width];
-        int[] area = new int[count];
-        int[] sumX = new int[count];
-        int[] sumZ = new int[count];
-        for (int z = 1; z < width - 1; z++)
-            for (int x = 1; x < width - 1; x++) {
-                int i = z * width + x, owner = pixels[i * 2];
-                int domain = owner - ContinentCartography.FIRST_DOMAIN;
-                if (domain < 0 || domain >= count) continue;
-                distance[i] = (short) (1 + Math.min(pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0,
-                        pixels[(i - width) * 2] == owner ? distance[i - width] : 0));
-                area[domain]++;
-                sumX[domain] += x;
-                sumZ[domain] += z;
-            }
-        int[] best = new int[count];
-        double[] bestCenter = new double[count];
-        for (int z = width - 2; z > 0; z--)
-            for (int x = width - 2; x > 0; x--) {
-                int i = z * width + x;
-                if (distance[i] == 0) continue;
-                int owner = pixels[i * 2], domain = owner - ContinentCartography.FIRST_DOMAIN;
-                int right = pixels[(i + 1) * 2] == owner ? distance[i + 1] : 0;
-                int down = pixels[(i + width) * 2] == owner ? distance[i + width] : 0;
-                int depth = Math.min(distance[i], 1 + Math.min(right, down));
-                distance[i] = (short) depth;
-                int previous = distance[best[domain]];
-                if (depth < previous) continue;
-                double dx = x - sumX[domain] / (double) area[domain];
-                double dz = z - sumZ[domain] / (double) area[domain];
-                double center = dx * dx + dz * dz;
-                if (depth > previous || center < bestCenter[domain]) {
-                    best[domain] = i;
-                    bestCenter[domain] = center;
-                }
-            }
-        ArrayList<Domain> result = new ArrayList<>();
-        for (int i = 0; i < count; i++) {
-            if (area[i] > 0) result.add(new Domain(i, best[i] % width, best[i] / width, area[i]));
-        }
-        result.sort(Comparator.comparingInt(Domain::area).reversed());
-        return List.copyOf(result);
-    }
-
-    record Label(String text, int x, int y, int width, int domain, @Nullable AtlasMarker marker) {
-        boolean overlaps(int left, int top, int right, int bottom) {
-            return this.x - 3 < right && this.x + this.width + 3 > left && this.y - 3 < bottom && this.y + 12 > top;
-        }
-    }
-
     private final Font font;
     private final int x, y, side;
-    private final List<Label> labels = new ArrayList<>();
-    private final List<Icon> icons = new ArrayList<>();
-
-    private record Icon(int x, int y, int radius) {
-        boolean overlaps(int left, int top, int right, int bottom) {
-            return this.x - this.radius < right && this.x + this.radius > left && this.y - 5 < bottom && this.y + 5 > top;
-        }
-    }
+    private final List<Label> labels = new LinkedList<>();
+    private final List<Icon> icons = new LinkedList<>();
 
     MapLabelLayout(Font font, int x, int y, int side) {
         this.font = font;
@@ -120,5 +57,66 @@ final class MapLabelLayout {
 
     List<Label> labels() {
         return List.copyOf(this.labels);
+    }
+
+    static List<Domain> domains(byte[] pixels, int count) {
+        // A two-pass distance transform finds a label anchor inside each domain, away from its edge.
+        int width = ContinentCartography.WIDTH;
+        short[] distance = new short[width * width];
+        int[] area = new int[count];
+        int[] sumX = new int[count];
+        int[] sumZ = new int[count];
+        for (int z = 1; z < width - 1; z++)
+            for (int x = 1; x < width - 1; x++) {
+                int i = z * width + x, owner = pixels[i * 2];
+                int domain = owner - ContinentCartography.FIRST_DOMAIN;
+                if (domain < 0 || domain >= count) continue;
+                distance[i] = (short) (1 + Math.min(pixels[(i - 1) * 2] == owner ? distance[i - 1] : 0, pixels[(i - width) * 2] == owner ? distance[i - width] : 0));
+                area[domain]++;
+                sumX[domain] += x;
+                sumZ[domain] += z;
+            }
+        int[] best = new int[count];
+        double[] bestCenter = new double[count];
+        for (int z = width - 2; z > 0; z--)
+            for (int x = width - 2; x > 0; x--) {
+                int i = z * width + x;
+                if (distance[i] == 0) continue;
+                int owner = pixels[i * 2], domain = owner - ContinentCartography.FIRST_DOMAIN;
+                int right = pixels[(i + 1) * 2] == owner ? distance[i + 1] : 0;
+                int down = pixels[(i + width) * 2] == owner ? distance[i + width] : 0;
+                int depth = Math.min(distance[i], 1 + Math.min(right, down));
+                distance[i] = (short) depth;
+                int previous = distance[best[domain]];
+                if (depth < previous) continue;
+                double dx = x - sumX[domain] / (double) area[domain];
+                double dz = z - sumZ[domain] / (double) area[domain];
+                double center = dx * dx + dz * dz;
+                if (depth > previous || center < bestCenter[domain]) {
+                    best[domain] = i;
+                    bestCenter[domain] = center;
+                }
+            }
+        List<Domain> result = new LinkedList<>();
+        for (int i = 0; i < count; i++) {
+            if (area[i] > 0) result.add(new Domain(i, best[i] % width, best[i] / width, area[i]));
+        }
+        result.sort(Comparator.comparingInt(Domain::area).reversed());
+        return List.copyOf(result);
+    }
+
+    record Domain(int index, int x, int z, int area) {
+    }
+
+    record Label(String text, int x, int y, int width, int domain, @Nullable AtlasMarker marker) {
+        boolean overlaps(int left, int top, int right, int bottom) {
+            return this.x - 3 < right && this.x + this.width + 3 > left && this.y - 3 < bottom && this.y + 12 > top;
+        }
+    }
+
+    private record Icon(int x, int y, int radius) {
+        boolean overlaps(int left, int top, int right, int bottom) {
+            return this.x - this.radius < right && this.x + this.radius > left && this.y - 5 < bottom && this.y + 5 > top;
+        }
     }
 }

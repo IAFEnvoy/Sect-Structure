@@ -1,11 +1,8 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.MountainTemplates;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.SectPeak;
-
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
+import it.unimi.dsi.fastutil.longs.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -28,58 +25,17 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks.
  */
 final class MountainPeakCourts {
     private static final int WALK_RADIUS = 76, MAX_GRADE = 5;
-
-    private record Label(BlockPos pos, double cost, Label from) {
-    }
-
-    private record Candidate(Footprint footprint, Label stop, double cost, int order) implements Comparable<Candidate> {
-        @Override
-        public int compareTo(Candidate other) {
-            int comparison = Double.compare(this.cost, other.cost);
-            return comparison == 0 ? Integer.compare(this.order, other.order) : comparison;
-        }
-    }
-
-    /**
-     * Rotated offsets relative to a candidate landing. Allocate world geometry only for shortlisted plots.
-     */
-    private record Footprint(Model model, Direction front, Rotation rotation, BlockPos origin, BoundingBox box,
-                             BlockPos center) {
-        static Footprint of(Model model, Direction front) {
-            BlockPos size = model.size();
-            Rotation rotation = MountainEarthworks.rotation(front);
-            BlockPos door = BlockPos.ZERO.relative(front.getOpposite(), 2);
-            BlockPos origin = door.subtract(new BlockPos(size.getX() / 2, 2, size.getZ() - 1).rotate(rotation));
-            BoundingBox box = BoundingBox.fromCorners(origin, origin.offset(new BlockPos(size.getX() - 1, size.getY() - 1, size.getZ() - 1).rotate(rotation)));
-            return new Footprint(model, front, rotation, origin, box, box.getCenter());
-        }
-
-        Building at(BlockPos landing) {
-            BoundingBox bounds = this.box.moved(landing.getX(), landing.getY(), landing.getZ());
-            return new Building(this.model.id(), landing.offset(this.origin), this.rotation, bounds, landing.relative(this.front.getOpposite(), 2), landing, this.front, null);
-        }
-    }
-
-    private record Model(Identifier id, BlockPos size, int variant) {
-    }
-
-    record Result(long volume) {
-    }
-
     private final TerrainView view;
     private final GateLine entrance;
     private final StructureTemplateManager templates;
     private final MountainRoadMaterials materials;
-    private final LongOpenHashSet publicRoads;
+    private final LongSet publicRoads, buildings = new LongOpenHashSet(), paths = new LongOpenHashSet();
     private final Map<Long, List<CrossSection>> roadSections;
-    private final LongOpenHashSet buildings = new LongOpenHashSet();
-    private final Long2IntOpenHashMap floors = new Long2IntOpenHashMap();
-    private final LongOpenHashSet paths = new LongOpenHashSet();
+    private final Long2IntMap floors = new Long2IntOpenHashMap();
     private final Map<Node, List<BlockPos>> approaches = new LinkedHashMap<>();
     private final Map<Node, List<Label>> cachedWalks = new HashMap<>(), fallbackWalks = new HashMap<>();
 
-    private MountainPeakCourts(TerrainView view, StructureTemplateManager templates, MountainRoadMaterials materials,
-                               Map<Long, List<CrossSection>> roads, List<Site> required, Building gate) {
+    private MountainPeakCourts(TerrainView view, StructureTemplateManager templates, MountainRoadMaterials materials, Map<Long, List<CrossSection>> roads, List<Site> required, Building gate) {
         this.entrance = new GateLine(gate.door(), gate.outward());
         this.view = view;
         this.templates = templates;
@@ -90,9 +46,8 @@ final class MountainPeakCourts {
         required.forEach(this::reserve);
     }
 
-    static Result build(TerrainView view, StructureTemplateManager templates, MountainRoadMaterials materials,
-                        Map<Long, List<CrossSection>> roads, List<Site> sites, Node gate, Registry<SectPeak> peakDefinitions,
-                        int hallsPerPeak, long seed, long left) {
+    //FIXME::
+    static Result build(TerrainView view, StructureTemplateManager templates, MountainRoadMaterials materials, Map<Long, List<CrossSection>> roads, List<Site> sites, Node gate, Registry<SectPeak> peakDefinitions, int hallsPerPeak, long seed, long left) {
         List<Site> roots = sites.stream().filter(s -> s.building() != null).toList();
         Building gateBuilding = roots.stream().filter(s -> s.node().equals(gate)).findFirst().orElseThrow().building();
         MountainPeakCourts courts = new MountainPeakCourts(view, templates, materials, roads, roots, gateBuilding);
@@ -106,8 +61,8 @@ final class MountainPeakCourts {
                 queues.put(root, List.of(List.of("steward_office"), List.of("dining_hall"), List.of("lodging"), List.of("lodging"), List.of("tea_shelter", "pavilion"), List.of("lodging", "wayside_pavilion")));
             } else if (node.type() == Type.PEAK) {
                 Identifier schoolId = root.building().school();
-                MountainTemplates.TemplateSet school = schoolFamily(peakDefinitions, schoolId);
-                MountainTemplates.TemplateSet peer = peakDefinitions.get(SectPeak.key(schoolId)).orElseThrow().value().auxiliaryTemplate();
+                SectTemplates.TemplateSet school = schoolFamily(peakDefinitions, schoolId);
+                SectTemplates.TemplateSet peer = peakDefinitions.get(SectPeak.key(schoolId)).orElseThrow().value().auxiliaryTemplate();
                 ArrayList<List<?>> lineup = new ArrayList<>();
                 lineup.add(List.of(peer, "lodging", "pavilion", "tea_shelter", "wayside_pavilion"));
                 lineup.add(List.of("lodging", "pavilion"));
@@ -128,14 +83,14 @@ final class MountainPeakCourts {
                 List<List<?>> agenda = entry.getValue();
                 if (i >= agenda.size() || left - used < 256) continue;
                 for (Object family : agenda.get(i)) {
-                    String familyName = family instanceof String name ? name : MountainTemplates.family((MountainTemplates.TemplateSet) family);
+                    String familyName = family instanceof String name ? name : SectTemplates.family((SectTemplates.TemplateSet) family);
                     long salt = seed ^ (i * 0xb3e23d7e4c3d619dL);
-                    Site site = courts.place(root, family, salt, Math.min(left - used, familyName.equals("ancestral_hall") ? 16_000 : 5_400));
+                    long hallLeft = Math.min(left - used, familyName.equals("ancestral_hall") ? 16_000 : 5_400);
+                    Site site = courts.place(root, family, salt, hallLeft);
                     if (site == null && (familyName.equals("rear_garden") || familyName.equals("ancestral_hall")))
-                        site = courts.place(root, family, salt, Math.min(left - used, familyName.equals("ancestral_hall") ? 16_000 : 5_400), true);
-                    if (site == null && i == 0 && agenda.get(i).getLast().equals(family) && root.node().type() == Type.PEAK) {
+                        site = courts.place(root, family, salt, hallLeft, true);
+                    if (site == null && i == 0 && agenda.get(i).getLast().equals(family) && root.node().type() == Type.PEAK)
                         site = courts.place(root, "wayside_pavilion", salt, Math.min(left - used, 5_400), true);
-                    }
                     if (site == null) continue;
                     used += site.volume();
                     sites.add(site);
@@ -192,13 +147,12 @@ final class MountainPeakCourts {
             maxZ = Math.max(maxZ, r.z());
         }
         List<BlockPos> home = this.approaches.computeIfAbsent(site.node(), ignored -> new ArrayList<>());
-        for (BlockPos p = b.door().relative(b.outward()); !p.equals(b.landing().relative(b.outward())); p = p.relative(b.outward())) {
+        for (BlockPos p = b.door().relative(b.outward()); !p.equals(b.landing().relative(b.outward())); p = p.relative(b.outward()))
             for (int dx = -1; dx <= 1; dx++) {
                 BlockPos side = p.relative(b.outward().getClockWise(), dx);
                 if (!this.buildings.contains(column(side)) && this.floors.getOrDefault(column(side), Integer.MIN_VALUE) == side.getY())
                     home.add(side);
             }
-        }
         // The search never visits columns outside the peak's disk. Keep walks for
         // distant peaks on the shared noise view; they cannot see this reservation.
         invalidate(this.cachedWalks, site.node(), minX, minZ, maxX, maxZ, 0);
@@ -221,8 +175,8 @@ final class MountainPeakCourts {
     private Site place(Site root, Object family, long seed, long left, boolean fallback) {
         if (left < 256) return null;
         ArrayList<Model> models = new ArrayList<>();
-        String familyName = family instanceof String name ? name : MountainTemplates.family((MountainTemplates.TemplateSet) family);
-        List<Identifier> variants = MountainTemplates.asSet(family).resolved();
+        String familyName = family instanceof String name ? name : SectTemplates.family((SectTemplates.TemplateSet) family);
+        List<Identifier> variants = SectTemplates.asSet(family).resolved();
         int first = Math.floorMod(Long.hashCode(seed ^ root.building().door().asLong()), variants.size());
         for (int i = 0; i < variants.size(); i++) {
             Identifier id = variants.get((first + i) % variants.size());
@@ -248,8 +202,7 @@ final class MountainPeakCourts {
         for (Direction front : Direction.Plane.HORIZONTAL)
             for (Model model : models) footprints.add(Footprint.of(model, front));
         boolean formal = familyName.equals("rear_garden") || familyName.equals("ancestral_hall");
-        boolean hillside = !fallback && root.node().type() == Type.PEAK && this.view.mountainSite(center.getX(), center.getZ())
-                && (familyName.equals("tea_shelter") || familyName.equals("wayside_pavilion") || familyName.equals("pavilion") || familyName.equals("lodging"));
+        boolean hillside = !fallback && root.node().type() == Type.PEAK && this.view.mountainSite(center.getX(), center.getZ()) && (familyName.equals("tea_shelter") || familyName.equals("wayside_pavilion") || familyName.equals("pavilion") || familyName.equals("lodging"));
         int gradeLimit = fallback || familyName.equals("ancestral_hall") ? 10 : 7;
         int separation = root.node().type() == Type.MAIN_HALL ? 39 : 26;
         ArrayList<Candidate> candidates = new ArrayList<>();
@@ -330,7 +283,7 @@ final class MountainPeakCourts {
             if (budget < 0) continue;
             List<MountainRoutes.Point> path = walk.stream().map(p -> new MountainRoutes.Point(p, MountainRoutes.Layer.GROUND, Grade.TRAIL)).toList();
             Edge edge = new Edge(root.node(), padNode, Grade.TRAIL, new MountainPeaks.Coarse(walk, proposal.cost()));
-            List<MountainWorks.Run> connector = MountainRoadworks.paving(this.view, List.of(new MountainRoutes.Route(edge, path, proposal.cost())), this.materials, Set.of(), 0);
+            List<MountainWorks.Run> connector = MountainRoadworks.paving(this.view, List.of(new MountainRoutes.Route(edge, path, proposal.cost())), this.materials, LongSet.of(), 0);
             // The seed tread already belongs to an older apron; the new path ends flush with it.
             BlockPos start = walk.getFirst();
             LongOpenHashSet newFloor = new LongOpenHashSet();
@@ -365,53 +318,6 @@ final class MountainPeakCourts {
         return cost;
     }
 
-    /**
-     * Reuse summed occupancy for every proposal in this pass. The chosen site is reserved only after scoring.
-     */
-    private final class RoomIndex {
-        private final int x0, z0, stride;
-        private final int[] hard, paved;
-
-        RoomIndex(BlockPos center, int radius) {
-            this.x0 = center.getX() - radius;
-            this.z0 = center.getZ() - radius;
-            this.stride = radius * 2 + 2;
-            this.hard = new int[this.stride * this.stride];
-            this.paved = new int[this.hard.length];
-            for (int z = 1; z < this.stride; z++) {
-                int blocked = 0, floorsInRow = 0;
-                for (int x = 1; x < this.stride; x++) {
-                    long col = ChunkPos.pack(this.x0 + x - 1, this.z0 + z - 1);
-                    if (MountainPeakCourts.this.buildings.contains(col) || MountainPeakCourts.this.publicRoads.contains(col))
-                        blocked++;
-                    if (MountainPeakCourts.this.floors.containsKey(col)) floorsInRow++;
-                    int i = z * this.stride + x;
-                    this.hard[i] = this.hard[i - this.stride] + blocked;
-                    this.paved[i] = this.paved[i - this.stride] + floorsInRow;
-                }
-            }
-        }
-
-        boolean clear(BoundingBox box, int dx, int dz) {
-            int x = box.minX() + dx - this.x0, z = box.minZ() + dz - this.z0;
-            int right = box.maxX() + dx - this.x0 + 1, far = box.maxZ() + dz - this.z0 + 1;
-            return this.empty(this.hard, x - 2, z - 2, right + 2, far + 2) && this.empty(this.paved, x, z, right, far);
-        }
-
-        boolean pavedRimClear(BoundingBox box, int rim) {
-            return this.empty(this.paved, box.minX() - this.x0 - rim, box.minZ() - this.z0 - rim,
-                    box.maxX() - this.x0 + 1 + rim, box.maxZ() - this.z0 + 1 + rim);
-        }
-
-        private boolean empty(int[] sums, int x, int z, int right, int far) {
-            int near = z * this.stride, end = far * this.stride;
-            return sums[end + right] - sums[end + x] == sums[near + right] - sums[near + x];
-        }
-    }
-
-    private record Tread(int ground, int fixed) {
-    }
-
     private static final Tread BLOCKED = new Tread(0, 0);
 
     private Tread tread(int x, int z, boolean fallback) {
@@ -425,8 +331,7 @@ final class MountainPeakCourts {
         // Match the road compiler's winning tread. Never use an overpass as a shortcut.
         List<CrossSection> lanes = this.roadSections.get(key);
         if (lanes.stream().anyMatch(l -> l.point().layer() != MountainRoutes.Layer.GROUND)) return BLOCKED;
-        CrossSection lane = lanes.stream().min(Comparator.comparingInt(CrossSection::distance)
-                .thenComparing(l -> l.point().grade()).thenComparingInt(l -> l.point().pos().getY())).orElseThrow();
+        CrossSection lane = lanes.stream().min(Comparator.comparingInt(CrossSection::distance).thenComparing(l -> l.point().grade()).thenComparingInt(l -> l.point().pos().getY())).orElseThrow();
         return new Tread(ground, lane.point().pos().getY());
     }
 
@@ -448,8 +353,7 @@ final class MountainPeakCourts {
         boolean[] settled = new boolean[treads.length];
         BlockPos center = root.node().pos();
         int prominence = center.getY() - this.view.sample(center.getX(), center.getZ());
-        boolean hillside = !fallback && root.node().type() == Type.PEAK && prominence > 0
-                && this.view.mountainSite(center.getX(), center.getZ());
+        boolean hillside = !fallback && root.node().type() == Type.PEAK && prominence > 0 && this.view.mountainSite(center.getX(), center.getZ());
         while (!queue.isEmpty()) {
             Label next = queue.remove();
             if (next.cost() > (fallback ? radius + 50 : 75)) break;
@@ -512,5 +416,89 @@ final class MountainPeakCourts {
 
     private static boolean inside(BoundingBox b, int x, int z) {
         return x >= b.minX() && x <= b.maxX() && z >= b.minZ() && z <= b.maxZ();
+    }
+
+    private record Label(BlockPos pos, double cost, Label from) {
+    }
+
+    private record Candidate(Footprint footprint, Label stop, double cost, int order) implements Comparable<Candidate> {
+        @Override
+        public int compareTo(Candidate other) {
+            int comparison = Double.compare(this.cost, other.cost);
+            return comparison == 0 ? Integer.compare(this.order, other.order) : comparison;
+        }
+    }
+
+    /**
+     * Rotated offsets relative to a candidate landing. Allocate world geometry only for shortlisted plots.
+     */
+    private record Footprint(Model model, Direction front, Rotation rotation, BlockPos origin, BoundingBox box,
+                             BlockPos center) {
+        static Footprint of(Model model, Direction front) {
+            BlockPos size = model.size();
+            Rotation rotation = MountainEarthworks.rotation(front);
+            BlockPos door = BlockPos.ZERO.relative(front.getOpposite(), 2);
+            BlockPos origin = door.subtract(new BlockPos(size.getX() / 2, 2, size.getZ() - 1).rotate(rotation));
+            BoundingBox box = BoundingBox.fromCorners(origin, origin.offset(new BlockPos(size.getX() - 1, size.getY() - 1, size.getZ() - 1).rotate(rotation)));
+            return new Footprint(model, front, rotation, origin, box, box.getCenter());
+        }
+
+        Building at(BlockPos landing) {
+            BoundingBox bounds = this.box.moved(landing.getX(), landing.getY(), landing.getZ());
+            return new Building(this.model.id(), landing.offset(this.origin), this.rotation, bounds, landing.relative(this.front.getOpposite(), 2), landing, this.front, null);
+        }
+    }
+
+    private record Model(Identifier id, BlockPos size, int variant) {
+    }
+
+    record Result(long volume) {
+    }
+
+    /**
+     * Reuse summed occupancy for every proposal in this pass. The chosen site is reserved only after scoring.
+     */
+    private final class RoomIndex {
+        private final int x0, z0, stride;
+        private final int[] hard, paved;
+
+        RoomIndex(BlockPos center, int radius) {
+            this.x0 = center.getX() - radius;
+            this.z0 = center.getZ() - radius;
+            this.stride = radius * 2 + 2;
+            this.hard = new int[this.stride * this.stride];
+            this.paved = new int[this.hard.length];
+            for (int z = 1; z < this.stride; z++) {
+                int blocked = 0, floorsInRow = 0;
+                for (int x = 1; x < this.stride; x++) {
+                    long col = ChunkPos.pack(this.x0 + x - 1, this.z0 + z - 1);
+                    if (MountainPeakCourts.this.buildings.contains(col) || MountainPeakCourts.this.publicRoads.contains(col))
+                        blocked++;
+                    if (MountainPeakCourts.this.floors.containsKey(col)) floorsInRow++;
+                    int i = z * this.stride + x;
+                    this.hard[i] = this.hard[i - this.stride] + blocked;
+                    this.paved[i] = this.paved[i - this.stride] + floorsInRow;
+                }
+            }
+        }
+
+        boolean clear(BoundingBox box, int dx, int dz) {
+            int x = box.minX() + dx - this.x0, z = box.minZ() + dz - this.z0;
+            int right = box.maxX() + dx - this.x0 + 1, far = box.maxZ() + dz - this.z0 + 1;
+            return this.empty(this.hard, x - 2, z - 2, right + 2, far + 2) && this.empty(this.paved, x, z, right, far);
+        }
+
+        boolean pavedRimClear(BoundingBox box, int rim) {
+            return this.empty(this.paved, box.minX() - this.x0 - rim, box.minZ() - this.z0 - rim,
+                    box.maxX() - this.x0 + 1 + rim, box.maxZ() - this.z0 + 1 + rim);
+        }
+
+        private boolean empty(int[] sums, int x, int z, int right, int far) {
+            int near = z * this.stride, end = far * this.stride;
+            return sums[end + right] - sums[end + x] == sums[near + right] - sums[near + x];
+        }
+    }
+
+    private record Tread(int ground, int fixed) {
     }
 }

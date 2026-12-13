@@ -10,8 +10,10 @@ import org.jspecify.annotations.NonNull;
 
 public record AtlasLoadingS2CPayload(ContinentId id, boolean loading) implements CustomPacketPayload {
     public static final Type<AtlasLoadingS2CPayload> TYPE = new Type<>(Sect.id("atlas_loading"));
-    public static final StreamCodec<ByteBuf, AtlasLoadingS2CPayload> STREAM = StreamCodec.composite(
-            ContinentId.STREAM, AtlasLoadingS2CPayload::id, ByteBufCodecs.BOOL, AtlasLoadingS2CPayload::loading, AtlasLoadingS2CPayload::new);
+    public static final StreamCodec<ByteBuf, AtlasLoadingS2CPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasLoadingS2CPayload::id,
+            ByteBufCodecs.BOOL, AtlasLoadingS2CPayload::loading,
+            AtlasLoadingS2CPayload::new);
 
     @Override
     public @NonNull Type<AtlasLoadingS2CPayload> type() {

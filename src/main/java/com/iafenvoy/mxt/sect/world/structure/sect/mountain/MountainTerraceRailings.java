@@ -1,8 +1,8 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.MountainTemplates;
-
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
 import com.voxelutopia.ultramarine.world.block.RailingBlock;
+import it.unimi.dsi.fastutil.longs.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,28 +24,18 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks.
  * Budgeted perimeter candidates, finished only after the structure pieces have been placed.
  */
 public final class MountainTerraceRailings {
-    private record Edge(int minX, int maxX, int minZ, int maxZ) {
-        Direction outward(int x, int z) {
-            boolean onX = x == this.minX || x == this.maxX, onZ = z == this.minZ || z == this.maxZ;
-            if (onX == onZ) return null; // Leave the original corner as a return into the connecting side.
-            return onX ? (x == this.minX ? Direction.WEST : Direction.EAST) : (z == this.minZ ? Direction.NORTH : Direction.SOUTH);
-        }
-    }
-
     private MountainTerraceRailings() {
     }
 
     static int rim(MountainFacilities.Kind kind, MountainEarthworks.Building building) {
-        if (building == null || kind != null || MountainTemplates.set("gate").contains(building.id()))
+        if (building == null || kind != null || SectTemplates.set("gate").contains(building.id()))
             return 0;
-        return MountainTemplates.set("great_hall").contains(building.id()) ? 3 : 2;
+        return SectTemplates.set("great_hall").contains(building.id()) ? 3 : 2;
     }
 
-    static long add(List<MountainEarthworks.Site> sites, Set<Long> occupiedRoads, List<MountainWorks.Run> retaining, long budget) {
-        HashSet<Long> entrances = new HashSet<>(occupiedRoads);
-        HashSet<Long> rails = new HashSet<>();
-        HashSet<Long> occupied = new HashSet<>();
-        HashMap<Long, MountainWorks.Run> walls = new HashMap<>();
+    static long add(List<MountainEarthworks.Site> sites, LongSet occupiedRoads, List<MountainWorks.Run> retaining, long budget) {
+        LongSet entrances = new LongOpenHashSet(occupiedRoads), rails = new LongOpenHashSet(), occupied = new LongOpenHashSet();
+        Long2ObjectMap<MountainWorks.Run> walls = new Long2ObjectOpenHashMap<>();
         retaining.forEach(run -> walls.put(ChunkPos.pack(run.x(), run.z()), run));
         for (MountainEarthworks.Site site : sites) {
             for (MountainWorks.Run run : site.runs()) {
@@ -53,18 +43,16 @@ public final class MountainTerraceRailings {
                 occupied.add(col);
                 if (run.material() == PAVING || run.material() == PATH) entrances.add(col);
             }
-            for (BlockPos tread : site.localApproach()) {
+            for (BlockPos tread : site.localApproach())
                 for (int dx = -1; dx <= 1; dx++)
                     for (int dz = -1; dz <= 1; dz++)
                         entrances.add(ChunkPos.pack(tread.getX() + dx, tread.getZ() + dz));
-            }
         }
-        BlockState railing = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("ultramarine", "white_marble_railing"))
-                .orElse(Blocks.DARK_OAK_FENCE).defaultBlockState();
+        //FIXME::
+        BlockState railing = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("ultramarine", "white_marble_railing")).orElse(Blocks.DARK_OAK_FENCE).defaultBlockState();
         // The rotated template envelopes also protect walls in a different district or chunk,
         // whose blocks may not have been placed when this district runs its finishing pass.
-        List<BoundingBox> buildings = sites.stream().map(MountainEarthworks.Site::building).filter(Objects::nonNull)
-                .map(MountainEarthworks.Building::bounds).toList();
+        List<BoundingBox> buildings = sites.stream().map(MountainEarthworks.Site::building).filter(Objects::nonNull).map(MountainEarthworks.Building::bounds).toList();
         long used = 0;
         for (int i = 0; i < sites.size(); i++) {
             MountainEarthworks.Site site = sites.get(i);
@@ -74,7 +62,7 @@ public final class MountainTerraceRailings {
             int minX = box.minX() - rim, maxX = box.maxX() + rim, minZ = box.minZ() - rim, maxZ = box.maxZ() + rim;
             int y = site.building().door().getY() + 1;
             Edge edge = new Edge(minX, maxX, minZ, maxZ);
-            LinkedHashSet<Long> line = new LinkedHashSet<>();
+            LongSet line = new LongLinkedOpenHashSet();
             for (MountainWorks.Run run : site.runs()) {
                 if (run.material() != COURTYARD || (run.x() != minX && run.x() != maxX && run.z() != minZ && run.z() != maxZ))
                     continue;
@@ -84,8 +72,8 @@ public final class MountainTerraceRailings {
                         && !nextToTemplate(buildings, run.x(), y, run.z())) line.add(column);
             }
             if (line.size() > budget - used) continue;
-            ArrayList<MountainWorks.Run> runs = new ArrayList<>(site.runs());
-            LinkedHashSet<Long> shiftedLine = new LinkedHashSet<>(line);
+            List<MountainWorks.Run> runs = new LinkedList<>(site.runs());
+            LongSet shiftedLine = new LongLinkedOpenHashSet();
             List<MountainWorks.Run> caps = extend(edge, line, shiftedLine, walls, entrances, occupied, rails, buildings, y);
             if ((long) shiftedLine.size() + caps.size() <= budget - used) {
                 line = shiftedLine;
@@ -99,14 +87,12 @@ public final class MountainTerraceRailings {
                 int x = p.x(), z = p.z();
                 boolean north = line.contains(ChunkPos.pack(x, z - 1)), south = line.contains(ChunkPos.pack(x, z + 1));
                 boolean west = line.contains(ChunkPos.pack(x - 1, z)), east = line.contains(ChunkPos.pack(x + 1, z));
-                BlockState state = railing.setValue(BlockStateProperties.NORTH, north).setValue(BlockStateProperties.SOUTH, south)
-                        .setValue(BlockStateProperties.WEST, west).setValue(BlockStateProperties.EAST, east);
+                BlockState state = railing.setValue(BlockStateProperties.NORTH, north).setValue(BlockStateProperties.SOUTH, south).setValue(BlockStateProperties.WEST, west).setValue(BlockStateProperties.EAST, east);
                 if (state.getBlock() instanceof RailingBlock) {
                     boolean alongX = west && east && !north && !south;
                     boolean alongZ = north && south && !west && !east;
                     boolean spacedPost = (alongX && (x - minX) % 4 == 0) || (alongZ && (z - minZ) % 4 == 0);
-                    state = state.setValue(RailingBlock.UP, !alongX && !alongZ || spacedPost)
-                            .setValue(RailingBlock.POLE_LOCKED, spacedPost);
+                    state = state.setValue(RailingBlock.UP, !alongX && !alongZ || spacedPost).setValue(RailingBlock.POLE_LOCKED, spacedPost);
                 }
                 runs.add(new MountainWorks.Run(x, z, y, y, COURTYARD_RAIL, state));
             }
@@ -118,10 +104,8 @@ public final class MountainTerraceRailings {
         return used;
     }
 
-    private static List<MountainWorks.Run> extend(Edge edge, Set<Long> original, Set<Long> shifted,
-                                                  Map<Long, MountainWorks.Run> walls, Set<Long> entrances, Set<Long> occupied,
-                                                  Set<Long> rails, List<BoundingBox> buildings, int y) {
-        LinkedHashMap<Long, Direction> offsets = new LinkedHashMap<>();
+    private static List<MountainWorks.Run> extend(Edge edge, LongSet original, LongSet shifted, Long2ObjectMap<MountainWorks.Run> walls, LongSet entrances, LongSet occupied, LongSet rails, List<BoundingBox> buildings, int y) {
+        Long2ObjectMap<Direction> offsets = new Long2ObjectLinkedOpenHashMap<>();
         for (long col : original) {
             ChunkPos p = ChunkPos.unpack(col);
             Direction outward = edge.outward(p.x(), p.z());
@@ -135,12 +119,11 @@ public final class MountainTerraceRailings {
                     || nextToTemplate(buildings, x, y, z) || touchesWall(walls, x, y, z)) continue;
             offsets.put(col, outward);
         }
-        ArrayList<MountainWorks.Run> caps = new ArrayList<>();
-        for (Map.Entry<Long, Direction> entry : offsets.entrySet()) {
-            long col = entry.getKey();
+        List<MountainWorks.Run> caps = new LinkedList<>();
+        for (Long2ObjectMap.Entry<Direction> entry : offsets.long2ObjectEntrySet()) {
+            long col = entry.getLongKey();
             ChunkPos p = ChunkPos.unpack(col);
-            Direction outward = entry.getValue();
-            Direction along = outward.getClockWise();
+            Direction outward = entry.getValue(), along = outward.getClockWise();
             long previous = ChunkPos.pack(p.x() - along.getStepX(), p.z() - along.getStepZ());
             long next = ChunkPos.pack(p.x() + along.getStepX(), p.z() + along.getStepZ());
             boolean a = offsets.get(previous) == outward, b = offsets.get(next) == outward;
@@ -154,7 +137,7 @@ public final class MountainTerraceRailings {
         return caps;
     }
 
-    private static boolean touchesWall(Map<Long, MountainWorks.Run> walls, int x, int y, int z) {
+    private static boolean touchesWall(Long2ObjectMap<MountainWorks.Run> walls, int x, int y, int z) {
         for (Direction side : Direction.Plane.HORIZONTAL) {
             MountainWorks.Run wall = walls.get(ChunkPos.pack(x + side.getStepX(), z + side.getStepZ()));
             if (wall != null && y >= wall.low() && y <= wall.high()) return true;
@@ -171,17 +154,16 @@ public final class MountainTerraceRailings {
     }
 
     public static void finish(WorldGenLevel level, BoundingBox bounds, PiecesContainer pieces) {
-        LinkedHashMap<BlockPos, BlockState> candidates = new LinkedHashMap<>();
+        Map<BlockPos, BlockState> candidates = new LinkedHashMap<>();
         for (StructurePiece piece : pieces.pieces())
-            if (piece instanceof MountainWorksPiece works && works.getBoundingBox().intersects(bounds)) {
+            if (piece instanceof MountainWorksPiece works && works.getBoundingBox().intersects(bounds))
                 for (MountainWorks.Run run : works.railingCandidates()) {
                     BlockPos pos = new BlockPos(run.x(), run.low(), run.z());
                     if (bounds.isInside(pos) && !level.isOutsideBuildHeight(pos)) candidates.put(pos, run.state());
                 }
-            }
         if (candidates.isEmpty()) return;
         // Snapshot-clearance pass before changing blocks, so the iteration order can't affect connections.
-        HashSet<BlockPos> clear = new HashSet<>();
+        Set<BlockPos> clear = new HashSet<>();
         candidates.forEach((pos, state) -> {
             if (canPlace(level, bounds, candidates, pos, state)) clear.add(pos);
         });
@@ -191,8 +173,7 @@ public final class MountainTerraceRailings {
             boolean south = connects(clear, bounds, pos.south(), state.getValue(BlockStateProperties.SOUTH));
             boolean west = connects(clear, bounds, pos.west(), state.getValue(BlockStateProperties.WEST));
             boolean east = connects(clear, bounds, pos.east(), state.getValue(BlockStateProperties.EAST));
-            BlockState finished = state.setValue(BlockStateProperties.NORTH, north).setValue(BlockStateProperties.SOUTH, south)
-                    .setValue(BlockStateProperties.WEST, west).setValue(BlockStateProperties.EAST, east);
+            BlockState finished = state.setValue(BlockStateProperties.NORTH, north).setValue(BlockStateProperties.SOUTH, south).setValue(BlockStateProperties.WEST, west).setValue(BlockStateProperties.EAST, east);
             if (finished.getBlock() instanceof RailingBlock) {
                 boolean straight = (west && east && !north && !south) || (north && south && !west && !east);
                 finished = finished.setValue(RailingBlock.UP, !straight || finished.getValue(RailingBlock.POLE_LOCKED));
@@ -201,8 +182,7 @@ public final class MountainTerraceRailings {
         });
     }
 
-    private static boolean canPlace(WorldGenLevel level, BoundingBox bounds, Map<BlockPos, BlockState> candidates,
-                                    BlockPos pos, BlockState state) {
+    private static boolean canPlace(WorldGenLevel level, BoundingBox bounds, Map<BlockPos, BlockState> candidates, BlockPos pos, BlockState state) {
         BlockPos below = pos.below();
         if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
         BlockState current = level.getBlockState(pos);
@@ -223,5 +203,13 @@ public final class MountainTerraceRailings {
     private static boolean connects(Set<BlockPos> clear, BoundingBox bounds, BlockPos neighbor, boolean planned) {
         // Across the current chunk boundary, the other chunk may not yet be finished.
         return planned && (!bounds.isInside(neighbor) || clear.contains(neighbor));
+    }
+
+    private record Edge(int minX, int maxX, int minZ, int maxZ) {
+        Direction outward(int x, int z) {
+            boolean onX = x == this.minX || x == this.maxX, onZ = z == this.minZ || z == this.maxZ;
+            if (onX == onZ) return null; // Leave the original corner as a return into the connecting side.
+            return onX ? (x == this.minX ? Direction.WEST : Direction.EAST) : (z == this.minZ ? Direction.NORTH : Direction.SOUTH);
+        }
     }
 }

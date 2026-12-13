@@ -14,9 +14,10 @@ import java.util.List;
 public record AtlasRoadPreviewsS2CPayload(ContinentId id, List<RoadPreview> routes) implements CustomPacketPayload {
     public static final int MAX_ROUTES = 8;
     public static final Type<AtlasRoadPreviewsS2CPayload> TYPE = new Type<>(Sect.id("atlas_road_previews"));
-    public static final StreamCodec<ByteBuf, AtlasRoadPreviewsS2CPayload> STREAM = StreamCodec.composite(
-            ContinentId.STREAM, AtlasRoadPreviewsS2CPayload::id,
-            RoadPreview.STREAM.apply(ByteBufCodecs.list(MAX_ROUTES)), AtlasRoadPreviewsS2CPayload::routes, AtlasRoadPreviewsS2CPayload::new);
+    public static final StreamCodec<ByteBuf, AtlasRoadPreviewsS2CPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasRoadPreviewsS2CPayload::id,
+            RoadPreview.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ROUTES)), AtlasRoadPreviewsS2CPayload::routes,
+            AtlasRoadPreviewsS2CPayload::new);
 
     @Override
     public @NonNull Type<AtlasRoadPreviewsS2CPayload> type() {
@@ -25,7 +26,7 @@ public record AtlasRoadPreviewsS2CPayload(ContinentId id, List<RoadPreview> rout
 
     public record RoadPreview(long county, long destination, List<AtlasRoadSegment> segments,
                               List<AtlasRoadSegment> forecast, List<Long> pavedChunks) {
-        private static final StreamCodec<ByteBuf, RoadPreview> STREAM = StreamCodec.composite(
+        private static final StreamCodec<ByteBuf, RoadPreview> STREAM_CODEC = StreamCodec.composite(
                 ByteBufCodecs.LONG, RoadPreview::county,
                 ByteBufCodecs.LONG, RoadPreview::destination,
                 AtlasRoadSegment.STREAM_CODEC.apply(ByteBufCodecs.list(16384)), RoadPreview::segments,

@@ -173,6 +173,7 @@ public final class SectTeleportCommand {
     }
 
     private static boolean unsafe(ServerPlayer player, BlockState state) {
+        //FIXME::Tag
         return !state.getFluidState().isEmpty() || player.getType().isBlockDangerous(state) || state.is(Blocks.MAGMA_BLOCK)
                 || state.is(Blocks.NETHER_PORTAL) || state.is(Blocks.END_PORTAL) || state.is(Blocks.END_GATEWAY);
     }

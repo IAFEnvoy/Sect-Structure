@@ -11,17 +11,12 @@ import org.jspecify.annotations.NonNull;
 
 public record AtlasEditC2SPayload(ContinentId id, int x, int z, String label) implements CustomPacketPayload {
     public static final Type<AtlasEditC2SPayload> TYPE = new Type<>(Sect.id("atlas_edit"));
-    public static final StreamCodec<ByteBuf, AtlasEditC2SPayload> STREAM =
-            StreamCodec.composite(
-                    ContinentId.STREAM,
-                    AtlasEditC2SPayload::id,
-                    ByteBufCodecs.INT,
-                    AtlasEditC2SPayload::x,
-                    ByteBufCodecs.INT,
-                    AtlasEditC2SPayload::z,
-                    ByteBufCodecs.stringUtf8(AtlasMarker.LABEL_LIMIT),
-                    AtlasEditC2SPayload::label,
-                    AtlasEditC2SPayload::new);
+    public static final StreamCodec<ByteBuf, AtlasEditC2SPayload> STREAM_CODEC = StreamCodec.composite(
+            ContinentId.STREAM_CODEC, AtlasEditC2SPayload::id,
+            ByteBufCodecs.INT, AtlasEditC2SPayload::x,
+            ByteBufCodecs.INT, AtlasEditC2SPayload::z,
+            ByteBufCodecs.stringUtf8(AtlasMarker.LABEL_LIMIT), AtlasEditC2SPayload::label,
+            AtlasEditC2SPayload::new);
 
     @Override
     public @NonNull Type<AtlasEditC2SPayload> type() {

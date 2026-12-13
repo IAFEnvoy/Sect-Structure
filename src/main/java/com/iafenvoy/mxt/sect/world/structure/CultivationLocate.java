@@ -52,25 +52,6 @@ public final class CultivationLocate {
     private static final Identifier COUNTY = Sect.id("county");
     private static final int LOCATE_MARGIN = 32;
     private static final Set<Identifier> CAMPUSES = Set.of(Tier.LARGE.structure(), Tier.ENORMOUS.structure());
-
-    private record Target(Holder<Structure> structure, Identifier id, RandomSpreadStructurePlacement placement,
-                          int spacing) {
-        boolean county() {
-            return COUNTY.equals(this.id);
-        }
-    }
-
-    private record Candidate(Target target, ChunkPos root, BlockPos position,
-                             double distanceSqr) implements Comparable<Candidate> {
-        @Override
-        public int compareTo(Candidate other) {
-            int order = Double.compare(this.distanceSqr, other.distanceSqr);
-            if (order != 0) return order;
-            order = Long.compare(this.root.pack(), other.root.pack());
-            return order != 0 ? order : this.target.id().compareTo(other.target.id());
-        }
-    }
-
     private final CultivationSettlements settlements;
     private final ChunkGeneratorStructureState state;
     private final CultivationRealmPlan geography;
@@ -187,8 +168,7 @@ public final class CultivationLocate {
     }
 
     private static int gateReach(Target target) {
-        return target.structure().value() instanceof LargeSectStructure campus
-                ? (int) Math.ceil(Math.sqrt(2) * (campus.campusReach() + 16)) : 0;
+        return target.structure().value() instanceof LargeSectStructure campus ? (int) Math.ceil(Math.sqrt(2) * (campus.campusReach() + 16)) : 0;
     }
 
     public static double distanceSqr(BlockPos origin, BlockPos position) {
@@ -230,8 +210,7 @@ public final class CultivationLocate {
         for (StructureStart start : chunk.getAllStarts().values()) {
             if (!start.isValid()) continue;
             Identifier id = registry.getKey(start.getStructure());
-            if (start.getStructure() instanceof LargeSectStructure campus && campus.isPrimary()
-                    && start.getPieces().getFirst() instanceof MountainWorksPiece piece && piece.hasCampusGate())
+            if (start.getStructure() instanceof LargeSectStructure campus && campus.isPrimary() && start.getPieces().getFirst() instanceof MountainWorksPiece piece && piece.hasCampusGate())
                 this.gates.put(chunk.getPos(), piece.getLocatorPosition());
             if (id != null) starts.add(id);
         }
@@ -266,5 +245,23 @@ public final class CultivationLocate {
             }
         });
         return Set.copyOf(starts);
+    }
+
+    private record Target(Holder<Structure> structure, Identifier id, RandomSpreadStructurePlacement placement,
+                          int spacing) {
+        boolean county() {
+            return COUNTY.equals(this.id);
+        }
+    }
+
+    private record Candidate(Target target, ChunkPos root, BlockPos position,
+                             double distanceSqr) implements Comparable<Candidate> {
+        @Override
+        public int compareTo(Candidate other) {
+            int order = Double.compare(this.distanceSqr, other.distanceSqr);
+            if (order != 0) return order;
+            order = Long.compare(this.root.pack(), other.root.pack());
+            return order != 0 ? order : this.target.id().compareTo(other.target.id());
+        }
     }
 }

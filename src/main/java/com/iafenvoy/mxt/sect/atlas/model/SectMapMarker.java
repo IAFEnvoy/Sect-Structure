@@ -23,7 +23,7 @@ public record SectMapMarker(BlockPos position, Kind kind, String name, Optional<
             Identifier.CODEC.optionalFieldOf("peak_id").forGetter(SectMapMarker::peakId)
     ).apply(i, SectMapMarker::new));
     public static final Codec<List<SectMapMarker>> LIST_CODEC = CODEC.listOf(0, LIMIT);
-    public static final StreamCodec<ByteBuf, List<SectMapMarker>> LIST_STREAM = StreamCodec.composite(
+    public static final StreamCodec<ByteBuf, List<SectMapMarker>> LIST_STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC, SectMapMarker::position,
             ByteBufCodecs.idMapper(i -> Kind.values()[i], Kind::ordinal), SectMapMarker::kind,
             ByteBufCodecs.stringUtf8(128), SectMapMarker::name,
@@ -35,6 +35,7 @@ public record SectMapMarker(BlockPos position, Kind kind, String name, Optional<
         this(position, kind, name, Optional.empty());
     }
 
+    //FIXME::Extensible
     public enum Kind implements StringRepresentable {
         GATE, HALL, ANCESTRAL, GARDEN, STEWARD, DINING,
         ALCHEMY, SWORD, SCRIPTURE, MEDITATION, HERBALISM, LANDMARK, COURT, ARENA;

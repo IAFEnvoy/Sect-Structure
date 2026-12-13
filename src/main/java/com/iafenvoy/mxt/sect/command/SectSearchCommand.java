@@ -34,20 +34,6 @@ public final class SectSearchCommand {
     private static final SimpleCommandExceptionType NO_CONTINENT = error("no_continent");
     private static final SimpleCommandExceptionType EMPTY_QUERY = error("empty_query");
 
-    private record Match(AtlasName name, int x, int z, boolean planned, double distance) implements Comparable<Match> {
-        Match(AtlasName name, int x, int z, boolean planned, Vec3 origin) {
-            this(name, x, z, planned, Math.hypot(x - origin.x, z - origin.z));
-        }
-
-        @Override
-        public int compareTo(Match other) {
-            int order = Double.compare(this.distance, other.distance);
-            if (order != 0) return order;
-            order = Integer.compare(this.x, other.x);
-            return order != 0 ? order : Integer.compare(this.z, other.z);
-        }
-    }
-
     private SectSearchCommand() {
     }
 
@@ -68,9 +54,7 @@ public final class SectSearchCommand {
         BlockPos position = BlockPos.containing(origin);
         AtlasNaming naming = AtlasNaming.get(level);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(level);
-        Stream<Match> matches = plan.nearbySites(position.getX(), position.getZ()).stream()
-                .map(site -> new Match(naming.continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan),
-                        (int) site.centerX(), (int) site.centerZ(), false, origin));
+        Stream<Match> matches = plan.nearbySites(position.getX(), position.getZ()).stream().map(site -> new Match(naming.continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan), (int) site.centerX(), (int) site.centerZ(), false, origin));
         return report(source, query, matches);
     }
 
@@ -100,10 +84,8 @@ public final class SectSearchCommand {
     private static int report(CommandSourceStack source, String query, Stream<Match> matches) {
         ServerPlayer player = source.getPlayer();
         String language = player == null ? AtlasName.DEFAULT_LANGUAGE : player.clientInformation().language();
-        List<Match> results = matches
-                .filter(match -> match.name.translations().values().stream().anyMatch(name -> normalize(name).contains(query)))
-                .sorted()
-                .limit(RESULT_LIMIT).toList();
+        List<Match> results = matches.filter(match -> match.name.translations().values().stream().anyMatch(name -> normalize(name).contains(query)))
+                .sorted().limit(RESULT_LIMIT).toList();
         if (results.isEmpty()) source.sendFailure(text("not_found", query));
         for (Match match : results) {
             MutableComponent coordinates = ComponentUtils.wrapInSquareBrackets(Component.translatable("chat.coordinates", match.x, "~", match.z))
@@ -133,5 +115,19 @@ public final class SectSearchCommand {
 
     private static Component text(String key, Object... args) {
         return Component.translatable("commands.sect.search." + key, args);
+    }
+
+    private record Match(AtlasName name, int x, int z, boolean planned, double distance) implements Comparable<Match> {
+        Match(AtlasName name, int x, int z, boolean planned, Vec3 origin) {
+            this(name, x, z, planned, Math.hypot(x - origin.x, z - origin.z));
+        }
+
+        @Override
+        public int compareTo(Match other) {
+            int order = Double.compare(this.distance, other.distance);
+            if (order != 0) return order;
+            order = Integer.compare(this.x, other.x);
+            return order != 0 ? order : Integer.compare(this.z, other.z);
+        }
     }
 }

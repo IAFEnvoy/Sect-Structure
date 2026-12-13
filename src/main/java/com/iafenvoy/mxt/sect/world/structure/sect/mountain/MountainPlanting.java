@@ -21,10 +21,7 @@ import java.util.function.Predicate;
 record MountainPlanting(BlockPos column, Kind kind) {
     private static final int MARGIN = 4;
 
-    enum Kind {SPRUCE, OAK, BAMBOO}
-
-    static List<MountainPlanting> plan(MountainShape terrain, Set<BlockPos> roads, BlockPos origin, long seed,
-                                       Predicate<BlockPos> snowy, int limit) {
+    static List<MountainPlanting> plan(MountainShape terrain, Set<BlockPos> roads, BlockPos origin, long seed, Predicate<BlockPos> snowy, int limit) {
         Set<BlockPos> roadColumns = new HashSet<>();
         for (BlockPos road : roads) roadColumns.add(road.atY(0));
         Map<ChunkPos, BlockPos> options = new HashMap<>();
@@ -42,9 +39,9 @@ record MountainPlanting(BlockPos column, Kind kind) {
                 options.put(chunk, position);
             }
         }
-        ArrayList<BlockPos> ordered = new ArrayList<>(options.values());
+        List<BlockPos> ordered = new ArrayList<>(options.values());
         ordered.sort(Comparator.comparingLong(p -> HashCommon.murmurHash3(seed ^ p.asLong())));
-        ArrayList<MountainPlanting> result = new ArrayList<>();
+        List<MountainPlanting> result = new ArrayList<>();
         for (BlockPos p : ordered) {
             int x = p.getX(), z = p.getZ();
             if (result.stream().anyMatch(plant -> plant.column().distSqr(p) < 22 * 22)
@@ -92,8 +89,7 @@ record MountainPlanting(BlockPos column, Kind kind) {
         for (int y = 0; y < height + 1; y++)
             if (!replaceable(level, base.above(y))) return;
         boolean spruce = this.kind == Kind.SPRUCE;
-        BlockState leaves = (spruce ? Blocks.SPRUCE_LEAVES : Blocks.OAK_LEAVES)
-                .defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
+        BlockState leaves = (spruce ? Blocks.SPRUCE_LEAVES : Blocks.OAK_LEAVES).defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
         for (int layer = spruce ? 2 : height - 2; layer <= height; layer++) {
             int radius = spruce ? (height - layer + 1) / 2 : layer == height ? 1 : 2;
             for (int dx = -radius; dx <= radius; dx++)
@@ -115,9 +111,7 @@ record MountainPlanting(BlockPos column, Kind kind) {
             for (int y = 0; y < length; y++) {
                 BlockPos pos = stalk.above(y);
                 if (!replaceable(level, pos)) break;
-                level.setBlock(pos, Blocks.BAMBOO.defaultBlockState()
-                        .setValue(BambooStalkBlock.LEAVES, y == length - 1 ? BambooLeaves.LARGE
-                                : y == length - 2 ? BambooLeaves.SMALL : BambooLeaves.NONE), 2);
+                level.setBlock(pos, Blocks.BAMBOO.defaultBlockState().setValue(BambooStalkBlock.LEAVES, y == length - 1 ? BambooLeaves.LARGE : y == length - 2 ? BambooLeaves.SMALL : BambooLeaves.NONE), 2);
             }
         }
     }
@@ -125,4 +119,6 @@ record MountainPlanting(BlockPos column, Kind kind) {
     private static boolean replaceable(WorldGenLevel level, BlockPos pos) {
         return level.getFluidState(pos).isEmpty() && level.getBlockState(pos).canBeReplaced();
     }
+
+    enum Kind {SPRUCE, OAK, BAMBOO}
 }

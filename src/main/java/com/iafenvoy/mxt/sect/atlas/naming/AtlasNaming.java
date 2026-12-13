@@ -7,6 +7,7 @@ import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Title;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
@@ -24,9 +25,9 @@ import java.util.*;
  */
 public final class AtlasNaming {
     private static final Cache<MinecraftServer, AtlasNaming> SERVERS = CacheBuilder.newBuilder().weakKeys().build();
+    private final Cache<ContinentId, AtlasName> continents = CacheBuilder.newBuilder().maximumSize(2048).build();
     private final ResourceManager resources;
     private final AtlasNameRules rules;
-    private final Cache<ContinentId, AtlasName> continents = CacheBuilder.newBuilder().maximumSize(2048).build();
 
     private AtlasNaming(ResourceManager resources, AtlasNameRules rules) {
         this.resources = resources;
@@ -52,14 +53,14 @@ public final class AtlasNaming {
     }
 
     private static AtlasNameRules read(ServerLevel level, ResourceManager resources) {
-        Registry<Pool> pools = level.registryAccess().lookupOrThrow(Pool.REGISTRY);
+        Registry<Pool> pools = level.registryAccess().lookupOrThrow(SectResourceKeys.ATLAS_NAME_POOL);
         Pool continent = readPool(pools, "continent");
         AtlasNameRules.Domains domains = new AtlasNameRules.Domains(readPool(pools, "domains/temperate"), readPool(pools, "domains/frozen"), readPool(pools, "domains/desert"), readPool(pools, "domains/forbidden"));
         return new AtlasNameRules(continent, domains, readPool(pools, "sects"), readPool(pools, "counties"), readPool(pools, "villages"), AtlasTranslations.read(resources));
     }
 
     public static Pool readPool(Registry<Pool> registry, String name) {
-        TagKey<Pool> tag = TagKey.create(Pool.REGISTRY, Sect.id(name));
+        TagKey<Pool> tag = TagKey.create(SectResourceKeys.ATLAS_NAME_POOL, Sect.id(name));
         Set<Identifier> prefixes = new LinkedHashSet<>(), roots = new LinkedHashSet<>();
         Map<Identifier, Title> suffixes = new LinkedHashMap<>();
         for (Holder<Pool> entry : registry.getOrThrow(tag)) {
@@ -79,9 +80,7 @@ public final class AtlasNaming {
      * Reads one concrete atlas vocabulary entry rather than a contribution tag.
      */
     public static Pool readPoolEntry(Registry<Pool> registry, String name) {
-        ResourceKey<Pool> key = ResourceKey.create(Pool.REGISTRY, Sect.id(name));
-        return registry.get(key)
-                .orElseThrow(() -> new IllegalStateException("Missing atlas name pool " + name))
-                .value();
+        ResourceKey<Pool> key = ResourceKey.create(SectResourceKeys.ATLAS_NAME_POOL, Sect.id(name));
+        return registry.get(key).orElseThrow(() -> new IllegalStateException("Missing atlas name pool " + name)).value();
     }
 }

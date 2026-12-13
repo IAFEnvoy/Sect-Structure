@@ -1,7 +1,9 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
+import it.unimi.dsi.fastutil.longs.*;
+import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
@@ -25,28 +27,6 @@ public final class MountainRoadworks {
     private static final int HEADROOM = 3, PIER_SPACING = 6, MAX_INFILL_GRADE = 2;
     private static final Direction[] GAP_AXES = {Direction.EAST, Direction.SOUTH};
 
-    public record Plan(List<Route> routes, List<MountainWorks.Run> runs, Set<Node> unserved, long volume,
-                       List<BlockPos> plazas) {
-    }
-
-    private record Lane(Route route, Point point, int step, int offset) {
-        int y() {
-            return this.point.pos().getY();
-        }
-
-        Layer layer() {
-            return this.point.layer();
-        }
-
-        boolean center() {
-            return this.offset == 0;
-        }
-    }
-
-    private static final class Slope {
-        int down, up, centerDown;
-    }
-
     private MountainRoadworks() {
     }
 
@@ -54,7 +34,7 @@ public final class MountainRoadworks {
         if (!earth.complete() || !earth.network().completeSpine()) return Optional.empty();
         long left = budget - earth.roadsReserved();
         if (left < 0) return Optional.empty();
-        HashSet<Long> protectedSites = new HashSet<>();
+        LongSet protectedSites = new LongOpenHashSet();
         for (MountainEarthworks.Site site : earth.sites()) {
             for (MountainWorks.Run run : site.runs()) protectedSites.add(ChunkPos.pack(run.x(), run.z()));
             if (site.building() == null) continue;
@@ -64,13 +44,13 @@ public final class MountainRoadworks {
                     protectedSites.add(ChunkPos.pack(x, z));
         }
         for (MountainWorks.Run run : earth.humps()) protectedSites.add(ChunkPos.pack(run.x(), run.z()));
-        LinkedHashSet<Node> omitted = new LinkedHashSet<>(earth.omitted());
-        ArrayList<Route> candidates = new ArrayList<>(earth.network().routes());
+        Set<Node> omitted = new LinkedHashSet<>(earth.omitted());
+        List<Route> candidates = new ArrayList<>(earth.network().routes());
         while (true) {
             List<Route> routes = connected(candidates, earth.network().facilities(), omitted);
             MountainRoutes.Plan network = earth.network();
             Network topology = network.facilities().topology();
-            ArrayList<BlockPos> squares = new ArrayList<>();
+            List<BlockPos> squares = new ArrayList<>();
             List<MountainWorks.Run> operations = paving(view, routes, materials, protectedSites, left, topology.plains(), squares);
             long volume = MountainWorks.volume(operations);
             if (!squares.isEmpty() && volume > left) {
@@ -79,12 +59,12 @@ public final class MountainRoadworks {
                 volume = MountainWorks.volume(operations);
             }
             if (volume <= left) {
-                LinkedHashSet<Node> unserved = new LinkedHashSet<>(omitted);
-                HashSet<Node> served = new HashSet<>();
+                Set<Node> unserved = new LinkedHashSet<>(omitted);
+                Set<Node> served = new HashSet<>();
                 for (Route r : routes) if (r.edge().a().type() != Type.POI) served.add(r.edge().b());
                 for (MountainEarthworks.Site site : earth.sites())
                     if (site.node().type() == Type.POI && !served.contains(site.node())) unserved.add(site.node());
-                ArrayList<MountainWorks.Run> lit = new ArrayList<>(operations);
+                List<MountainWorks.Run> lit = new ArrayList<>(operations);
                 lights(view, lit, protectedSites, materials.road().value(), left - volume);
                 return Optional.of(new Plan(routes, List.copyOf(lit), Set.copyOf(unserved), MountainWorks.volume(lit), List.copyOf(squares)));
             }
@@ -95,10 +75,10 @@ public final class MountainRoadworks {
     }
 
     private static List<Route> connected(List<Route> candidates, MountainFacilities.Plan facilities, Set<Node> omitted) {
-        HashMap<Edge, Route> routeByEdge = new HashMap<>();
+        Map<Edge, Route> routeByEdge = new HashMap<>();
         candidates.forEach(r -> routeByEdge.put(r.edge(), r));
-        HashSet<Edge> access = new HashSet<>();
-        HashSet<Edge> connected = new HashSet<>();
+        Set<Edge> access = new HashSet<>();
+        Set<Edge> connected = new HashSet<>();
         for (MountainFacilities.Satellite sat : facilities.satellites()) {
             access.add(sat.feeder());
             access.add(sat.terminal());
@@ -109,7 +89,7 @@ public final class MountainRoadworks {
         }
         // A removed satellite can still have a feeder serving other plots. Trace required
         // ground sockets backwards in build order before checking reachability forwards.
-        HashSet<BlockPos> sockets = new HashSet<>();
+        Set<BlockPos> sockets = new HashSet<>();
         for (Route route : candidates.reversed()) {
             Edge edge = route.edge();
             if (omitted.contains(edge.a()) || omitted.contains(edge.b())) continue;
@@ -120,9 +100,9 @@ public final class MountainRoadworks {
             }
             if (edge.a().type() == Type.JUNCTION && edge.a().radius() == 0) sockets.add(route.path().getFirst().pos());
         }
-        ArrayList<Route> accepted = new ArrayList<>();
-        HashSet<BlockPos> surfaces = new HashSet<>();
-        HashSet<Node> reached = new HashSet<>();
+        List<Route> accepted = new ArrayList<>();
+        Set<BlockPos> surfaces = new HashSet<>();
+        Set<Node> reached = new HashSet<>();
         for (Route route : candidates) {
             Edge edge = route.edge();
             if (omitted.contains(edge.a()) || omitted.contains(edge.b())) continue;
@@ -140,14 +120,12 @@ public final class MountainRoadworks {
     /**
      * Compile with explicit site reservations and a ceiling for optional infill.
      */
-    public static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials,
-                                                 Set<Long> protectedSites, long budget) {
+    public static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials, LongSet protectedSites, long budget) {
         return paving(view, routes, materials, protectedSites, budget, false, new ArrayList<>());
     }
 
-    private static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials,
-                                                  Set<Long> protectedSites, long budget, boolean plains, List<BlockPos> squares) {
-        LinkedHashMap<Long, List<Lane>> columns = new LinkedHashMap<>();
+    private static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials, LongSet protectedSites, long budget, boolean plains, List<BlockPos> squares) {
+        Long2ObjectMap<List<Lane>> columns = new Long2ObjectLinkedOpenHashMap<>();
         for (Route route : routes)
             for (int i = 0; i < route.path().size(); i++) {
                 Point point = route.path().get(i);
@@ -188,15 +166,10 @@ public final class MountainRoadworks {
         });
         if (squares != null && budget > 0 && routes.size() > 1)
             squares.addAll(plazas(view, routes, columns, protectedSites, budget - (long) columns.size() * (HEADROOM + 2)));
-        Map<Long, Slope> slopes = slopes(columns, routes);
+        Long2ObjectMap<Slope> slopes = slopes(columns, routes);
         MountainWorks.Batch batch = new MountainWorks.Batch();
-        MaterialSet road = materials.road().value();
-        MaterialSet bridge = materials.bridge().value();
-        BlockState rock = road.block().defaultBlockState();
-        BlockState trail = materials.trail();
-        BlockState timber = bridge.block().defaultBlockState();
-        BlockState pier = bridge.pillar().defaultBlockState();
-        BlockState rail = bridge.fence().defaultBlockState();
+        MaterialSet road = materials.road().value(), bridge = materials.bridge().value();
+        BlockState rock = road.block().defaultBlockState(), trail = materials.trail(), timber = bridge.block().defaultBlockState(), pier = bridge.pillar().defaultBlockState(), rail = bridge.fence().defaultBlockState();
         // Lining outside travel volume first. Never write a wall in another layer's free volume.
         columns.forEach((key, lanes) -> {
             ChunkPos col = ChunkPos.unpack(key);
@@ -244,7 +217,7 @@ public final class MountainRoadworks {
                 }
             }
         });
-        ArrayList<MountainWorks.Run> runs = new ArrayList<>(clamp(view, batch.runs()));
+        List<MountainWorks.Run> runs = new ArrayList<>(clamp(view, batch.runs()));
         connectRails(runs);
         long remaining = budget - MountainWorks.volume(runs);
         // Shape from the original footprint only. Never let a previous fill extend the next one.
@@ -252,8 +225,7 @@ public final class MountainRoadworks {
         for (Point gap : gaps(view, columns, protectedSites)) {
             if (remaining <= 0) break;
             MountainWorks.Batch fill = new MountainWorks.Batch();
-            ground(fill, view, gap.pos().getX(), gap.pos().getY(), gap.pos().getZ(), view.minY(), view.maxY() + 1,
-                    INFILL, gap.grade() == Grade.TRAIL ? trail : rock, true);
+            ground(fill, view, gap.pos().getX(), gap.pos().getY(), gap.pos().getZ(), view.minY(), view.maxY() + 1, INFILL, gap.grade() == Grade.TRAIL ? trail : rock, true);
             List<MountainWorks.Run> addition = clamp(view, fill.runs());
             long volume = MountainWorks.volume(addition);
             if (volume <= remaining) {
@@ -264,10 +236,10 @@ public final class MountainRoadworks {
         return List.copyOf(runs);
     }
 
-    private static void lights(TerrainView view, List<MountainWorks.Run> runs, Set<Long> sites, MaterialSet road, long left) {
-        HashSet<Long> occupied = new HashSet<>(sites);
+    private static void lights(TerrainView view, List<MountainWorks.Run> runs, LongSet sites, MaterialSet road, long left) {
+        LongSet occupied = new LongOpenHashSet(sites);
         for (MountainWorks.Run run : runs) occupied.add(ChunkPos.pack(run.x(), run.z()));
-        HashSet<Long> lit = new HashSet<>();
+        LongSet lit = new LongOpenHashSet();
         int count = runs.size();
         // Bridge rails already have headroom. Ground lamps sit outside the full paved width.
         for (int pass = 0; pass < 2; pass++)
@@ -312,7 +284,7 @@ public final class MountainRoadworks {
     }
 
     private static void connectRails(List<MountainWorks.Run> runs) {
-        Long2ObjectOpenHashMap<BlockState> rails = new Long2ObjectOpenHashMap<>();
+        Long2ObjectMap<BlockState> rails = new Long2ObjectOpenHashMap<>();
         for (MountainWorks.Run run : runs)
             if (run.material() == RAIL && run.state().getBlock() instanceof FenceBlock)
                 for (int y = run.low(); y <= run.high(); y++)
@@ -336,12 +308,10 @@ public final class MountainRoadworks {
 
     private static List<MountainWorks.Run> clamp(TerrainView view, List<MountainWorks.Run> runs) {
         return runs.stream().filter(run -> run.high() >= view.minY() && run.low() <= view.maxY())
-                .map(r -> new MountainWorks.Run(r.x(), r.z(), Math.max(r.low(), view.minY()), Math.min(r.high(), view.maxY()),
-                        r.material(), r.state())).toList();
+                .map(r -> new MountainWorks.Run(r.x(), r.z(), Math.max(r.low(), view.minY()), Math.min(r.high(), view.maxY()), r.material(), r.state())).toList();
     }
 
-    private static void ground(MountainWorks.Batch batch, TerrainView view, int x, int y, int z, int bottom, int roof,
-                               MountainWorks.Material role, BlockState state, boolean fitSurface) {
+    private static void ground(MountainWorks.Batch batch, TerrainView view, int x, int y, int z, int bottom, int roof, MountainWorks.Material role, BlockState state, boolean fitSurface) {
         int natural = fitSurface ? y : view.sample(x, z);
         batch.set(x, z, Math.max(bottom, Math.min(natural, y) - 1), y - 1, fitSurface ? ROAD_FOOTING : EARTH);
         int clear = Math.max(y + HEADROOM, Math.max(natural, view.fluid(x, z)) + 1);
@@ -349,12 +319,12 @@ public final class MountainRoadworks {
         batch.set(x, z, y, y, role, state);
     }
 
-    private static List<Point> gaps(TerrainView view, Map<Long, List<Lane>> columns, Set<Long> protectedSites) {
-        HashSet<Long> tested = new HashSet<>();
-        ArrayList<Point> result = new ArrayList<>();
-        for (Map.Entry<Long, List<Lane>> entry : columns.entrySet()) {
+    private static List<Point> gaps(TerrainView view, Long2ObjectMap<List<Lane>> columns, Set<Long> protectedSites) {
+        Set<Long> tested = new HashSet<>();
+        List<Point> result = new ArrayList<>();
+        for (Long2ObjectMap.Entry<List<Lane>> entry : columns.long2ObjectEntrySet()) {
             if (groundOnly(entry.getValue()) == null) continue;
-            ChunkPos p = ChunkPos.unpack(entry.getKey());
+            ChunkPos p = ChunkPos.unpack(entry.getLongKey());
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 int x = p.x() + d.getStepX(), z = p.z() + d.getStepZ();
                 long key = ChunkPos.pack(x, z);
@@ -388,14 +358,13 @@ public final class MountainRoadworks {
         return lanes != null && lanes.size() == 1 && lanes.getFirst().layer() == Layer.GROUND ? lanes.getFirst() : null;
     }
 
-    private static void add(Map<Long, List<Lane>> columns, TerrainView view, int x, int z, Lane lane) {
-        if (view.contains(x, z)) columns.computeIfAbsent(ChunkPos.pack(x, z), ignored -> new ArrayList<>()).add(lane);
+    private static void add(Long2ObjectMap<List<Lane>> columns, TerrainView view, int x, int z, Lane lane) {
+        if (view.contains(x, z)) columns.computeIfAbsent(ChunkPos.pack(x, z), ignored -> new LinkedList<>()).add(lane);
     }
 
     // Count distinct arms on the built centerlines, not the number of overlapping road strips.
-    private static List<BlockPos> plazas(TerrainView view, List<Route> routes, Map<Long, List<Lane>> columns,
-                                         Set<Long> protectedSites, long budget) {
-        Map<BlockPos, Integer> arms = new LinkedHashMap<>();
+    private static List<BlockPos> plazas(TerrainView view, List<Route> routes, Long2ObjectMap<List<Lane>> columns, LongSet protectedSites, long budget) {
+        Object2IntMap<BlockPos> arms = new Object2IntLinkedOpenHashMap<>();
         for (Route route : routes) {
             List<Point> points = route.path();
             for (int i = 1; i < points.size(); i++) {
@@ -406,10 +375,7 @@ public final class MountainRoadworks {
                 arms.merge(b.pos(), bit(d.getOpposite()), (x, y) -> x | y);
             }
         }
-        List<BlockPos> forks = arms.entrySet().stream().filter(e -> Integer.bitCount(e.getValue()) >= 3)
-                .map(Map.Entry::getKey).toList();
-        List<BlockPos> built = new ArrayList<>();
-
+        List<BlockPos> forks = arms.object2IntEntrySet().stream().filter(e -> Integer.bitCount(e.getIntValue()) >= 3).map(Map.Entry::getKey).toList(), built = new LinkedList<>();
         for (BlockPos fork : forks) {
             BlockPos nearby = null;
             for (BlockPos other : forks) {
@@ -418,8 +384,7 @@ public final class MountainRoadworks {
                 if (nearby == null || other.distSqr(fork) < nearby.distSqr(fork)) nearby = other;
             }
             if (nearby == null && Integer.bitCount(arms.get(fork)) < 4) continue;
-            BlockPos center = nearby == null ? fork : fork.offset(Math.floorDiv(nearby.getX() - fork.getX(), 2), 0,
-                    Math.floorDiv(nearby.getZ() - fork.getZ(), 2));
+            BlockPos center = nearby == null ? fork : fork.offset(Math.floorDiv(nearby.getX() - fork.getX(), 2), 0, Math.floorDiv(nearby.getZ() - fork.getZ(), 2));
             if (built.stream().anyMatch(p -> p.distSqr(center) <= 100)) continue;
             for (int radius = 5; radius >= 3; radius--) {
                 if (nearby != null && (!inside(center, fork, radius) || !inside(center, nearby, radius))) continue;
@@ -439,8 +404,7 @@ public final class MountainRoadworks {
     }
 
     // Commit the octagon as a unit. Keep protected pads, abutments and other layers untouched.
-    private static int plaza(TerrainView view, Map<Long, List<Lane>> columns, Set<Long> protectedSites,
-                             BlockPos center, int radius, long budget) {
+    private static int plaza(TerrainView view, Long2ObjectMap<List<Lane>> columns, LongSet protectedSites, BlockPos center, int radius, long budget) {
         int added = 0;
         Lane owner = null;
         List<BlockPos> cells = new ArrayList<>();
@@ -477,7 +441,7 @@ public final class MountainRoadworks {
         return i % PIER_SPACING == 0 || lane.route.path().get(i - 1).layer() != Layer.BRIDGE;
     }
 
-    private static boolean bridgeEdge(Map<Long, List<Lane>> columns, int x, int z, Lane lane) {
+    private static boolean bridgeEdge(Long2ObjectMap<List<Lane>> columns, int x, int z, Lane lane) {
         Direction side = heading(lane.route.path(), lane.step).getClockWise();
         for (Direction d : new Direction[]{side, side.getOpposite()}) {
             List<Lane> adjacent = columns.getOrDefault(ChunkPos.pack(x + d.getStepX(), z + d.getStepZ()), List.of());
@@ -486,8 +450,8 @@ public final class MountainRoadworks {
         return false;
     }
 
-    private static Map<Long, Slope> slopes(Map<Long, List<Lane>> columns, List<Route> routes) {
-        HashMap<Long, Slope> slopes = new HashMap<>();
+    private static Long2ObjectMap<Slope> slopes(Long2ObjectMap<List<Lane>> columns, List<Route> routes) {
+        Long2ObjectMap<Slope> slopes = new Long2ObjectOpenHashMap<>();
         // Match adjacent treads on the actual (resolved) cross-sections, not just the original centerline.
         columns.forEach((key, lanes) -> {
             ChunkPos p = ChunkPos.unpack(key);
@@ -518,8 +482,7 @@ public final class MountainRoadworks {
     }
 
     private static boolean hasLane(Map<Long, List<Lane>> columns, Point point) {
-        return columns.getOrDefault(ChunkPos.pack(point.pos().getX(), point.pos().getZ()), List.of()).stream()
-                .anyMatch(lane -> lane.y() == point.pos().getY() && lane.layer() == point.layer());
+        return columns.getOrDefault(ChunkPos.pack(point.pos().getX(), point.pos().getZ()), List.of()).stream().anyMatch(lane -> lane.y() == point.pos().getY() && lane.layer() == point.layer());
     }
 
     private static int bit(Direction direction) {
@@ -554,5 +517,27 @@ public final class MountainRoadworks {
     private static Direction direction(BlockPos a, BlockPos b) {
         for (Direction d : Direction.Plane.HORIZONTAL) if (a.relative(d).atY(b.getY()).equals(b)) return d;
         return Direction.SOUTH;
+    }
+
+    public record Plan(List<Route> routes, List<MountainWorks.Run> runs, Set<Node> unserved, long volume,
+                       List<BlockPos> plazas) {
+    }
+
+    private record Lane(Route route, Point point, int step, int offset) {
+        int y() {
+            return this.point.pos().getY();
+        }
+
+        Layer layer() {
+            return this.point.layer();
+        }
+
+        boolean center() {
+            return this.offset == 0;
+        }
+    }
+
+    private static final class Slope {
+        int down, up, centerDown;
     }
 }

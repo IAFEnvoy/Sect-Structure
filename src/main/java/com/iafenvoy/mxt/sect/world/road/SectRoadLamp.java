@@ -82,8 +82,8 @@ public final class SectRoadLamp extends StructurePiece {
             if (!level.getBlockState(ground).isFaceSturdy(level, ground, Direction.UP)) continue;
             BlockState base = level.getBlockState(ground.above());
             BlockState light = level.getBlockState(ground.above(2));
-            if (!base.canBeReplaced() || !light.canBeReplaced()
-                    || !base.getFluidState().isEmpty() || !light.getFluidState().isEmpty()) return;
+            if (!base.canBeReplaced() || !light.canBeReplaced() || !base.getFluidState().isEmpty() || !light.getFluidState().isEmpty())
+                return;
             level.setBlock(ground.above(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
             level.setBlock(ground.above(2), Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
             return;

@@ -20,11 +20,7 @@ import java.util.zip.GZIPOutputStream;
  * One compressed semantic raster per continent. Only the atlas worker reads or writes these files.
  */
 public final class AtlasSheetStore {
-    public record Raster(byte[] packed, List<CultivationRealmPlan.Theme> themes) {
-    }
-
-    public static Raster loadOrDraw(Path dataDirectory, ContinentId id, String geographySuffix, CultivationRealmPlan plan,
-                                    CultivationRealmPlan.Site site) throws IOException {
+    public static Raster loadOrDraw(Path dataDirectory, ContinentId id, String geographySuffix, CultivationRealmPlan plan, CultivationRealmPlan.Site site) throws IOException {
         Path path = id.storageId("raster" + geographySuffix + "_v8").withSuffix(".dat").resolveAgainst(dataDirectory);
         if (Files.isRegularFile(path)) {
             try {
@@ -78,5 +74,8 @@ public final class AtlasSheetStore {
                 throw new IOException("Wrong atlas dimensions");
             return pixels;
         }
+    }
+
+    public record Raster(byte[] packed, List<CultivationRealmPlan.Theme> themes) {
     }
 }

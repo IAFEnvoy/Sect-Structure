@@ -11,44 +11,7 @@ import java.util.function.Predicate;
 final class CountyParallelRoads {
     private static final int GAP = CountyRoadMerge.MAX_SEPARATION, LEAD = 48, MIN_SHARED = 64;
     private static final int LONG_GAP = 56, LONG_LEAD = 96, MIN_LONG_SHARED = 192;
-    private static final double MIN_COS = Math.cos(Math.toRadians(20));
-    private static final double LONG_COS = Math.cos(Math.toRadians(12));
-
-    private record Leg(int route, BlockPos a, BlockPos b, double length, TreeSet<BlockPos> cuts) {
-        Leg(int route, BlockPos a, BlockPos b) {
-            this(route, a, b, CountyRoadCurves.distance(a, b),
-                    new TreeSet<>(Comparator.<BlockPos>comparingDouble(a::distSqr).thenComparing(BlockPos::compareTo)));
-        }
-
-        BlockPos at(double t) {
-            return this.a.offset((int) Math.round(t * (this.b.getX() - this.a.getX())), 0, (int) Math.round(t * (this.b.getZ() - this.a.getZ())));
-        }
-
-        double project(BlockPos p) {
-            return ((double) (p.getX() - this.a.getX()) * (this.b.getX() - this.a.getX())
-                    + (double) (p.getZ() - this.a.getZ()) * (this.b.getZ() - this.a.getZ())) / (this.length * this.length);
-        }
-
-        double offset(BlockPos p) {
-            return ((double) (p.getZ() - this.a.getZ()) * (this.b.getX() - this.a.getX())
-                    - (double) (p.getX() - this.a.getX()) * (this.b.getZ() - this.a.getZ())) / this.length;
-        }
-    }
-
-    private record Shared(Leg trunk, BlockPos enter, BlockPos exit, BlockPos before, BlockPos after, double length) {
-    }
-
-    private record RankedLeg(Leg leg, double sharedLength) implements Comparable<RankedLeg> {
-        @Override
-        public int compareTo(RankedLeg other) {
-            int order = Double.compare(other.sharedLength, this.sharedLength);
-            if (order != 0) return order;
-            order = Double.compare(other.leg.length, this.leg.length);
-            if (order != 0) return order;
-            order = this.leg.a.compareTo(other.leg.a);
-            return order != 0 ? order : this.leg.b.compareTo(other.leg.b);
-        }
-    }
+    private static final double MIN_COS = Math.cos(Math.toRadians(20)), LONG_COS = Math.cos(Math.toRadians(12));
 
     static List<List<BlockPos>> merge(Collection<List<BlockPos>> routes, CountyRoadCorridors corridors, Predicate<BlockPos> dry) {
         List<List<BlockPos>> paths = List.copyOf(routes);
@@ -150,11 +113,43 @@ final class CountyParallelRoads {
         double length = (hi - lo) * leg.length;
         if (length < minimum) return null;
         BlockPos enter = trunk.at(p + (q - p) * lo), exit = trunk.at(p + (q - p) * hi);
-        return new Shared(trunk, enter, exit, leg.at(Math.max(0, lo - lead / leg.length)),
-                leg.at(Math.min(1, hi + lead / leg.length)), length);
+        return new Shared(trunk, enter, exit, leg.at(Math.max(0, lo - lead / leg.length)), leg.at(Math.min(1, hi + lead / leg.length)), length);
     }
 
     private static void append(List<BlockPos> path, BlockPos p) {
         if (!path.getLast().equals(p)) path.add(p);
+    }
+
+    private record Leg(int route, BlockPos a, BlockPos b, double length, TreeSet<BlockPos> cuts) {
+        Leg(int route, BlockPos a, BlockPos b) {
+            this(route, a, b, CountyRoadCurves.distance(a, b), new TreeSet<>(Comparator.<BlockPos>comparingDouble(a::distSqr).thenComparing(BlockPos::compareTo)));
+        }
+
+        BlockPos at(double t) {
+            return this.a.offset((int) Math.round(t * (this.b.getX() - this.a.getX())), 0, (int) Math.round(t * (this.b.getZ() - this.a.getZ())));
+        }
+
+        double project(BlockPos p) {
+            return ((double) (p.getX() - this.a.getX()) * (this.b.getX() - this.a.getX()) + (double) (p.getZ() - this.a.getZ()) * (this.b.getZ() - this.a.getZ())) / (this.length * this.length);
+        }
+
+        double offset(BlockPos p) {
+            return ((double) (p.getZ() - this.a.getZ()) * (this.b.getX() - this.a.getX()) - (double) (p.getX() - this.a.getX()) * (this.b.getZ() - this.a.getZ())) / this.length;
+        }
+    }
+
+    private record Shared(Leg trunk, BlockPos enter, BlockPos exit, BlockPos before, BlockPos after, double length) {
+    }
+
+    private record RankedLeg(Leg leg, double sharedLength) implements Comparable<RankedLeg> {
+        @Override
+        public int compareTo(RankedLeg other) {
+            int order = Double.compare(other.sharedLength, this.sharedLength);
+            if (order != 0) return order;
+            order = Double.compare(other.leg.length, this.leg.length);
+            if (order != 0) return order;
+            order = this.leg.a.compareTo(other.leg.a);
+            return order != 0 ? order : this.leg.b.compareTo(other.leg.b);
+        }
     }
 }

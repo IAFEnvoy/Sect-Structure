@@ -4,18 +4,18 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.gametest.GameTestSupport;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.*;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.api.SectPeak;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.Lifecycle;
@@ -126,7 +126,7 @@ public final class MountainPhaseGameTests {
     }
 
     public static void peakData(GameTestHelper helper) {
-        Registry<SectPeak> peaks = helper.getLevel().registryAccess().lookupOrThrow(SectPeak.REGISTRY);
+        Registry<SectPeak> peaks = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
         Identifier alchemyId = Sect.id("alchemy");
         SectPeak alchemy = peaks.get(SectPeak.key(alchemyId)).orElseThrow().value();
         helper.assertTrue(alchemy.primaryTemplate().contains(Sect.id("sect/cultivation/alchemy_1"))
@@ -147,7 +147,7 @@ public final class MountainPhaseGameTests {
                 special, RandomSource.create(17L));
         helper.assertTrue(drawn.size() >= 4 && drawn.size() <= 5, "Weighted peak draw returned an invalid roster");
 
-        Registry<Pool> vocabulary = helper.getLevel().registryAccess().lookupOrThrow(Pool.REGISTRY);
+        Registry<Pool> vocabulary = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.ATLAS_NAME_POOL);
         Pool pool = alchemy.mergedNamePool(AtlasNaming.readPoolEntry(vocabulary, "peaks"));
         Name prefixFirst = pool.drawPeak(23L, false);
         Name rootFirst = pool.drawPeak(23L, true);
@@ -219,7 +219,7 @@ public final class MountainPhaseGameTests {
     }
 
     private static MountainTopology.Network network(TerrainView view, MountainPeaks.Selection chosen) {
-        return MountainTopology.build(view, new BlockPos(X, 0, Z), chosen, p -> true).orElseThrow();
+        return MountainTopology.build(view, chosen, p -> true).orElseThrow();
     }
 
     public static void phase3(GameTestHelper helper) {
@@ -331,7 +331,7 @@ public final class MountainPhaseGameTests {
         MountainFacilities.Plan facilities = MountainFacilities.place(view, network(view, chosen), chosen.facilityBudget());
         MountainRoutes.Plan network = MountainRoutes.route(view, facilities);
         ServerLevel level = helper.getLevel();
-        Registry<SectPeak> peakDefinitions = level.registryAccess().lookupOrThrow(SectPeak.REGISTRY);
+        Registry<SectPeak> peakDefinitions = level.registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
         MountainEarthworks.Plan plan = MountainEarthworks.prepare(view, chosen, network, level.getStructureManager(), MountainSect.allSchools(peakDefinitions),
                 peakDefinitions, SEED, 8, phaseMaterials(helper));
         EnumSet<MountainFacilities.Kind> kinds = EnumSet.noneOf(MountainFacilities.Kind.class);
@@ -644,7 +644,7 @@ public final class MountainPhaseGameTests {
         MountainFacilities.Plan facilities = MountainFacilities.place(view, network(view, chosen), chosen.facilityBudget());
         MountainRoutes.Plan network = MountainRoutes.route(view, facilities);
         MountainRoadMaterials palette = phaseMaterials(helper);
-        Registry<SectPeak> peakDefinitions = helper.getLevel().registryAccess().lookupOrThrow(SectPeak.REGISTRY);
+        Registry<SectPeak> peakDefinitions = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
         MountainEarthworks.Plan earth = MountainEarthworks.prepare(view, chosen, network, helper.getLevel().getStructureManager(), MountainSect.allSchools(peakDefinitions),
                 peakDefinitions, SEED, 8, palette);
         MountainRoadworks.Plan compiled = MountainRoadworks.compile(view, earth, chosen.roadBudget(), palette).orElseThrow();
@@ -723,7 +723,7 @@ public final class MountainPhaseGameTests {
         int x = X, z = Z, floor = view.sample(x, z) - 8;
         MountainRoutes.Route tunnel = section(x, z, floor, false, MountainTopology.Grade.TRAIL, MountainRoutes.Layer.TUNNEL);
         MountainRoutes.Route bridge = section(x, z, floor + 4, true, MountainTopology.Grade.BRANCH, MountainRoutes.Layer.BRIDGE);
-        List<MountainWorks.Run> work = MountainRoadworks.paving(view, List.of(tunnel, bridge), palette, Set.of(), Long.MAX_VALUE);
+        List<MountainWorks.Run> work = MountainRoadworks.paving(view, List.of(tunnel, bridge), palette, LongSet.of(), Long.MAX_VALUE);
         BlockPos center = new BlockPos(x, floor, z);
         assertMaterial(helper, work, center, MountainWorks.Material.LINING);
         for (int i = 1; i <= 3; i++) assertMaterial(helper, work, center.above(i), MountainWorks.Material.AIR);
@@ -848,8 +848,8 @@ public final class MountainPhaseGameTests {
         BlockPos gap = slot;
         List<MountainRoutes.Route> parallel = Stream.of(-2, 1).map(dz -> route(IntStream.rangeClosed(-4, 4)
                 .mapToObj(dx -> gap.offset(dx, 0, dz)).toList(), grade, ground)).toList();
-        List<MountainWorks.Run> unfilled = MountainRoadworks.paving(view, parallel, palette, Set.of(), 0);
-        List<MountainWorks.Run> smoothed = MountainRoadworks.paving(view, parallel, palette, Set.of(), Long.MAX_VALUE);
+        List<MountainWorks.Run> unfilled = MountainRoadworks.paving(view, parallel, palette, LongSet.of(), 0);
+        List<MountainWorks.Run> smoothed = MountainRoadworks.paving(view, parallel, palette, LongSet.of(), Long.MAX_VALUE);
         for (int dx = -4; dx <= 4; dx++) {
             for (int dz : new int[]{-2, -1, 1, 2})
                 assertMaterial(helper, unfilled, gap.offset(dx, 0, dz), MountainWorks.Material.PATH);
@@ -860,23 +860,23 @@ public final class MountainPhaseGameTests {
             assertMaterial(helper, smoothed, gap.offset(dx, 0, 0), MountainWorks.Material.INFILL);
         helper.assertTrue(smoothed.stream().noneMatch(r -> r.contains(gap.north(3)) || r.contains(gap.south(3))), "Infill widened the outside edges");
         long baseVolume = unfilled.stream().mapToLong(MountainWorks.Run::volume).sum();
-        helper.assertTrue(MountainRoadworks.paving(view, parallel, palette, Set.of(), baseVolume).equals(unfilled),
+        helper.assertTrue(MountainRoadworks.paving(view, parallel, palette, LongSet.of(), baseVolume).equals(unfilled),
                 "Infill was emitted without budget");
-        List<MountainWorks.Run> blocked = MountainRoadworks.paving(view, parallel, palette, Set.of(ChunkPos.pack(gap.getX(), gap.getZ())), Long.MAX_VALUE);
+        List<MountainWorks.Run> blocked = MountainRoadworks.paving(view, parallel, palette, LongSet.of(ChunkPos.pack(gap.getX(), gap.getZ())), Long.MAX_VALUE);
         helper.assertTrue(blocked.stream().noneMatch(r -> r.contains(gap)), "Infill covered a reserved site");
         MountainRoutes.Route elevated = route(List.of(gap.north().above(4), gap.above(4), gap.south().above(4)), grade, MountainRoutes.Layer.BRIDGE);
-        List<MountainWorks.Run> separated = MountainRoadworks.paving(view, List.of(parallel.getFirst(), parallel.getLast(), elevated), palette, Set.of(), Long.MAX_VALUE);
+        List<MountainWorks.Run> separated = MountainRoadworks.paving(view, List.of(parallel.getFirst(), parallel.getLast(), elevated), palette, LongSet.of(), Long.MAX_VALUE);
         assertMaterial(helper, separated, gap.above(4), MountainWorks.Material.DECK);
         helper.assertTrue(separated.stream().noneMatch(r -> r.material() == MountainWorks.Material.INFILL && r.contains(gap)),
                 "Infill extended a ground road beneath a layer transition");
         MountainRoutes.Route mismatched = route(parallel.getLast().path().stream().map(p -> p.pos().above(2)).toList(), grade, ground);
-        helper.assertTrue(MountainRoadworks.paving(view, List.of(parallel.getFirst(), mismatched), palette, Set.of(), Long.MAX_VALUE)
+        helper.assertTrue(MountainRoadworks.paving(view, List.of(parallel.getFirst(), mismatched), palette, LongSet.of(), Long.MAX_VALUE)
                 .stream().noneMatch(r -> r.material() == MountainWorks.Material.INFILL), "Infill joined mismatched elevations");
 
         // A two-wide side road one block lower must meet the whole five-wide apron on slabs.
         MountainRoutes.Route main = route(IntStream.rangeClosed(-5, 5).mapToObj(i -> gap.offset(i, 1, 0)).toList(), MountainTopology.Grade.MAIN, ground);
         MountainRoutes.Route spur = route(IntStream.rangeClosed(-6, 0).mapToObj(i -> gap.offset(0, 0, i)).toList(), grade, ground);
-        List<MountainWorks.Run> junction = MountainRoadworks.paving(view, List.of(spur, main), palette, Set.of(), 0);
+        List<MountainWorks.Run> junction = MountainRoadworks.paving(view, List.of(spur, main), palette, LongSet.of(), 0);
         for (int dx : new int[]{-1, 0}) {
             BlockPos lip = gap.offset(dx, 1, -2);
             assertMaterial(helper, junction, lip.north().below(), MountainWorks.Material.PATH);
@@ -892,15 +892,15 @@ public final class MountainPhaseGameTests {
         MountainRoutes.Route left = route(IntStream.rangeClosed(0, 7).mapToObj(i -> gap.offset(-2, 0, -i)).toList(), grade, ground);
         MountainRoutes.Route right = route(IntStream.rangeClosed(0, 7).mapToObj(i -> gap.offset(2, 0, i)).toList(), grade, ground);
         List<MountainRoutes.Route> forks = List.of(trunk, left, right);
-        List<MountainWorks.Run> square = MountainRoadworks.paving(view, forks, palette, Set.of(), Long.MAX_VALUE);
+        List<MountainWorks.Run> square = MountainRoadworks.paving(view, forks, palette, LongSet.of(), Long.MAX_VALUE);
         for (int dx = -2; dx <= 2; dx++)
             for (int dz = -3; dz <= 3; dz++)
                 assertMaterial(helper, square, gap.offset(dx, 0, dz), MountainWorks.Material.PAVING);
         BlockPos reserved = gap.north(3);
-        List<MountainWorks.Run> clipped = MountainRoadworks.paving(view, forks, palette, Set.of(ChunkPos.pack(reserved.getX(), reserved.getZ())), Long.MAX_VALUE);
+        List<MountainWorks.Run> clipped = MountainRoadworks.paving(view, forks, palette, LongSet.of(ChunkPos.pack(reserved.getX(), reserved.getZ())), Long.MAX_VALUE);
         helper.assertTrue(clipped.stream().noneMatch(r -> r.contains(reserved)), "Plaza encroached on a protected column");
-        List<MountainWorks.Run> base = MountainRoadworks.paving(view, forks, palette, Set.of(), 0);
-        helper.assertTrue(MountainRoadworks.paving(view, forks, palette, Set.of(), base.stream().mapToLong(MountainWorks.Run::volume).sum()).equals(base),
+        List<MountainWorks.Run> base = MountainRoadworks.paving(view, forks, palette, LongSet.of(), 0);
+        helper.assertTrue(MountainRoadworks.paving(view, forks, palette, LongSet.of(), base.stream().mapToLong(MountainWorks.Run::volume).sum()).equals(base),
                 "Plaza exceeded the paving budget");
 
         // An isolated rise gets a half slab; only the middle of a two-block climb needs stairs.
@@ -909,7 +909,7 @@ public final class MountainPhaseGameTests {
         MountainRoutes.Route ramp = route(points, grade, ground);
         int deckY = Math.max(gap.getY(), view.sample(gap.getX() + 3, gap.getZ() + 15)) + 5;
         MountainRoutes.Route span = section(gap.getX() + 3, gap.getZ() + 15, deckY, true, MountainTopology.Grade.BRANCH, MountainRoutes.Layer.BRIDGE);
-        List<MountainWorks.Run> works = MountainRoadworks.paving(view, List.of(ramp, span), palette, Set.of(), Long.MAX_VALUE);
+        List<MountainWorks.Run> works = MountainRoadworks.paving(view, List.of(ramp, span), palette, LongSet.of(), Long.MAX_VALUE);
         helper.assertTrue(works.stream().filter(r -> r.state().getBlock() instanceof StairBlock).count() == 2,
                 "A stair was used where a slab could have met both ends");
         ServerLevel level = helper.getLevel();
@@ -973,16 +973,16 @@ public final class MountainPhaseGameTests {
         helper.assertTrue(codec.parse(baseOps, definition).getOrThrow().roadMaterials(loaded).equals(primary.roadMaterials(loaded)),
                 "Old structures without road_materials should resolve the default holders");
 
-        MappedRegistry<MaterialSet> registry = new MappedRegistry<>(MaterialSet.REGISTRY, Lifecycle.stable());
+        MappedRegistry<MaterialSet> registry = new MappedRegistry<>(SectResourceKeys.MATERIAL_SET, Lifecycle.stable());
         MaterialSet road = new MaterialSet(Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.PRISMARINE_BRICK_SLAB,
                 Blocks.PRISMARINE_BRICK_STAIRS, Blocks.DARK_OAK_FENCE, List.of());
         MaterialSet bridge = new MaterialSet(Blocks.ACACIA_LOG, Blocks.ACACIA_PLANKS, Blocks.ACACIA_SLAB,
                 Blocks.ACACIA_STAIRS, Blocks.ACACIA_FENCE, List.of());
-        Holder.Reference<MaterialSet> r = registry.register(ResourceKey.create(MaterialSet.REGISTRY, Identifier.fromNamespaceAndPath("probe", "road")), road, RegistrationInfo.BUILT_IN);
-        Holder.Reference<MaterialSet> b = registry.register(ResourceKey.create(MaterialSet.REGISTRY, Identifier.fromNamespaceAndPath("probe", "bridge")), bridge, RegistrationInfo.BUILT_IN);
-        RegistryAccess.RegistryEntry<MaterialSet> entry = new RegistryAccess.RegistryEntry<>(MaterialSet.REGISTRY, registry.freeze());
+        Holder.Reference<MaterialSet> r = registry.register(ResourceKey.create(SectResourceKeys.MATERIAL_SET, Identifier.fromNamespaceAndPath("probe", "road")), road, RegistrationInfo.BUILT_IN);
+        Holder.Reference<MaterialSet> b = registry.register(ResourceKey.create(SectResourceKeys.MATERIAL_SET, Identifier.fromNamespaceAndPath("probe", "bridge")), bridge, RegistrationInfo.BUILT_IN);
+        RegistryAccess.RegistryEntry<MaterialSet> entry = new RegistryAccess.RegistryEntry<>(SectResourceKeys.MATERIAL_SET, registry.freeze());
         RegistryAccess.ImmutableRegistryAccess access = new RegistryAccess.ImmutableRegistryAccess(loaded.registries()
-                .map(other -> other.key().equals(MaterialSet.REGISTRY) ? entry : other));
+                .map(other -> other.key().equals(SectResourceKeys.MATERIAL_SET) ? entry : other));
         RegistryOps<JsonElement> ops = access.createSerializationContext(JsonOps.INSTANCE);
         JsonObject references = JsonParser.parseString("""
                 {"road":"probe:road","bridge":"probe:bridge"}
@@ -1118,7 +1118,7 @@ public final class MountainPhaseGameTests {
         for (StructureStart expected : List.of(starts.stream().filter(s -> s.getChunkPos().equals(root)).findFirst().orElseThrow(),
                 starts.stream().filter(s -> !s.getChunkPos().equals(root)).findFirst().orElseThrow())) {
             ProtoChunk chunk = new ProtoChunk(expected.getChunkPos(), UpgradeData.EMPTY, height, containers, null);
-            generator.createStructures(access, state, manager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
+            generator.createStructures(access, state, manager, chunk, level.getStructureManager(), SectResourceKeys.CULTIVATION_DIMENSION);
             StructureStart generated = chunk.getStartForStructure(expected.getStructure());
             helper.assertTrue(generated != null && generated.isValid() && generated.getPieces().size() == expected.getPieces().size(),
                     "The real generator did not register the loaded structure plan at " + expected.getChunkPos());

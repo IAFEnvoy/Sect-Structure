@@ -30,6 +30,10 @@ import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreats;
 import com.mojang.serialization.JsonOps;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.objects.Object2BooleanMap;
+import it.unimi.dsi.fastutil.objects.Object2BooleanOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.Registry;
@@ -94,26 +98,19 @@ public final class ContinentMapService {
     private final Cache<ContinentId, Ready> ready = CacheBuilder.newBuilder().maximumSize(16).build();
     private final Cache<ContinentId, PreparedSheet> sheets = CacheBuilder.newBuilder().maximumSize(16).build();
     private final Cache<CountyRoads.Link, List<AtlasRoadSegment>> roadForecasts = CacheBuilder.newBuilder().maximumSize(4096).build();
-    private final Set<ContinentId> pending = new HashSet<>();
+    private final Set<ContinentId> pending = new HashSet<>(), charted = new HashSet<>(), warmed = new HashSet<>();
     private final Map<ContinentId, CompletableFuture<PreparedSheet>> pendingSheets = new HashMap<>();
-    private final Set<ContinentId> charted = new HashSet<>();
     private final Map<ContinentId, CompletableFuture<AtlasSettlementPlan>> pendingPlans = new HashMap<>();
-    private final Set<ContinentId> warmed = new HashSet<>();
     private final Map<ContinentId, Warmup> warmups = new LinkedHashMap<>();
-    private final Set<UUID> retryViews = new HashSet<>();
+    private final Set<UUID> retryViews = new HashSet<>(), waiting = new HashSet<>(), verifying = new HashSet<>();
     private final Map<UUID, ContinentId> readers = new HashMap<>();
-    private final Set<UUID> waiting = new HashSet<>();
     private final Map<UUID, AtlasSettlementViewC2SPayload> settlementViews = new HashMap<>();
-    private final Map<UUID, Set<Long>> verifiedRoots = new HashMap<>();
+    private final Map<UUID, LongSet> verifiedRoots = new HashMap<>();
     private final Cache<SettlementCheck, SettlementReading> checkedSites = CacheBuilder.newBuilder().maximumSize(4096).build();
-    private final Set<UUID> verifying = new HashSet<>();
-    private final Map<UUID, Boolean> loading = new HashMap<>();
+    private final Object2BooleanMap<UUID> loading = new Object2BooleanOpenHashMap<>();
     private final Path dataDirectory;
     private final List<Identifier> biomeIds;
-    private final String seedSuffix;
-    private final String surveySuffix;
-    private final String geographySuffix;
-    private final String settlementSuffix;
+    private final String seedSuffix, surveySuffix, geographySuffix, settlementSuffix;
     private final SectDirectory sectDirectory;
     private final long seed;
 
@@ -265,7 +262,8 @@ public final class ContinentMapService {
             return;
         }
         for (ContinentMapService other : SERVICES.values())
-            if (other != service && other.level.getServer() == server) other.closeReader(p.getUUID());
+            if (other != service && other.level.getServer() == server)
+                other.closeReader(p.getUUID());
         service.nameChart(stack, id, plan);
         service.readers.put(p.getUUID(), id);
         service.waiting.add(p.getUUID());
@@ -385,8 +383,7 @@ public final class ContinentMapService {
                 if (!id.equals(this.readers.get(uuid))) continue;
                 ServerPlayer player = server.getPlayerList().getPlayer(uuid);
                 if (player == null) continue;
-                if (failure == null && holds(player, id))
-                    this.deliver(level, player, result);
+                if (failure == null && holds(player, id)) this.deliver(level, player, result);
                 else {
                     close(player, id);
                     if (failure != null) {
@@ -404,7 +401,7 @@ public final class ContinentMapService {
         Site[] nearest = new Site[8];
         long[] distances = new long[nearest.length];
         Arrays.fill(distances, Long.MAX_VALUE);
-        for (int gz = origin.gridZ() - 4; gz <= origin.gridZ() + 4; gz++) {
+        for (int gz = origin.gridZ() - 4; gz <= origin.gridZ() + 4; gz++)
             for (int gx = origin.gridX() - 4; gx <= origin.gridX() + 4; gx++) {
                 if (gx == origin.gridX() && gz == origin.gridZ()) continue;
                 Site site = plan.siteInWorld(gx, gz);
@@ -418,7 +415,6 @@ public final class ContinentMapService {
                     nearest[sector] = site;
                 }
             }
-        }
         return Arrays.stream(nearest).filter(Objects::nonNull).toList();
     }
 
@@ -428,8 +424,7 @@ public final class ContinentMapService {
         Identifier dimension = this.level.dimension().identifier();
         Site origin = map.site();
         List<AtlasNeighbor> neighbors = map.neighbors().stream()
-                .map(site -> new AtlasNeighbor((int) (site.centerX() - origin.centerX()), (int) (site.centerZ() - origin.centerZ()),
-                        naming.continent(this.seed, dimension, ContinentId.of(site, this.level.dimension()), plan)))
+                .map(site -> new AtlasNeighbor((int) (site.centerX() - origin.centerX()), (int) (site.centerZ() - origin.centerZ()), naming.continent(this.seed, dimension, ContinentId.of(site, this.level.dimension()), plan)))
                 .toList();
         AtlasSheet sheet = new AtlasSheet(map.id(), (int) origin.centerX(), (int) origin.centerZ(), origin.reach(),
                 naming.continent(this.seed, dimension, map.id(), plan),
@@ -439,11 +434,11 @@ public final class ContinentMapService {
 
     private void deliver(ServerLevel level, ServerPlayer p, Ready result) {
         this.waiting.remove(p.getUUID());
-        this.loading.remove(p.getUUID());
+        this.loading.removeBoolean(p.getUUID());
         ContinentId id = result.map.id();
         this.sendSheet(p, result.map);
         this.loading(p, id, false);
-        ArrayList<AtlasMarker> entries = new ArrayList<>();
+        List<AtlasMarker> entries = new LinkedList<>();
         AtlasAnnotations annotations = level.getDataStorage().get(AtlasAnnotations.type(id, this.seedSuffix));
         if (annotations != null) entries.addAll(annotations.all());
         AtlasSettlementPlan planned = this.savedPlan(id);
@@ -452,12 +447,12 @@ public final class ContinentMapService {
         AtlasRoadSurvey roadSurvey = level.getDataStorage().get(AtlasRoadSurvey.type(id, this.geographySuffix));
         AtlasRoadChunks roadChunks = level.getDataStorage().get(AtlasRoadChunks.type(id, this.geographySuffix));
         if (roadChunks != null) roadChunks.send(id, packet -> PacketDistributor.sendToPlayer(p, packet));
-        Set<Long> recorded = new HashSet<>();
+        LongSet recorded = new LongOpenHashSet();
         AtlasNameRules names = AtlasNaming.get(level).rules();
         Collection<CountyRoads.Link> links = (planned == null ? result.infrastructure : planned.plan().infrastructure()).roads().values();
         sendRoutePreviews(id, this.roadPreviews(id, links, roadSurvey).values(), packet -> PacketDistributor.sendToPlayer(p, packet));
         if (infrastructure != null) {
-            List<AtlasRoad> roads = new ArrayList<>();
+            List<AtlasRoad> roads = new LinkedList<>();
             for (AtlasInfrastructure.Reading reading : infrastructure.readings()) {
                 if (reading.county().isPresent()) recorded.add(reading.root());
                 reading.marker(names, this.seed, level.dimension().identifier()).ifPresent(entries::add);
@@ -488,7 +483,7 @@ public final class ContinentMapService {
         this.settlementViews.remove(uuid);
         this.verifiedRoots.remove(uuid);
         this.retryViews.remove(uuid);
-        this.loading.remove(uuid);
+        this.loading.removeBoolean(uuid);
     }
 
     private void loading(ServerPlayer player, ContinentId id, boolean value) {
@@ -526,8 +521,8 @@ public final class ContinentMapService {
         ChunkGeneratorStructureState state = chunks.getGeneratorState();
         AtlasRoadSurvey roadSurvey = level.getDataStorage().get(AtlasRoadSurvey.type(view.id(), this.geographySuffix));
         AtlasSettlementPlan planned = this.savedPlan(view.id());
-        Set<Long> checked = this.verifiedRoots.computeIfAbsent(uuid, ignored -> new HashSet<>());
-        Set<Long> roots = new HashSet<>();
+        LongSet checked = this.verifiedRoots.computeIfAbsent(uuid, ignored -> new LongOpenHashSet());
+        LongSet roots = new LongOpenHashSet();
         ready.predicted().stream().filter(candidate -> (view.layers() & (1 << candidate.tier().ordinal())) != 0)
                 .map(SectForecast.Candidate::root)
                 .filter(root -> nearView(root, view) && !this.sectDirectory.observed(view.id(), root)).forEach(root -> roots.add(root.pack()));
@@ -538,9 +533,10 @@ public final class ContinentMapService {
         for (SectForecast.Candidate candidate : ready.predicted())
             if (candidate.tier() == SectInfo.Tier.LARGE || candidate.tier() == SectInfo.Tier.ENORMOUS)
                 roots.remove(candidate.root().pack());
-        List<ChunkPos> candidates = roots.stream().filter(root -> !checked.contains(root) && (planned == null || !planned.checked(root)))
-                .sorted(Comparator.comparingLong((Long root) -> viewDistance(ChunkPos.unpack(root), view)).thenComparingLong(Long::longValue))
-                .map(ChunkPos::unpack).toList();
+        List<ChunkPos> candidates = roots.longStream().filter(root -> !checked.contains(root) && (planned == null || !planned.checked(root)))
+                .mapToObj(ChunkPos::unpack)
+                .sorted(Comparator.comparingLong((ChunkPos root) -> viewDistance(root, view)).thenComparingLong(ChunkPos::pack))
+                .toList();
         if (candidates.isEmpty()) {
             this.loading(player, view.id(), false);
             return;
@@ -552,9 +548,9 @@ public final class ContinentMapService {
         LevelHeightAccessor height = LevelHeightAccessor.create(level.getMinY(), level.getHeight());
         MinecraftServer server = level.getServer();
         CompletableFuture.supplyAsync(() -> {
-            ArrayList<ChunkPos> remaining = new ArrayList<>(candidates);
-            ArrayList<ChunkPos> attempted = new ArrayList<>();
-            ArrayList<SettlementReading> readings = new ArrayList<>();
+            List<ChunkPos> remaining = new LinkedList<>(candidates);
+            List<ChunkPos> attempted = new LinkedList<>();
+            List<SettlementReading> readings = new LinkedList<>();
             while (attempted.size() < 4 && !remaining.isEmpty()) {
                 WorldgenPriority.checkpoint();
                 ChunkPos root = this.priority.nextAvailable(remaining).orElse(null);
@@ -581,15 +577,14 @@ public final class ContinentMapService {
                 return;
             }
             batch.attempted().forEach(root -> checked.add(root.pack()));
-            ArrayList<AtlasMarker> entries = new ArrayList<>();
+            List<AtlasMarker> entries = new LinkedList<>();
             AtlasRoadSurvey survey = level.getDataStorage().get(AtlasRoadSurvey.type(view.id(), this.geographySuffix));
             batch.readings().forEach(reading -> {
                 long root = reading.root().pack();
                 boolean sect = ready.predicted().stream().anyMatch(candidate -> candidate.root().pack() == root);
                 boolean county = ready.infrastructure.counties().containsKey(root);
                 if (planned != null)
-                    planned.check(root, sect && reading.sects().isEmpty(), county && reading.county().isEmpty(),
-                            reading.sects().stream().map(value -> new SectForecast.Candidate(value.tier(), reading.root(), value.position())).toList());
+                    planned.check(root, sect && reading.sects().isEmpty(), county && reading.county().isEmpty(), reading.sects().stream().map(value -> new SectForecast.Candidate(value.tier(), reading.root(), value.position())).toList());
                 this.addVerified(view.id(), survey, reading, sect, county, entries);
                 if (county && reading.county().isEmpty()) this.updateCountyRoads(level, view.id(), root);
             });
@@ -604,8 +599,7 @@ public final class ContinentMapService {
         SettlementReading cached = this.checkedSites.getIfPresent(key);
         if (cached != null) return cached;
         boolean sect = ready.predicted().stream().anyMatch(candidate -> candidate.root().equals(root));
-        SettlementReading result = new SettlementReading(root, sect ? settlements.sectsAt(root, height, templates) : List.of(),
-                ready.infrastructure.counties().containsKey(root.pack()) ? settlements.countyPosition(root, height, templates) : Optional.empty());
+        SettlementReading result = new SettlementReading(root, sect ? settlements.sectsAt(root, height, templates) : List.of(), ready.infrastructure.counties().containsKey(root.pack()) ? settlements.countyPosition(root, height, templates) : Optional.empty());
         this.checkedSites.put(key, result);
         return result;
     }
@@ -642,8 +636,7 @@ public final class ContinentMapService {
                 updates.put(Edge.between(link.county(), link.destination()), RoadPreview.remove(link.county(), link.destination()));
         if (survey != null) for (AtlasRoadSurvey.Reading reading : survey.readings())
             if (reading.placed() && (reading.county() == root || reading.destination() == root))
-                updates.put(Edge.between(reading.county(), reading.destination()),
-                        this.observedRoad(reading, planned, survey));
+                updates.put(Edge.between(reading.county(), reading.destination()), this.observedRoad(reading, planned, survey));
         sendRoutePreviews(id, updates.values(), packet -> this.broadcast(level, id, packet));
     }
 
@@ -667,9 +660,6 @@ public final class ContinentMapService {
         String label = StringUtil.filterText(text).strip();
         if (!s.update(level, id, new AtlasMarker(x, z, AtlasMarker.PIN, label)))
             message(p, "no_change");
-    }
-
-    private record Warmup(Site site, ChunkPos origin, boolean land) {
     }
 
     @SubscribeEvent
@@ -856,6 +846,9 @@ public final class ContinentMapService {
 
     private static void message(ServerPlayer p, String key) {
         p.sendOverlayMessage(Component.translatable("atlas.sect." + key));
+    }
+
+    private record Warmup(Site site, ChunkPos origin, boolean land) {
     }
 
     private record PreparedSheet(ContinentId id, Site site, AtlasSheetStore.Raster raster, List<Site> neighbors) {

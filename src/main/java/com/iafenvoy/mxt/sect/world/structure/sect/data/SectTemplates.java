@@ -1,4 +1,4 @@
-package com.iafenvoy.mxt.sect.world.structure.sect.mountain.api;
+package com.iafenvoy.mxt.sect.world.structure.sect.data;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -18,11 +18,12 @@ import java.util.Optional;
  * a resource directory scanner: all possible templates are known from the
  * data pack and can therefore be resolved without loading chunks.</p>
  */
-public final class MountainTemplates {
+public final class SectTemplates {
     public static final List<Integer> STANDARD_VARIANTS = List.of(1, 2, 3, 4);
     public static final List<Integer> MAIN_HALL_VARIANTS = List.of(1, 2, 4);
     public static final List<Integer> SINGLE_VARIANT = List.of(1);
 
+    //FIXME
     private static final Map<String, TemplateSet> DEFAULTS = Map.ofEntries(
             entry("alchemy", "sect:sect/cultivation/alchemy_", STANDARD_VARIANTS),
             entry("herb_garden", "sect:sect/cultivation/herb_garden_", STANDARD_VARIANTS),
@@ -43,7 +44,7 @@ public final class MountainTemplates {
             entry("wayside_pavilion", "sect:sect/roadside/wayside_pavilion_", STANDARD_VARIANTS)
     );
 
-    private MountainTemplates() {
+    private SectTemplates() {
     }
 
     private static Map.Entry<String, TemplateSet> entry(String family, String prefix, List<Integer> variants) {
@@ -51,70 +52,17 @@ public final class MountainTemplates {
     }
 
     /**
-     * A direct-placement template set.
-     *
-     * <p>JSON form 1:</p>
-     * <pre>{"templates":["sect:sect/cultivation/alchemy_1", "sect:sect/cultivation/alchemy_2"]}</pre>
-     *
-     * <p>JSON form 2:</p>
-     * <pre>{"prefix":"sect:sect/cultivation/alchemy_", "variants":[1,2,3,4]}</pre>
+     * Returns a built-in set used by non-peak facilities.
      */
-    public record TemplateSet(List<Identifier> templates, @Nullable Identifier prefix, List<Integer> variants) {
-        public static final Codec<TemplateSet> CODEC = RecordCodecBuilder.create(i -> i.group(
-                Identifier.CODEC.listOf(0, 128).optionalFieldOf("templates", List.of()).forGetter(TemplateSet::templates),
-                Identifier.CODEC.optionalFieldOf("prefix").forGetter(set -> Optional.ofNullable(set.prefix())),
-                Codec.intRange(1, 256).listOf(1, 128).optionalFieldOf("variants", STANDARD_VARIANTS).forGetter(TemplateSet::variants)
-        ).apply(i, (templates, prefix, variants) -> new TemplateSet(templates, prefix.orElse(null), variants)));
-
-        public TemplateSet {
-            templates = List.copyOf(templates);
-            variants = List.copyOf(variants);
-            if (templates.isEmpty() == (prefix == null))
-                throw new IllegalArgumentException("A template set must contain either templates or a prefix");
-            if (prefix != null && variants.isEmpty())
-                throw new IllegalArgumentException("A prefix template set must contain at least one variant");
-            if (prefix == null) variants = List.of();
-        }
-
-        public static TemplateSet explicit(List<Identifier> templates) {
-            return new TemplateSet(templates, null, List.of());
-        }
-
-        public static TemplateSet fromPrefix(String prefix, List<Integer> variants) {
-            Identifier id = Identifier.parse(prefix);
-            return new TemplateSet(List.of(), id, variants);
-        }
-
-        /** Returns all deterministic candidates without touching the world. */
-        public List<Identifier> resolved() {
-            if (!this.templates.isEmpty()) return this.templates;
-            return this.variants.stream()
-                    .map(number -> Identifier.fromNamespaceAndPath(this.prefix.getNamespace(), this.prefix.getPath() + number))
-                    .toList();
-        }
-
-        public Identifier random(RandomSource random) {
-            List<Identifier> candidates = this.resolved();
-            return candidates.get(random.nextInt(candidates.size()));
-        }
-
-        public boolean contains(Identifier template) {
-            return this.resolved().contains(template);
-        }
-
-        public String family() {
-            return MountainTemplates.family(this.resolved().getFirst().toString());
-        }
-    }
-
-    /** Returns a built-in set used by non-peak facilities. */
     public static TemplateSet set(String family) {
         TemplateSet result = DEFAULTS.get(family);
         if (result == null) throw new IllegalArgumentException("Unknown sect template family: " + family);
         return result;
     }
 
-    /** Converts a built-in family name or a data-pack template set to one API type. */
+    /**
+     * Converts a built-in family name or a data-pack template set to one API type.
+     */
     public static TemplateSet asSet(Object source) {
         if (source instanceof TemplateSet set) return set;
         if (source instanceof String family) return set(family);
@@ -158,5 +106,62 @@ public final class MountainTemplates {
 
     public static String family(TemplateSet templates) {
         return templates.family();
+    }
+
+    /**
+     * A direct-placement template set.
+     *
+     * <p>JSON form 1:</p>
+     * <pre>{"templates":["sect:sect/cultivation/alchemy_1", "sect:sect/cultivation/alchemy_2"]}</pre>
+     *
+     * <p>JSON form 2:</p>
+     * <pre>{"prefix":"sect:sect/cultivation/alchemy_", "variants":[1,2,3,4]}</pre>
+     */
+    public record TemplateSet(List<Identifier> templates, @Nullable Identifier prefix, List<Integer> variants) {
+        public static final Codec<TemplateSet> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Identifier.CODEC.listOf(0, 128).optionalFieldOf("templates", List.of()).forGetter(TemplateSet::templates),
+                Identifier.CODEC.optionalFieldOf("prefix").forGetter(set -> Optional.ofNullable(set.prefix())),
+                Codec.intRange(1, 256).listOf(1, 128).optionalFieldOf("variants", STANDARD_VARIANTS).forGetter(TemplateSet::variants)
+        ).apply(i, (templates, prefix, variants) -> new TemplateSet(templates, prefix.orElse(null), variants)));
+
+        public TemplateSet {
+            templates = List.copyOf(templates);
+            variants = List.copyOf(variants);
+            if (templates.isEmpty() == (prefix == null))
+                throw new IllegalArgumentException("A template set must contain either templates or a prefix");
+            if (prefix != null && variants.isEmpty())
+                throw new IllegalArgumentException("A prefix template set must contain at least one variant");
+            if (prefix == null) variants = List.of();
+        }
+
+        public static TemplateSet explicit(List<Identifier> templates) {
+            return new TemplateSet(templates, null, List.of());
+        }
+
+        public static TemplateSet fromPrefix(String prefix, List<Integer> variants) {
+            Identifier id = Identifier.parse(prefix);
+            return new TemplateSet(List.of(), id, variants);
+        }
+
+        /**
+         * Returns all deterministic candidates without touching the world.
+         */
+        public List<Identifier> resolved() {
+            if (!this.templates.isEmpty()) return this.templates;
+            return this.variants.stream().map(number -> Identifier.fromNamespaceAndPath(this.prefix.getNamespace(), this.prefix.getPath() + number)).toList();
+        }
+
+        public Identifier random(RandomSource random) {
+            List<Identifier> candidates = this.resolved();
+            return candidates.get(random.nextInt(candidates.size()));
+        }
+
+        public boolean contains(Identifier template) {
+            return this.resolved().contains(template);
+        }
+
+        public String family() {
+            return SectTemplates.family(this.resolved().getFirst().toString());
+        }
     }
 }

@@ -10,36 +10,6 @@ import static com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
  * Incremental Bowyer-Watson triangulation in the horizontal plane.
  */
 final class CountyTriangulation {
-    private record Vertex(long id, double x, double z) implements Comparable<Vertex> {
-        @Override
-        public int compareTo(Vertex other) {
-            int order = Double.compare(this.x, other.x);
-            if (order != 0) return order;
-            order = Double.compare(this.z, other.z);
-            return order != 0 ? order : Long.compare(this.id, other.id);
-        }
-    }
-
-    private record Side(Vertex a, Vertex b) {
-        Side ordered() {
-            return this.a.id < this.b.id ? this : new Side(this.b, this.a);
-        }
-    }
-
-    private record Triangle(Vertex a, Vertex b, Vertex c) {
-        boolean encloses(Vertex p) {
-            // The vertices are counterclockwise. Translating to p keeps distant world coordinates out of the determinant.
-            double ax = this.a.x - p.x, az = this.a.z - p.z, bx = this.b.x - p.x, bz = this.b.z - p.z, cx = this.c.x - p.x, cz = this.c.z - p.z;
-            return (ax * ax + az * az) * (bx * cz - bz * cx)
-                    + (bx * bx + bz * bz) * (cx * az - cz * ax)
-                    + (cx * cx + cz * cz) * (ax * bz - az * bx) >= 0;
-        }
-
-        List<Side> sides() {
-            return List.of(new Side(this.a, this.b), new Side(this.b, this.c), new Side(this.c, this.a));
-        }
-    }
-
     static Set<Edge> edges(Map<Long, BlockPos> points) {
         List<Vertex> vertices = points.entrySet().stream().map(e -> new Vertex(e.getKey(), e.getValue().getX(), e.getValue().getZ())).sorted().toList();
         Set<Edge> edges = new HashSet<>();
@@ -82,5 +52,35 @@ final class CountyTriangulation {
 
     private static double turn(Vertex a, Vertex b, Vertex c) {
         return (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+    }
+
+    private record Vertex(long id, double x, double z) implements Comparable<Vertex> {
+        @Override
+        public int compareTo(Vertex other) {
+            int order = Double.compare(this.x, other.x);
+            if (order != 0) return order;
+            order = Double.compare(this.z, other.z);
+            return order != 0 ? order : Long.compare(this.id, other.id);
+        }
+    }
+
+    private record Side(Vertex a, Vertex b) {
+        Side ordered() {
+            return this.a.id < this.b.id ? this : new Side(this.b, this.a);
+        }
+    }
+
+    private record Triangle(Vertex a, Vertex b, Vertex c) {
+        boolean encloses(Vertex p) {
+            // The vertices are counterclockwise. Translating to p keeps distant world coordinates out of the determinant.
+            double ax = this.a.x - p.x, az = this.a.z - p.z, bx = this.b.x - p.x, bz = this.b.z - p.z, cx = this.c.x - p.x, cz = this.c.z - p.z;
+            return (ax * ax + az * az) * (bx * cz - bz * cx)
+                    + (bx * bx + bz * bz) * (cx * az - cz * ax)
+                    + (cx * cx + cz * cz) * (ax * bz - az * bx) >= 0;
+        }
+
+        List<Side> sides() {
+            return List.of(new Side(this.a, this.b), new Side(this.b, this.c), new Side(this.c, this.a));
+        }
     }
 }

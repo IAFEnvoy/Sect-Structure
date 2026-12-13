@@ -1,5 +1,8 @@
-package com.iafenvoy.mxt.sect.screen.gui.atlas;
+package com.iafenvoy.mxt.sect.screen.atlas;
 
+import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.ListMultimap;
+import com.google.common.collect.Multimaps;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.joml.Matrix3x2fStack;
 
@@ -14,16 +17,6 @@ import static com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartograp
 final class AtlasBorders {
     static final int INK = 0xff9a7454;
     private static final int HIGHLIGHT = 0xffa85029;
-
-    private record Point(float x, float z) {
-    }
-
-    private record Edge(Point from, Point to, int first, int second) {
-        boolean touches(int owner) {
-            return this.first == owner || this.second == owner;
-        }
-    }
-
     private final List<Edge> edges;
 
     AtlasBorders(byte[] atlas) {
@@ -75,13 +68,13 @@ final class AtlasBorders {
     }
 
     private static List<Edge> smooth(List<Edge> edges) {
-        Map<Point, List<Point>> neighbors = new HashMap<>();
+        ListMultimap<Point, Point> neighbors = ArrayListMultimap.create(edges.size(), 2);
         for (Edge edge : edges) {
-            neighbors.computeIfAbsent(edge.from(), _ -> new ArrayList<>(2)).add(edge.to());
-            neighbors.computeIfAbsent(edge.to(), _ -> new ArrayList<>(2)).add(edge.from());
+            neighbors.put(edge.from(), edge.to());
+            neighbors.put(edge.to(), edge.from());
         }
         Map<Point, Point> bends = new HashMap<>();
-        neighbors.forEach((point, adjacent) -> {
+        Multimaps.asMap(neighbors).forEach((point, adjacent) -> {
             if (adjacent.size() == 2) {
                 Point previous = adjacent.getFirst(), next = adjacent.getLast();
                 bends.put(point, new Point((previous.x() + 2 * point.x() + next.x()) * .25f, (previous.z() + 2 * point.z() + next.z()) * .25f));
@@ -114,6 +107,15 @@ final class AtlasBorders {
             pose.scale((float) Math.hypot(dx, dz) + width, width);
             graphics.fill(0, 0, 1, 1, color);
             pose.popMatrix();
+        }
+    }
+
+    private record Point(float x, float z) {
+    }
+
+    private record Edge(Point from, Point to, int first, int second) {
+        boolean touches(int owner) {
+            return this.first == owner || this.second == owner;
         }
     }
 }

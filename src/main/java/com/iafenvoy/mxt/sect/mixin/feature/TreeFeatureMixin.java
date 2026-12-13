@@ -32,8 +32,7 @@ import java.util.function.BiConsumer;
 public abstract class TreeFeatureMixin {
     @Inject(method = "place", at = @At("HEAD"), cancellable = true)
     private void sect$rejectTreeOnPaving(FeaturePlaceContext<TreeConfiguration> context, CallbackInfoReturnable<Boolean> callback) {
-        if (context.level() instanceof WorldGenRegion region && StructureProtection.applies(region)
-                && SectPaving.blocksVegetation(region, context.origin(), true))
+        if (context.level() instanceof WorldGenRegion region && StructureProtection.applies(region) && SectPaving.blocksVegetation(region, context.origin(), true))
             callback.setReturnValue(false);
     }
 

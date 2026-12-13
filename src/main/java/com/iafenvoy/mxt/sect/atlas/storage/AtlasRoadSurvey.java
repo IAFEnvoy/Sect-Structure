@@ -14,25 +14,7 @@ import java.util.*;
 
 public final class AtlasRoadSurvey extends SavedData {
     private static final int SECTION_FORMAT = 31;
-
-    public record Reading(long county, long destination, List<AtlasRoadSegment> segments, boolean exists,
-                          boolean placed, int roadVersion, List<Long> pavedChunks) {
-        private static final Codec<Reading> CODEC = RecordCodecBuilder.<Reading>create(i -> i.group(
-                Codec.LONG.fieldOf("county").forGetter(Reading::county),
-                Codec.LONG.fieldOf("destination").forGetter(Reading::destination),
-                AtlasRoadSegment.CODEC.listOf().fieldOf("segments").forGetter(Reading::segments),
-                Codec.BOOL.fieldOf("exists").forGetter(Reading::exists),
-                Codec.BOOL.optionalFieldOf("placed", false).forGetter(Reading::placed),
-                Codec.INT.fieldOf("road_version").forGetter(Reading::roadVersion),
-                Codec.LONG.listOf().optionalFieldOf("paved_chunks", List.of()).forGetter(Reading::pavedChunks)
-        ).apply(i, Reading::new)).validate(reading -> {
-            int version = reading.county == reading.destination ? 0 : SECTION_FORMAT;
-            return reading.roadVersion == version ? DataResult.success(reading)
-                    : DataResult.error(() -> "Invalid county road survey version " + reading.roadVersion);
-        });
-
-    }
-
+    //FIXME::
     private static final Codec<AtlasRoadSurvey> CODEC = Reading.CODEC.listOf().xmap(AtlasRoadSurvey::new, survey -> List.copyOf(survey.routes.values()));
     private final Map<Edge, Reading> routes = new LinkedHashMap<>();
 
@@ -78,8 +60,8 @@ public final class AtlasRoadSurvey extends SavedData {
         Reading existing = this.routes.get(edge);
         if (existing != null && existing.pavedChunks().contains(chunk) && new HashSet<>(existing.segments()).containsAll(segments))
             return null;
-        LinkedHashSet<Long> chunks = new LinkedHashSet<>();
-        LinkedHashSet<AtlasRoadSegment> actual = new LinkedHashSet<>();
+        Set<Long> chunks = new LinkedHashSet<>();
+        Set<AtlasRoadSegment> actual = new LinkedHashSet<>();
         if (existing != null && existing.placed()) {
             chunks.addAll(existing.pavedChunks());
             actual.addAll(existing.segments());
@@ -89,5 +71,21 @@ public final class AtlasRoadSurvey extends SavedData {
         Reading reading = new Reading(county, destination, List.copyOf(actual), true, true, SECTION_FORMAT, List.copyOf(chunks));
         this.record(reading);
         return reading;
+    }
+
+    public record Reading(long county, long destination, List<AtlasRoadSegment> segments, boolean exists,
+                          boolean placed, int roadVersion, List<Long> pavedChunks) {
+        private static final Codec<Reading> CODEC = RecordCodecBuilder.<Reading>create(i -> i.group(
+                Codec.LONG.fieldOf("county").forGetter(Reading::county),
+                Codec.LONG.fieldOf("destination").forGetter(Reading::destination),
+                AtlasRoadSegment.CODEC.listOf().fieldOf("segments").forGetter(Reading::segments),
+                Codec.BOOL.fieldOf("exists").forGetter(Reading::exists),
+                Codec.BOOL.optionalFieldOf("placed", false).forGetter(Reading::placed),
+                Codec.INT.fieldOf("road_version").forGetter(Reading::roadVersion),
+                Codec.LONG.listOf().optionalFieldOf("paved_chunks", List.of()).forGetter(Reading::pavedChunks)
+        ).apply(i, Reading::new)).validate(reading -> {
+            int version = reading.county == reading.destination ? 0 : SECTION_FORMAT;
+            return reading.roadVersion == version ? DataResult.success(reading) : DataResult.error(() -> "Invalid county road survey version " + reading.roadVersion);
+        });
     }
 }

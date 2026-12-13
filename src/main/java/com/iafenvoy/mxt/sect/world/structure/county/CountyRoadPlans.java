@@ -47,8 +47,7 @@ public final class CountyRoadPlans {
         return forecast(generator, registries, state, site, () -> CountyRoads.planningSites(generator, registries, state));
     }
 
-    private static CountyRoads.Preview forecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, Site site,
-                                                Supplier<CountySiting> sites) {
+    private static CountyRoads.Preview forecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, Site site, Supplier<CountySiting> sites) {
         return world(state).forecasts.computeIfAbsent(site, _ -> CountyRoads.roadForecast(generator, registries, sites.get(), site));
     }
 
@@ -136,7 +135,7 @@ public final class CountyRoadPlans {
     private static Layout layout(CountyRoads.Preview preview) {
         Map<Long, Set<CountyRoads.Link>> tiles = new HashMap<>();
         int halo = CountyRoadSections.GATE_REACH;
-        for (CountyRoads.Link link : preview.roads().values()) {
+        for (CountyRoads.Link link : preview.roads().values())
             for (AtlasRoadSegment leg : link.segments()) {
                 int shift = 4 + TILE_SHIFT;
                 for (int x = (Math.min(leg.fromX(), leg.toX()) - halo) >> shift;
@@ -147,10 +146,29 @@ public final class CountyRoadPlans {
                     }
                 }
             }
-        }
         Map<Long, List<CountyRoads.Link>> index = new HashMap<>();
         tiles.forEach((tile, links) -> index.put(tile, List.copyOf(links)));
         return new Layout(preview, Map.copyOf(index));
+    }
+
+    private static Map<BlockPos, Identifier> bridgeStyles(Map<BlockPos, SectStairway.Tread> deck, Structure.GenerationContext context, CultivationRealmPlan geography) {
+        Map<BlockPos, Identifier> styles = new HashMap<>();
+        while (!deck.isEmpty()) {
+            List<SectStairway.Tread> span = new ArrayList<>();
+            span.add(deck.remove(deck.keySet().iterator().next()));
+            for (int i = 0; i < span.size(); i++) {
+                BlockPos pos = span.get(i).position();
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    BlockPos neighbor = pos.relative(side).atY(0);
+                    SectStairway.Tread tread = deck.get(neighbor);
+                    if (tread != null && Math.abs(tread.position().getY() - pos.getY()) <= 1)
+                        span.add(deck.remove(neighbor));
+                }
+            }
+            Identifier material = CountyRoadMaterials.forBridge(context.registryAccess(), geography, span, context.seed());
+            for (SectStairway.Tread tread : span) styles.put(tread.position().atY(0), material);
+        }
+        return Map.copyOf(styles);
     }
 
     private static final class World {
@@ -160,15 +178,13 @@ public final class CountyRoadPlans {
         private final Cache<CountyRoadSections.Section, Built> sections = CacheBuilder.newBuilder().maximumWeight(400_000).weigher((CountyRoadSections.Section _, Built built) -> built.weight()).build();
         private final Cache<ChunkPos, Map<Long, List<SectStairway.Tread>>> paths = CacheBuilder.newBuilder().maximumSize(512).build();
 
-        List<CountyRoadSections.Section> nearby(Layout layout, CultivationRealmPlan geography, Structure.GenerationContext context,
-                                                ChunkGeneratorStructureState state, ChunkPos chunk) {
+        List<CountyRoadSections.Section> nearby(Layout layout, CultivationRealmPlan geography, Structure.GenerationContext context, ChunkGeneratorStructureState state, ChunkPos chunk) {
             return layout.byTile().getOrDefault(tile(chunk.x(), chunk.z()), List.of()).stream()
                     .flatMap(link -> this.divide(link, geography, context, state).stream())
                     .filter(section -> section.affects(chunk)).toList();
         }
 
-        List<CountyRoadSections.Section> divide(CountyRoads.Link link, CultivationRealmPlan geography, Structure.GenerationContext context,
-                                                ChunkGeneratorStructureState state) {
+        List<CountyRoadSections.Section> divide(CountyRoads.Link link, CultivationRealmPlan geography, Structure.GenerationContext context, ChunkGeneratorStructureState state) {
             return this.divisions.asMap().computeIfAbsent(link, key -> CountyRoadSections.divide(key, geography, context, state));
         }
 
@@ -208,9 +224,8 @@ public final class CountyRoadPlans {
 
     private record Built(Map<Long, List<SectStairway.Tread>> treads, Map<Long, List<AtlasRoadSegment>> trace,
                          Map<Long, List<CountyDock.Boat>> boats, List<CountyRoadMaterials.Dock> docks,
-                         Map<BlockPos, Identifier> bridgeStyles,
-                         Set<BlockPos> columns, Map<Long, List<BlockPos>> villageStreet,
-                         List<CountyRoadFallbacks.Section> parts) {
+                         Map<BlockPos, Identifier> bridgeStyles, Set<BlockPos> columns,
+                         Map<Long, List<BlockPos>> villageStreet, List<CountyRoadFallbacks.Section> parts) {
         int weight() {
             return 1 + this.columns.size() + this.trace.size() + this.bridgeStyles.size();
         }
@@ -261,29 +276,7 @@ public final class CountyRoadPlans {
             trace.replaceAll((_, values) -> List.copyOf(values));
             boats.replaceAll((_, values) -> List.copyOf(values));
             villageStreet.replaceAll((_, values) -> List.copyOf(values));
-            return new Built(Map.copyOf(treads), Map.copyOf(trace), Map.copyOf(boats), CountyRoadSections.docks(parts, context, geography),
-                    CountyRoadPlans.bridgeStyles(bridgeDeck, context, geography), Set.copyOf(columns), Map.copyOf(villageStreet), parts);
+            return new Built(Map.copyOf(treads), Map.copyOf(trace), Map.copyOf(boats), CountyRoadSections.docks(parts, context, geography), CountyRoadPlans.bridgeStyles(bridgeDeck, context, geography), Set.copyOf(columns), Map.copyOf(villageStreet), parts);
         }
-    }
-
-    private static Map<BlockPos, Identifier> bridgeStyles(Map<BlockPos, SectStairway.Tread> deck, Structure.GenerationContext context,
-                                                          CultivationRealmPlan geography) {
-        Map<BlockPos, Identifier> styles = new HashMap<>();
-        while (!deck.isEmpty()) {
-            List<SectStairway.Tread> span = new ArrayList<>();
-            span.add(deck.remove(deck.keySet().iterator().next()));
-            for (int i = 0; i < span.size(); i++) {
-                BlockPos pos = span.get(i).position();
-                for (Direction side : Direction.Plane.HORIZONTAL) {
-                    BlockPos neighbor = pos.relative(side).atY(0);
-                    SectStairway.Tread tread = deck.get(neighbor);
-                    if (tread != null && Math.abs(tread.position().getY() - pos.getY()) <= 1)
-                        span.add(deck.remove(neighbor));
-                }
-            }
-            Identifier material = CountyRoadMaterials.forBridge(context.registryAccess(), geography, span, context.seed());
-            for (SectStairway.Tread tread : span) styles.put(tread.position().atY(0), material);
-        }
-        return Map.copyOf(styles);
     }
 }

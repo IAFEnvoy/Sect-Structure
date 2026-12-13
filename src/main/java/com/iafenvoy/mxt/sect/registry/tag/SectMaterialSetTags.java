@@ -1,8 +1,9 @@
 package com.iafenvoy.mxt.sect.registry.tag;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
-import com.iafenvoy.mxt.sect.world.material.MaterialSet;
+import com.iafenvoy.mxt.sect.world.MaterialSet;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import org.jspecify.annotations.Nullable;
@@ -18,7 +19,7 @@ public enum SectMaterialSetTags {
     }
 
     public TagKey<MaterialSet> tag(CultivationRealmPlan.@Nullable Theme theme) {
-        return TagKey.create(MaterialSet.REGISTRY, Sect.id(this.path + "/" + switch (theme) {
+        return TagKey.create(SectResourceKeys.MATERIAL_SET, Sect.id(this.path + "/" + switch (theme) {
             case FROZEN -> "frozen";
             case DESERT -> "desert";
             case TEMPERATE, FORBIDDEN -> "temperate";

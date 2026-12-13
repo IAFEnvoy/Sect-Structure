@@ -1,5 +1,7 @@
 package com.iafenvoy.mxt.sect.world.dimension.geography;
 
+import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -14,7 +16,7 @@ final class DomainGrid {
     private final long centerX, centerZ;
     private final int[] seeds;
     private final double[] riverDistance;
-    private final Map<Integer, List<RiverDrainage.Segment>> boundaryRivers = new HashMap<>();
+    private final Int2ObjectMap<List<RiverDrainage.Segment>> boundaryRivers = new Int2ObjectOpenHashMap<>();
     private final CultivationRealmPlan.DomainCenter[] centers;
     private final int[] owner = new int[SIZE];
     private final double[] relief = new double[SIZE];
@@ -238,9 +240,6 @@ final class DomainGrid {
         return result;
     }
 
-    private record Visit(int cell, double cost) {
-    }
-
     private void grow(CultivationRealmPlan.Continent land, int[] seeds, double[] coast, double[] ridge, double[] river, double @Nullable [] crossings) {
         Arrays.fill(this.owner, -1);
         double[] costs = new double[SIZE];
@@ -353,9 +352,6 @@ final class DomainGrid {
 
     private int z(int cell) {
         return (cell / WIDTH - HALF) * this.step;
-    }
-
-    record Sample(int id, CultivationRealmPlan.Theme theme, double relief, double desertWeight, double frostWeight) {
     }
 
     double distanceToChannel(int x, int z) {
@@ -482,5 +478,11 @@ final class DomainGrid {
         return (a >= 0 && this.themes[a] == theme ? wa : 0)
                 + (b >= 0 && this.themes[b] == theme ? wb : 0)
                 + (c >= 0 && this.themes[c] == theme ? wc : 0);
+    }
+
+    private record Visit(int cell, double cost) {
+    }
+
+    record Sample(int id, CultivationRealmPlan.Theme theme, double relief, double desertWeight, double frostWeight) {
     }
 }

@@ -22,8 +22,7 @@ public abstract class StructureStartMixin {
     @WrapMethod(method = "placeInChunk")
     private void sect$prepareSnowFreeSurfaces(WorldGenLevel level, StructureManager structureManager, ChunkGenerator generator, RandomSource random, BoundingBox chunkBB, ChunkPos chunkPos, Operation<Void> original) {
         Structure structure = ((StructureStart) (Object) this).getStructure();
-        if (level instanceof WorldGenRegion region && StructureProtection.applies(region)
-                && level.registryAccess().lookupOrThrow(Registries.STRUCTURE).wrapAsHolder(structure).is(SectStructureTags.PREVENT_SNOW))
+        if (level instanceof WorldGenRegion region && StructureProtection.applies(region) && level.registryAccess().lookupOrThrow(Registries.STRUCTURE).wrapAsHolder(structure).is(SectStructureTags.PREVENT_SNOW))
             StructureSnow.place(region, () -> original.call(level, structureManager, generator, random, chunkBB, chunkPos));
         else original.call(level, structureManager, generator, random, chunkBB, chunkPos);
     }

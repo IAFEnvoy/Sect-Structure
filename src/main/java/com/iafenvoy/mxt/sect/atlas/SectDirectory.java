@@ -23,6 +23,7 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
@@ -57,8 +58,7 @@ final class SectDirectory {
     private final CultivationRealmPlan plan;
     private final SectForecast forecast;
     private final Executor worker;
-    private final String surveySuffix;
-    private final String seedSuffix;
+    private final String surveySuffix, seedSuffix;
     private final Identifier dimension;
     private final long seed;
 
@@ -107,8 +107,8 @@ final class SectDirectory {
 
     List<SectInfo> snapshot(ContinentId continent, List<SectForecast.Candidate> predicted) {
         AtlasSectSurvey survey = this.level.getDataStorage().get(AtlasSectSurvey.type(continent, this.surveySuffix));
-        Map<Long, List<AtlasSectSurvey.Start>> readings = survey == null ? Map.of() : survey.readings();
-        HashMap<Id, Site> result = new HashMap<>();
+        Long2ObjectMap<List<AtlasSectSurvey.Start>> readings = survey == null ? Long2ObjectMap.ofEntries() : survey.readings();
+        Map<Id, Site> result = new HashMap<>();
         for (SectForecast.Candidate candidate : predicted) {
             if (readings.containsKey(candidate.root().pack())) continue;
             Site site = new Site(candidate.tier(), candidate.root(), candidate.position(), Status.PLANNED);
@@ -133,8 +133,8 @@ final class SectDirectory {
 
     List<AtlasMarker> markers(ContinentId continent, List<SectForecast.Candidate> predicted) {
         AtlasSectSurvey survey = this.level.getDataStorage().get(AtlasSectSurvey.type(continent, this.surveySuffix));
-        Map<Long, List<AtlasSectSurvey.Start>> readings = survey == null ? Map.of() : survey.readings();
-        ArrayList<AtlasMarker> markers = new ArrayList<>();
+        Long2ObjectMap<List<AtlasSectSurvey.Start>> readings = survey == null ? Long2ObjectMap.ofEntries() : survey.readings();
+        List<AtlasMarker> markers = new LinkedList<>();
         for (SectInfo info : this.snapshot(continent, predicted)) {
             Optional<AtlasFootprint> footprint = readings.getOrDefault(info.id().startChunk().pack(), List.of()).stream()
                     .filter(start -> !start.district() && start.tier() == info.tier()).findFirst()
@@ -157,7 +157,7 @@ final class SectDirectory {
         AtlasNameRules names = AtlasNaming.get(this.level).rules();
         AtlasSectNames assignments = this.level.getDataStorage().computeIfAbsent(AtlasSectNames.type(continent, this.seedSuffix));
         assignments.reserve(names, this.seed, this.dimension, planned.stream().map(sect -> new Id(sect.tier().structure(), root)).toList());
-        ArrayList<AtlasMarker> changes = new ArrayList<>(TIERS.length);
+        List<AtlasMarker> changes = new ArrayList<>(TIERS.length);
         for (Tier tier : TIERS) {
             Optional<CultivationSettlements.PlannedSect> site = planned.stream().filter(sect -> sect.tier() == tier).findFirst();
             changes.add(site.map(sect -> AtlasMarker.sect(this.entry(continent, new Site(tier, root, sect.position(), Status.PLANNED), assignments, names), Optional.empty()))
@@ -170,7 +170,7 @@ final class SectDirectory {
         ChunkPos root = chunk.getPos();
         boolean candidate = this.forecast.mayStartAt(root);
         if (!candidate && chunk.getAllStarts().isEmpty()) return List.of();
-        ArrayList<AtlasSectSurvey.Start> starts = new ArrayList<>();
+        List<AtlasSectSurvey.Start> starts = new LinkedList<>();
         SavedDataStorage storage = this.level.getDataStorage();
         SavedDataType<AtlasSectSurvey> surveyType = AtlasSectSurvey.type(continent, this.surveySuffix);
         AtlasSectSurvey saved = storage.get(surveyType);
@@ -181,17 +181,16 @@ final class SectDirectory {
             Identifier key = registry.getKey(structure);
             StructurePiece piece = start.getPieces().getFirst();
             BlockPos center = piece.getLocatorPosition().immutable();
-            if (structure instanceof LargeSectStructure && (LARGE_DISTRICT.equals(key) || ENORMOUS_DISTRICT.equals(key))) {
+            if (structure instanceof LargeSectStructure && (Objects.equals(LARGE_DISTRICT, key) || Objects.equals(ENORMOUS_DISTRICT, key))) {
                 Tier tier = LARGE_DISTRICT.equals(key) ? Tier.LARGE : Tier.ENORMOUS;
                 Optional<AtlasFootprint> area = footprint(start.getPieces());
                 if (area.isPresent()) {
                     Optional<Long> savedOwner = start.getPieces().stream().map(part -> switch (part) {
-                                case MountainLandform mountain -> mountain.campusRoot();
-                                case MountainWorksPiece works -> works.campusRoot();
-                                case SectGroundPiece ground -> ground.districtRoot();
-                                default -> OptionalLong.empty();
-                            })
-                            .filter(OptionalLong::isPresent).map(OptionalLong::getAsLong).findFirst();
+                        case MountainLandform mountain -> mountain.campusRoot();
+                        case MountainWorksPiece works -> works.campusRoot();
+                        case SectGroundPiece ground -> ground.districtRoot();
+                        default -> OptionalLong.empty();
+                    }).filter(OptionalLong::isPresent).map(OptionalLong::getAsLong).findFirst();
                     starts.add(new AtlasSectSurvey.Start(tier, center, true, area, savedOwner));
                 }
                 return;
@@ -206,7 +205,7 @@ final class SectDirectory {
         starts.sort(Comparator.comparing(AtlasSectSurvey.Start::tier).thenComparing(AtlasSectSurvey.Start::district));
         AtlasSectSurvey survey = saved == null ? storage.computeIfAbsent(surveyType) : saved;
         if (!survey.record(root.pack(), starts)) return List.of();
-        ArrayList<AtlasMarker> changes = new ArrayList<>(TIERS.length);
+        List<AtlasMarker> changes = new ArrayList<>(TIERS.length);
         for (AtlasSectSurvey.Start old : previous)
             if (old.district() && starts.stream().noneMatch(start -> start.district() && start.tier() == old.tier()))
                 changes.add(AtlasMarker.removeDistrict(root.pack(), old.tier()));
@@ -228,8 +227,7 @@ final class SectDirectory {
 
     private static Optional<AtlasFootprint> footprint(List<StructurePiece> pieces) {
         return BoundingBox.encapsulatingBoxes(pieces.stream()
-                .filter(piece -> piece instanceof PoolElementStructurePiece || piece instanceof SectStairway
-                        || piece instanceof MountainHall || piece instanceof MountainLandform)
+                .filter(piece -> piece instanceof PoolElementStructurePiece || piece instanceof SectStairway || piece instanceof MountainHall || piece instanceof MountainLandform)
                 .map(StructurePiece::getBoundingBox).toList()).map(AtlasFootprint::of);
     }
 

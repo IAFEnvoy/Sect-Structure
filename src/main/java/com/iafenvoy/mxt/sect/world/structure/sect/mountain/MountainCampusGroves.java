@@ -19,13 +19,10 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks.
 final class MountainCampusGroves {
     private static final int SPACING = 9, CANOPY = 2, CLEARANCE = 4;
 
-    private enum Species {SPRUCE, OAK, BAMBOO}
-
     private MountainCampusGroves() {
     }
 
-    static List<List<MountainWorks.Run>> plant(TerrainView view, List<MountainEarthworks.Site> sites,
-                                               List<MountainWorks.Run> roads, long seed, Predicate<BlockPos> inDistrict) {
+    static List<List<MountainWorks.Run>> plant(TerrainView view, List<MountainEarthworks.Site> sites, List<MountainWorks.Run> roads, long seed, Predicate<BlockPos> inDistrict) {
         List<MountainEarthworks.Building> homes = sites.stream().map(MountainEarthworks.Site::building).filter(Objects::nonNull).toList();
         if (homes.isEmpty()) return List.of();
         HashSet<Long> reserved = new HashSet<>();
@@ -47,8 +44,7 @@ final class MountainCampusGroves {
         ArrayList<Long> shuffled = new ArrayList<>(candidates);
         Random random = new Random(seed ^ 0x75c52dcdb803b38dL);
         Collections.shuffle(shuffled, random);
-        ArrayList<Species> deck = new ArrayList<>(List.of(Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE,
-                Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.OAK, Species.OAK, Species.BAMBOO));
+        ArrayList<Species> deck = new ArrayList<>(List.of(Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.OAK, Species.OAK, Species.BAMBOO));
         ArrayList<List<MountainWorks.Run>> planted = new ArrayList<>();
         ArrayList<BlockPos> centers = new ArrayList<>();
         for (long key : shuffled) {
@@ -58,8 +54,8 @@ final class MountainCampusGroves {
             if (!view.contains(x - CLEARANCE, z - CLEARANCE) || !view.contains(x + CLEARANCE, z + CLEARANCE)) continue;
             int y = view.sample(x, z);
             BlockPos pos = new BlockPos(x, y, z);
-            if (!inDistrict.test(pos) || y + 10 > view.maxY() || centers.stream().anyMatch(p -> MountainPeaks.planarDistance(p, pos) < 8)
-                    || !clearing(view, pos, reserved)) continue;
+            if (!inDistrict.test(pos) || y + 10 > view.maxY() || centers.stream().anyMatch(p -> MountainPeaks.planarDistance(p, pos) < 8) || !clearing(view, pos, reserved))
+                continue;
             if (planted.size() % 10 == 0) Collections.shuffle(deck, random);
             planted.add(shape(pos.above(), deck.get(planted.size() % 10), random));
             centers.add(pos);
@@ -88,8 +84,7 @@ final class MountainCampusGroves {
                 BlockState cane = Blocks.BAMBOO.defaultBlockState();
                 batch.set(x, z, y, y + h - 3, LANDSCAPE, cane);
                 batch.set(x, z, y + h - 2, y + h - 2, LANDSCAPE, cane.setValue(BlockStateProperties.BAMBOO_LEAVES, BambooLeaves.SMALL));
-                batch.set(x, z, y + h - 1, y + h - 1, LANDSCAPE,
-                        cane.setValue(BlockStateProperties.BAMBOO_LEAVES, BambooLeaves.LARGE).setValue(BlockStateProperties.STAGE, 1));
+                batch.set(x, z, y + h - 1, y + h - 1, LANDSCAPE, cane.setValue(BlockStateProperties.BAMBOO_LEAVES, BambooLeaves.LARGE).setValue(BlockStateProperties.STAGE, 1));
             }
             case SPRUCE -> {
                 int h = 6 + random.nextInt(3);
@@ -123,4 +118,6 @@ final class MountainCampusGroves {
                 batch.set(center.getX() + dx, center.getZ() + dz, center.getY(), center.getY(), LANDSCAPE, leaves);
             }
     }
+
+    private enum Species {SPRUCE, OAK, BAMBOO}
 }

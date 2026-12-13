@@ -27,11 +27,7 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.jspecify.annotations.NonNull;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.OptionalLong;
+import java.util.*;
 
 public final class MountainLandform extends StructurePiece {
     private static final int BELOW = 64;
@@ -42,11 +38,8 @@ public final class MountainLandform extends StructurePiece {
     private final MountainShape shape;
     private final List<MountainPlanting> plantings;
 
-    MountainLandform(BlockPos origin, BlockPos locator, long campusRoot, BoundingBox area, MountainShape shape,
-                     List<MountainPlanting> plantings) {
-        super(SectStructurePieceTypes.MOUNTAIN_LANDFORM.get(), 0, new BoundingBox(
-                area.minX() + origin.getX(), origin.getY() - BELOW, area.minZ() + origin.getZ(),
-                area.maxX() + origin.getX(), origin.getY() + ABOVE, area.maxZ() + origin.getZ()));
+    MountainLandform(BlockPos origin, BlockPos locator, long campusRoot, BoundingBox area, MountainShape shape, List<MountainPlanting> plantings) {
+        super(SectStructurePieceTypes.MOUNTAIN_LANDFORM.get(), 0, new BoundingBox(area.minX() + origin.getX(), origin.getY() - BELOW, area.minZ() + origin.getZ(), area.maxX() + origin.getX(), origin.getY() + ABOVE, area.maxZ() + origin.getZ()));
         this.origin = origin;
         this.locator = locator;
         this.campusRoot = OptionalLong.of(campusRoot);
@@ -102,8 +95,7 @@ public final class MountainLandform extends StructurePiece {
                     i / 3 < tops.length ? Math.clamp(tops[i / 3], 0, 36) : 0));
         tag.getLong("plaza").ifPresent(plaza -> plazas.add(new MountainShape.Plaza(BlockPos.of(plaza), 9, 5, MountainShape.Paving.LEGACY_ROUND)));
         this.shape = new MountainShape(List.copyOf(terraces), List.copyOf(spans), List.copyOf(plazas), tag.getBooleanOr("natural_slopes", false));
-        this.plantings = Arrays.stream(tag.getLongArray("plantings").orElseGet(() -> new long[0]))
-                .mapToObj(MountainPlanting::unpack).toList();
+        this.plantings = Arrays.stream(tag.getLongArray("plantings").orElseGet(() -> new long[0])).mapToObj(MountainPlanting::unpack).toList();
     }
 
     @Override
@@ -187,6 +179,7 @@ public final class MountainLandform extends StructurePiece {
     public List<SectMapMarker> mapInterests() {
         return this.shape.plazas().stream().filter(plaza -> plaza.paving().lowInterest() || plaza.paving() == MountainShape.Paving.OUTER_COURT)
                 .map(plaza -> new SectMapMarker(this.origin.offset(plaza.center()), plaza.paving() == MountainShape.Paving.ARENA
+                        //FIXME::
                         ? SectMapMarker.Kind.ARENA : SectMapMarker.Kind.COURT, plaza.paving() == MountainShape.Paving.OUTER_COURT ? "外门广场" : ""))
                 .filter(marker -> this.boundingBox.isInside(marker.position())).toList();
     }
@@ -215,8 +208,7 @@ public final class MountainLandform extends StructurePiece {
             if (!(entry.getKey() instanceof LargeSectStructure || entry.getKey() instanceof SectJigsawStructure))
                 continue;
             structures.fillStartsForStructure(entry.getKey(), entry.getValue(), start -> {
-                if (!start.getPieces().isEmpty() && start.getPieces().getFirst() instanceof MountainLandform mountain
-                        && mountain.boundingBox.intersects(pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()))
+                if (!start.getPieces().isEmpty() && start.getPieces().getFirst() instanceof MountainLandform mountain && mountain.boundingBox.intersects(pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()))
                     mountain.sculpt(chunk, false);
             });
         }
@@ -248,8 +240,7 @@ public final class MountainLandform extends StructurePiece {
     }
 
     @Override
-    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random,
-                            @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
+    public void postProcess(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull BlockPos pivot) {
         // Manual placement works on finished chunks. Natural starts have already shaped their stone during surfacing.
         if (level instanceof ServerLevel server) this.sculpt(server.getChunk(chunk.x(), chunk.z()), true);
         for (MountainShape.Plaza plaza : this.shape.plazas()) {
@@ -312,8 +303,8 @@ public final class MountainLandform extends StructurePiece {
                 int x = center.getX() + dx, z = center.getZ() + dz;
                 if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
                 int u = x - this.origin.getX(), v = z - this.origin.getZ();
-                if (this.shape.spans().stream().anyMatch(span -> span.near(u, v, 5)
-                        && span.distanceSquared(u, v, span.fraction(u, v)) < 25)) continue;
+                if (this.shape.spans().stream().anyMatch(span -> span.near(u, v, 5) && span.distanceSquared(u, v, span.fraction(u, v)) < 25))
+                    continue;
                 level.setBlock(pos.set(x, y + 1, z), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), 2);
                 level.setBlock(pos.set(x, y + 2, z), Blocks.LANTERN.defaultBlockState(), 2);
             }

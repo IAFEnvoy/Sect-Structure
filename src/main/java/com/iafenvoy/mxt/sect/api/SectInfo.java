@@ -17,6 +17,13 @@ import java.util.Locale;
  */
 public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos position, AtlasName name, Status status,
                        boolean fallback) {
+    /**
+     * Current physical size, or the planned tier before generation.
+     */
+    public Tier size() {
+        return this.fallback ? Tier.SMALL : this.tier;
+    }
+
     public record Id(Identifier structure, ChunkPos startChunk) implements Comparable<Id> {
         @Override
         public int compareTo(Id other) {
@@ -28,13 +35,6 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
     }
 
     public enum Status {PLANNED, GENERATED}
-
-    /**
-     * Current physical size, or the planned tier before generation.
-     */
-    public Tier size() {
-        return this.fallback ? Tier.SMALL : this.tier;
-    }
 
     public enum Tier implements StringRepresentable {
         SMALL("small"), MEDIUM("medium"), LARGE("large"), ENORMOUS("enormous");
