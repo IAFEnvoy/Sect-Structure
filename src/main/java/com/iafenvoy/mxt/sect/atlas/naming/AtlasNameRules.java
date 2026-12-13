@@ -66,14 +66,34 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
             suffixes = List.copyOf(suffixes);
         }
 
+        /**
+         * Merges another contribution using the same first-entry-wins rules as
+         * atlas name tags. This keeps the shared peak vocabulary in one pool
+         * while allowing each {@code sect_peak} definition to add its own terms.
+         */
+        public Pool merge(Pool contribution) {
+            LinkedHashSet<Identifier> mergedPrefixes = new LinkedHashSet<>(this.prefixes);
+            mergedPrefixes.addAll(contribution.prefixes);
+            LinkedHashSet<Identifier> mergedRoots = new LinkedHashSet<>(this.roots);
+            mergedRoots.addAll(contribution.roots);
+            LinkedHashMap<Identifier, Title> mergedSuffixes = new LinkedHashMap<>();
+            for (Title suffix : this.suffixes) mergedSuffixes.putIfAbsent(suffix.term(), suffix);
+            for (Title suffix : contribution.suffixes) mergedSuffixes.putIfAbsent(suffix.term(), suffix);
+            return new Pool(List.copyOf(mergedPrefixes), List.copyOf(mergedRoots), List.copyOf(mergedSuffixes.values()));
+        }
+
         private Name draw(long key) {
             return this.draw(key, "");
         }
 
-        public Name drawPeak(long key) {
+        /**
+         * Draws a peak name with an order chosen by the caller. The order is
+         * deliberately not derived from the individual peak key: a campus can
+         * keep every peak in either prefix-root or root-prefix form.
+         */
+        public Name drawPeak(long key, boolean rootFirst) {
             Name name = this.draw(key);
-            return (HashCommon.murmurHash3(~key) & 1) == 0 ? name
-                    : new Name(name.root, name.prefix, name.suffix, "");
+            return rootFirst ? new Name(name.root, name.prefix, name.suffix, name.qualifier()) : name;
         }
 
         private Name draw(long key, int qualifier) {
@@ -181,15 +201,24 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
 
     public AtlasName sect(
             long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
-        return this.present(this.sects.draw(this.sectKey(seed, dimension, structure, chunkX, chunkZ)));
+        return this.present(this.sects.draw(sectKey(seed, dimension, structure, chunkX, chunkZ)));
+    }
+
+    /**
+     * Returns the deterministic, untranslated sect name terms used by world
+     * generation. This keeps data-driven peak matching independent of the
+     * client language and of resource-manager access.
+     */
+    public static Name drawSect(Pool sects, long seed, Identifier dimension, Identifier structure, ChunkPos root) {
+        return sects.draw(sectKey(seed, dimension, structure, root.x(), root.z()));
     }
 
     public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
-        return this.present(this.counties.draw(this.sectKey(seed, dimension, COUNTY, root.x(), root.z())));
+        return this.present(this.counties.draw(sectKey(seed, dimension, COUNTY, root.x(), root.z())));
     }
 
     public AtlasName village(long seed, Identifier dimension, ChunkPos root) {
-        return this.present(this.villages.draw(this.sectKey(seed, dimension, VILLAGE, root.x(), root.z())));
+        return this.present(this.villages.draw(sectKey(seed, dimension, VILLAGE, root.x(), root.z())));
     }
 
     /**
@@ -205,7 +234,7 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
         Map<SectInfo.Id, Name> result = new HashMap<>();
         ArrayList<SectInfo.Id> conflicts = new ArrayList<>();
         for (SectInfo.Id id : missing) {
-            Name name = this.sects.draw(this.sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z()));
+            Name name = this.sects.draw(sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z()));
             if (this.used(name, used)) conflicts.add(id);
             else {
                 result.put(id, name);
@@ -214,7 +243,7 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
         }
         int qualifier = 2;
         for (SectInfo.Id id : conflicts) {
-            long key = this.sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z());
+            long key = sectKey(seed, dimension, id.structure(), id.startChunk().x(), id.startChunk().z());
             Name name = this.sects.draw(key + RETRY_SALT);
             for (int attempt = 2; attempt <= 8 && this.used(name, used); attempt++)
                 name = this.sects.draw(key + attempt * RETRY_SALT);
@@ -225,18 +254,18 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
         return Map.copyOf(result);
     }
 
-    private long sectKey(long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
-        long key = this.worldKey(seed, dimension, 0x8d58ac26afe12e47L);
+    private static long sectKey(long seed, Identifier dimension, Identifier structure, int chunkX, int chunkZ) {
+        long key = worldKey(seed, dimension, 0x8d58ac26afe12e47L);
         key = HashCommon.murmurHash3(key ^ ChunkPos.pack(chunkX, chunkZ));
         return HashCommon.murmurHash3(key ^ textKey(structure));
     }
 
     private long continentKey(long seed, Identifier dimension, ContinentId id) {
         return HashCommon.murmurHash3(
-                this.worldKey(seed, dimension, 0xa1e3b95f4327d681L) ^ ChunkPos.pack(id.x(), id.z()));
+                worldKey(seed, dimension, 0xa1e3b95f4327d681L) ^ ChunkPos.pack(id.x(), id.z()));
     }
 
-    private long worldKey(long seed, Identifier dimension, long salt) {
+    private static long worldKey(long seed, Identifier dimension, long salt) {
         // Keep the existing draw sequence when migrating the built-in pools to term IDs.
         return HashCommon.murmurHash3(seed ^ salt ^ 1L) ^ textKey(dimension);
     }

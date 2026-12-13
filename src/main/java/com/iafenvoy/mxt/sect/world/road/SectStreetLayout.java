@@ -280,7 +280,7 @@ public final class SectStreetLayout {
 
     private static boolean isPlazaDetail(PoolElementStructurePiece piece) {
         Identifier id = ((SinglePoolElement) piece.getElement()).getTemplateLocation();
-        return id.getNamespace().equals(Sect.MOD_ID) && id.getPath().startsWith("plazas/details/");
+        return id.getNamespace().equals(Sect.MOD_ID) && id.getPath().startsWith("sect/plazas/details/");
     }
 
     private static List<End> ends(PoolElementStructurePiece piece, List<Port> ports, Map<BlockPos, Port> byPosition, Map<PoolElementStructurePiece, Integer> shifts, Set<PoolElementStructurePiece> omitted, SectTerrain.Ground terrain) {
@@ -618,9 +618,10 @@ public final class SectStreetLayout {
             if (!pool.getNamespace().equals(Sect.MOD_ID)) return false;
             return switch (pool.getPath()) {
                 //FIXME::?
-                case "streets", "garden_walk", "wing_walk", "wing", "district_streets", "district_wing",
-                     "campus_streets", "campus_street_end", "steward_office", "dining_hall",
-                     "terminators" -> true;
+                case "roads/streets", "roads/garden_walk", "roads/wing_walk", "sect/wing", "roads/district_streets",
+                     "sect/district_wing",
+                     "roads/campus_streets", "roads/campus_street_end", "sect/steward_office", "sect/dining_hall",
+                     "roads/terminators" -> true;
                 default -> false;
             };
         }

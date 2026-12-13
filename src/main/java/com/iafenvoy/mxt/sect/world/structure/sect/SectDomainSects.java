@@ -1,10 +1,10 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
-import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast.Candidate;
 import it.unimi.dsi.fastutil.HashCommon;
@@ -44,7 +44,7 @@ final class SectDomainSects {
         }
 
         void add(Ranked option) {
-            (option.candidate.tier() == Tier.ENORMOUS ? enormous : large).add(option);
+            (option.candidate.tier() == Tier.ENORMOUS ? this.enormous : this.large).add(option);
         }
     }
 
@@ -97,25 +97,25 @@ final class SectDomainSects {
                         || !SectForecast.plausibleTerrain(plan, x, z, column.floor())
                         || !CultivationSiting.permitsNaturalStructure(seed, root, column.theme())) continue;
 
-                var candidate = new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z));
+                Candidate candidate = new Candidate(tier, root, new BlockPos(x, (int) Math.ceil(column.floor()), z));
                 domains.computeIfAbsent(column.domain(), _ -> new DomainOptions()).add(new Ranked(candidate,
                         roll / chance, link.reach()));
             }
         }
 
         long continentSeed = seed ^ HashCommon.murmurHash3(ChunkPos.pack(site.gridX(), site.gridZ()));
-        var ordered = domains.entrySet().stream()
+        List<Map.Entry<Integer, DomainOptions>> ordered = domains.entrySet().stream()
                 .sorted(Comparator.comparingLong(entry -> HashCommon.murmurHash3(continentSeed ^ entry.getKey())))
                 .toList();
         Map<ChunkPos, Ranked> selected = new HashMap<>();
         Set<Integer> flagships = new HashSet<>();
-        for (var entry : ordered) {
-            var options = entry.getValue();
+        for (Map.Entry<Integer, DomainOptions> entry : ordered) {
+            DomainOptions options = entry.getValue();
             if (reserve(selected, options.enormous, 1)) flagships.add(entry.getKey());
         }
-        for (var entry : ordered) {
+        for (Map.Entry<Integer, DomainOptions> entry : ordered) {
             int domain = entry.getKey();
-            var options = entry.getValue();
+            DomainOptions options = entry.getValue();
             if (flagships.contains(domain)) {
                 reserve(selected, options.large, 1);
             } else {

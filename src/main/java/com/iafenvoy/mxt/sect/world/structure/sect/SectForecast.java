@@ -1,10 +1,10 @@
 package com.iafenvoy.mxt.sect.world.structure.sect;
 
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
-import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.api.SectInfo.Tier;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.structure.PlanningCache;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
@@ -43,7 +43,7 @@ public final class SectForecast {
 
     public record Candidate(Tier tier, ChunkPos root, BlockPos position) implements Comparable<Candidate> {
         public Identifier structure() {
-            return tier.structure();
+            return this.tier.structure();
         }
 
         @Override
@@ -73,7 +73,8 @@ public final class SectForecast {
                         if (link.primary().siting().allows(seed, root, geography)) return false;
                     } else {
                         Candidate selected = links.domainSects.at(seed, geography, biomes, root);
-                        if (selected != null && selected.structure().equals(link.primaryKey().identifier())) return false;
+                        if (selected != null && selected.structure().equals(link.primaryKey().identifier()))
+                            return false;
                     }
                 }
             }

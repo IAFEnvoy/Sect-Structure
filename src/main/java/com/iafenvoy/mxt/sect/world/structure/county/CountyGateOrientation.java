@@ -9,6 +9,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
 import net.minecraft.world.level.levelgen.structure.structures.JigsawStructure;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
@@ -27,11 +28,12 @@ public final class CountyGateOrientation {
 
     public static Rotation choose(Structure.GenerationContext context, Rotation seeded, StructurePoolElement base) {
         if (!APPROACHES.isBound() || APPROACHES.get().context() != context) return seeded;
-        var options = APPROACHES.get();
-        var sockets = base.getShuffledJigsawBlocks(context.structureTemplateManager(), BlockPos.ZERO, Rotation.NONE, RandomSource.create(0));
-        var gates = sockets.stream().filter(socket -> socket.target().equals(CityStructure.APPROACH)).toList();
-        var center = sockets.stream().filter(socket -> socket.name().equals(CityStructure.CENTER)).findFirst().orElse(null);
-        if (center == null || gates.size() != 2 || gates.stream().anyMatch(gate -> CityStructure.facing(gate).getAxis().isVertical())) return seeded;
+        Approaches options = APPROACHES.get();
+        List<StructureTemplate.JigsawBlockInfo> sockets = base.getShuffledJigsawBlocks(context.structureTemplateManager(), BlockPos.ZERO, Rotation.NONE, RandomSource.create(0));
+        List<StructureTemplate.JigsawBlockInfo> gates = sockets.stream().filter(socket -> socket.target().equals(CityStructure.APPROACH)).toList();
+        StructureTemplate.JigsawBlockInfo center = sockets.stream().filter(socket -> socket.name().equals(CityStructure.CENTER)).findFirst().orElse(null);
+        if (center == null || gates.size() != 2 || gates.stream().anyMatch(gate -> CityStructure.facing(gate).getAxis().isVertical()))
+            return seeded;
         Rotation best = seeded;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (Rotation turn : Rotation.values()) {

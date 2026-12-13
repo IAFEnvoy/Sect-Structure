@@ -195,7 +195,7 @@ public final class SectStructureSpacing {
     }
 
     private boolean clearOutposts(BoundingBox box) {
-        var area = new HorizontalBounds(box.minX(), box.minZ(), box.maxX(), box.maxZ());
+        HorizontalBounds area = new HorizontalBounds(box.minX(), box.minZ(), box.maxX(), box.maxZ());
         return this.clearOutpostAreas.computeIfAbsent(area, ignored -> this.clear(box, BuiltinStructureSets.PILLAGER_OUTPOSTS, 0));
     }
 

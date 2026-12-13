@@ -1,12 +1,12 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoadSegment;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
@@ -89,7 +89,7 @@ public final class CountyRoads {
     }
 
     // Chunk X is below 2 million even at the world border. Tagged block X identifies an exact junction.
-    static long junctionId(BlockPos p) {
+    public static long junctionId(BlockPos p) {
         return ChunkPos.pack(p.getX() ^ (1 << 30), p.getZ());
     }
 
@@ -317,7 +317,7 @@ public final class CountyRoads {
     static CountySiting planningSites(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state) {
         if (!WorldgenPriority.surveying()) return generator.settlements(registries, state).countySites();
         // Do not let the atlas initialize the world's memoized hydrology or county siting.
-        var survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
+        CultivationRealmPlan survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
         return new CountySiting(registries, state, generator.getBiomeSource(), new SectForecast(registries, state, generator.getBiomeSource()), survey);
     }
 
@@ -363,9 +363,9 @@ public final class CountyRoads {
         public CountyRoadNetwork.Surface apply(BlockPos p) {
             long key = ChunkPos.pack(p.getX(), p.getZ());
             int slot = (int) HashCommon.mix(key) & (CAPACITY - 1);
-            var cached = this.values[slot];
+            CountyRoadNetwork.Surface cached = this.values[slot];
             if (cached != null && this.keys[slot] == key) return cached;
-            var sampled = surface(this.columns.sample(p.getX(), p.getZ()), this.site);
+            CountyRoadNetwork.Surface sampled = surface(this.columns.sample(p.getX(), p.getZ()), this.site);
             this.keys[slot] = key;
             return this.values[slot] = sampled;
         }

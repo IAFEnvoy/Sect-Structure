@@ -117,9 +117,8 @@ public final class SectLocate {
                     this.add(ring, chunkX, lastZ);
                 }
             }
-            if (radius < this.maxRadius) {
+            if (radius < this.maxRadius)
                 this.pending.add(new Ring(ring.placement(), ring.structures(), ring.link(), radius + 1, this.ringLowerBound(ring, radius + 1)));
-            }
         }
 
         private void add(Ring ring, int x, int z) {
@@ -145,11 +144,9 @@ public final class SectLocate {
             double fromZ = (long) this.origin.getZ() - offset.getZ() - z;
             long inner = (radius - 1L) * width;
             long outer = radius * width;
-            int reach = ring.placement() instanceof SectPlacement sect && sect.isDistrict() && ring.link() != null
-                    ? ring.link().reach() : 0;
+            int reach = ring.placement() instanceof SectPlacement sect && sect.isDistrict() && ring.link() != null ? ring.link().reach() : 0;
             double nearest = Math.max(0, Math.min(Math.min(fromX + inner + 1, outer - fromX), Math.min(fromZ + inner + 1, outer - fromZ)) - reach);
             return nearest * nearest;
         }
     }
-
 }

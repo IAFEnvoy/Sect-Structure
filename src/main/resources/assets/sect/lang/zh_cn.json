@@ -4,6 +4,7 @@
   "item.sect.continent_map": "大陆舆图",
   "item.sect.plate_map": "板块测绘图",
   "item.sect.sect_map": "宗门导览图",
+  "sect_map.sect.named": "%s导览图",
   "sect_map.sect.outside": "在宗门内使用空白导览图即可绘制。",
   "sect_map.sect.failed": "暂时无法绘制宗门导览图。",
   "sect_map.sect.marker.gate": "山门",

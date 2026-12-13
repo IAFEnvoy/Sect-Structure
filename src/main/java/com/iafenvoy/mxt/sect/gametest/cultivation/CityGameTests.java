@@ -109,7 +109,7 @@ public final class CityGameTests {
         CountyRoads.Preview preview = CountyRoads.preview(generator, registries, state, height, level.getStructureManager(), geography.independentSurvey(), site);
         checkCountyRatio(helper, generator, registries, state, geography, site, preview);
         checkRoadRange(helper, registries, state, height, geography, site, generator, preview);
-        ChunkPos root = new ChunkPos(-87, -105);
+        ChunkPos root = new ChunkPos(-179, -77);
         ChunkPos destination = new ChunkPos(-87, -40);
         ChunkPos branch = new ChunkPos(-112, 95);
         helper.assertTrue(placement.isStructureChunk(state, root.x(), root.z()), "Reference county is outside its placement grid");
@@ -130,7 +130,7 @@ public final class CityGameTests {
         // The flat GameTest preset disables natural structure starts in its own level.
         StructureManager manager = new StructureManager(level, new WorldOptions(seed, true, false), null);
         Map<Long, List<StructureTemplate.JigsawBlockInfo>> gatesByRoot = new HashMap<>();
-        ChunkPos twoGate = new ChunkPos(195, 201);
+        ChunkPos twoGate = new ChunkPos(-368, -651);
         for (ChunkPos endpoint : List.of(root, destination, branch, twoGate)) {
             ProtoChunk chunk = new ProtoChunk(endpoint, UpgradeData.EMPTY, height, containers, null);
             generator.createStructures(registries, state, manager, chunk, level.getStructureManager(), ContinentId.DEFAULT_DIMENSION);
@@ -243,7 +243,7 @@ public final class CityGameTests {
         BlockPos entrance = new BlockPos(90038, 78, 55499), exit = new BlockPos(90006, 77, 55550);
         Set<BlockPos> street = new HashSet<>(), paving = new HashSet<>();
         // Generate the village's street and two approaches in separate proto chunks.
-        var bounds = BoundingBox.fromCorners(entrance, exit).inflatedBy(4, 0, 4);
+        BoundingBox bounds = BoundingBox.fromCorners(entrance, exit).inflatedBy(4, 0, 4);
         for (ChunkPos pos : ChunkPos.rangeClosed(new ChunkPos(bounds.minX() >> 4, bounds.minZ() >> 4),
                 new ChunkPos(bounds.maxX() >> 4, bounds.maxZ() >> 4)).toList()) {
             ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, containers, null);
@@ -1226,7 +1226,7 @@ public final class CityGameTests {
                 if (x >= 16 && x <= 23) depth = 3;
                 if (x >= 40 && x <= 43 || x >= 80 && x <= 110) depth = 4;
                 if (x >= 144 && x <= 152) depth = 16;
-                return start.getY() - depth * Math.clamp(2 + side * z, 0, 4) / 4;
+                return start.getY() - depth * Math.clamp(2 + (long) side * z, 0, 4) / 4;
             };
             List<BlockPos> path = side == 1 ? List.of(start, end) : List.of(end, start);
             Predicate<BlockPos> clear = pos -> Math.abs(pos.getZ()) <= 2;
@@ -1279,8 +1279,8 @@ public final class CityGameTests {
             for (int z = -3; z <= 3; z++) {
                 BlockPos column = start.offset(x, 0, z);
                 int height = hillside.at(column.getX(), column.getZ());
-                for (int y = start.getY() - 10; y <= height; y++)
-                    level.setBlock(column.atY(y), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                for (int y = start.getY() - 10; y <= start.getY() + 4; y++)
+                    level.setBlock(column.atY(y), (y <= height ? Blocks.STONE : Blocks.AIR).defaultBlockState(), Block.UPDATE_CLIENTS);
             }
         SectStairway.CountyRoute trace = new SectStairway.CountyRoute(1, 2, List.of(AtlasRoadSegment.between(start, end)), TEST_ROAD_MATERIALS);
         Map<ChunkPos, List<SectStairway.Tread>> slices = new HashMap<>();
@@ -1305,10 +1305,10 @@ public final class CityGameTests {
                         && (railing.is(Blocks.SPRUCE_FENCE)
                         || railing.is(Blocks.SPRUCE_LOG) && level.getBlockState(edge.above(2)).is(Blocks.LANTERN)),
                 "The cliff edge needs a wooden deck and railing");
-        helper.assertTrue(level.getBlockState(edge.below(2)).is(Blocks.SPRUCE_LOG)
-                        && level.getBlockState(edge.north().below(2)).is(Blocks.SPRUCE_LOG)
-                        && level.getBlockState(edge.north().below(3)).is(Blocks.SPRUCE_LOG),
-                "The timber brace must step down toward the cliff");
+        for (BlockPos brace : List.of(edge.below(2), edge.north().below(2), edge.north().below(3))) {
+            BlockState state = level.getBlockState(brace);
+            helper.assertTrue(state.is(Blocks.SPRUCE_LOG), "Missing timber brace at " + brace + ": " + state + "; deck=" + edge);
+        }
         helper.assertTrue(level.isEmptyBlock(edge.east().below(4))
                         && level.getBlockState(edge.north(5).below()).is(Blocks.STONE),
                 "The boardwalk should keep the open slope and its rock wall");
@@ -1819,10 +1819,10 @@ public final class CityGameTests {
         LevelHeightAccessor height = LevelHeightAccessor.create(settings.noiseSettings().minY(), settings.noiseSettings().height());
         CultivationRealmPlan geography = CultivationRealmTerrain.plan(random.sampler());
         CountyRoads.Preview preview = CountyRoadPlans.gateForecast(generator, registries, state, height, level.getStructureManager(), geography.site(0, 0));
-        BlockPos fork = new BlockPos(6144, 0, -6048);
-        long junction = ChunkPos.pack(fork.getX() ^ (1 << 30), fork.getZ());
-        CountyRoads.Link shared = preview.roads().get(CountyRoads.Edge.between(ChunkPos.pack(381, -414), junction));
-        helper.assertTrue(shared != null && shared.segments().stream().anyMatch(segment -> segment.fromX() == 5952 && segment.fromZ() == -6240),
+        BlockPos fork = new BlockPos(8594, 0, -4927);
+        long junction = CountyRoads.junctionId(fork);
+        CountyRoads.Link shared = preview.roads().get(CountyRoads.Edge.between(ChunkPos.pack(510, -295), junction));
+        helper.assertTrue(shared != null && shared.segments().stream().anyMatch(segment -> segment.fromX() == 8448 && segment.fromZ() == -4800),
                 "The road forecast must retain the bend on the route to the shared junction");
 
         Structure road = registries.lookupOrThrow(Registries.STRUCTURE)

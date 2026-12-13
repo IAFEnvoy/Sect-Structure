@@ -14,8 +14,8 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RecursiveAction;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 
 import static com.iafenvoy.mxt.sect.world.structure.county.CountyRoadCurves.distance;
@@ -83,14 +83,18 @@ public final class CountyRoadNetwork {
         return planTerrain(centers, range, limit, forks, clusters, p -> new Surface(terrain.applyAsDouble(p), 0));
     }
 
-    /** Finite base costs must be at least 1 for the Euclidean A* lower bound. */
+    /**
+     * Finite base costs must be at least 1 for the Euclidean A* lower bound.
+     */
     public static Map<Edge, Link> planTerrain(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks,
                                               List<Cluster> clusters, Function<BlockPos, Surface> terrain) {
         if (range == 0 || centers.size() < 2) return Map.of();
         return new CountyRoadNetwork(centers, range, limit, forks, clusters, () -> terrain, 1).build();
     }
 
-    /** Like planTerrain, but supplies one independent, deterministic sampler per CPU lane. */
+    /**
+     * Like planTerrain, but supplies one independent, deterministic sampler per CPU lane.
+     */
     public static Map<Edge, Link> survey(Map<Long, BlockPos> centers, int range, int limit, ForkSettings forks,
                                          List<Cluster> clusters, Supplier<Function<BlockPos, Surface>> sampler) {
         if (range == 0 || centers.size() < 2) return Map.of();
@@ -150,7 +154,7 @@ public final class CountyRoadNetwork {
             if (this.forkOrigins.containsKey(s)) continue;
             if (this.lanes.size() > 1 && i >= windowEnd) {
                 // Short lookahead only. Acceptance still depends on the preceding forks.
-                var pending = new LinkedHashSet<Edge>();
+                LinkedHashSet<Edge> pending = new LinkedHashSet<>();
                 for (windowEnd = i; windowEnd < proposals.size() && pending.size() < 4 * this.lanes.size(); windowEnd++) {
                     Fork next = proposals.get(windowEnd);
                     if (used.contains(next.a) || used.contains(next.b) || used.contains(next.c)) continue;
@@ -194,12 +198,12 @@ public final class CountyRoadNetwork {
         Map<Long, Integer> issued = new HashMap<>();
         used.forEach(county -> issued.put(county, 1));
         List<Edge> candidates = new ArrayList<>();
-        var ordered = mesh.stream().filter(e -> !chosen.contains(e) && this.span(e) <= this.range)
+        List<Edge> ordered = mesh.stream().filter(e -> !chosen.contains(e) && this.span(e) <= this.range)
                 .sorted(Comparator.<Edge>comparingDouble(this::span).thenComparing(Comparator.naturalOrder())).toList();
         if (this.lanes.size() > 1) {
             // Assume viable candidates for the shortlist only. Real issuance below still handles unreachable edges.
-            var expected = new HashMap<>(issued);
-            var pending = new ArrayList<Edge>();
+            HashMap<Long, Integer> expected = new HashMap<>(issued);
+            ArrayList<Edge> pending = new ArrayList<>();
             for (Edge e : ordered) {
                 int a = expected.getOrDefault(e.first(), 0), b = expected.getOrDefault(e.second(), 0);
                 if (Math.min(a, b) >= this.limit) continue;
@@ -385,23 +389,29 @@ public final class CountyRoadNetwork {
     // Only the pure corridor searches can run concurrently. No lane touches templates, chunks,
     // the accepted graph, or the caller's mutable route cache. Commit in deterministic edge order.
     private void surveyRoutes(Collection<Edge> candidates) {
-        var edges = candidates.stream().filter(e -> !this.routes.containsKey(e)).toList();
+        List<Edge> edges = candidates.stream().filter(e -> !this.routes.containsKey(e)).toList();
         if (edges.isEmpty()) return;
-        var results = new CountyRoadCorridors.Route[edges.size()];
-        var cursor = new AtomicInteger();
+        CountyRoadCorridors.Route[] results = new CountyRoadCorridors.Route[edges.size()];
+        AtomicInteger cursor = new AtomicInteger();
         class Lane extends RecursiveAction {
             final CountyRoadCorridors search;
-            Lane(CountyRoadCorridors search) { this.search = search; }
-            @Override protected void compute() {
+
+            Lane(CountyRoadCorridors search) {
+                this.search = search;
+            }
+
+            @Override
+            protected void compute() {
                 for (int i; (i = cursor.getAndIncrement()) < edges.size(); ) {
-                    var edge = edges.get(i);
-                    results[i] = this.search.find(nodes.get(edge.first()), nodes.get(edge.second()));
+                    Edge edge = edges.get(i);
+                    results[i] = this.search.find(CountyRoadNetwork.this.nodes.get(edge.first()), CountyRoadNetwork.this.nodes.get(edge.second()));
                 }
             }
         }
         PlanningWorkers.invoke(new RecursiveAction() {
-            @Override protected void compute() {
-                invokeAll(lanes.stream().map(Lane::new).toList());
+            @Override
+            protected void compute() {
+                invokeAll(CountyRoadNetwork.this.lanes.stream().map(Lane::new).toList());
             }
         });
         for (int i = 0; i < edges.size(); i++) this.routes.put(edges.get(i), results[i]);

@@ -1,16 +1,11 @@
 package com.iafenvoy.mxt.sect.screen.gui.atlas;
 
-import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
-import net.minecraft.world.level.material.MapColor;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
+import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.material.MapColor;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.PriorityQueue;
+import java.util.*;
 
 final class SectMapRoads {
     private static final int SIDE = SectMapS2CPayload.SIDE;
@@ -18,18 +13,24 @@ final class SectMapRoads {
     private static final byte STONE = MapColor.STONE.getPackedId(MapColor.Brightness.NORMAL);
     private static final byte WOOD = MapColor.WOOD.getPackedId(MapColor.Brightness.NORMAL);
 
-    record Line(int from, int to, boolean timber) {}
+    record Line(int from, int to, boolean timber) {
+    }
+
     record Point(double x, double z) {
         Point toward(Point next, double t) {
-            return new Point(x + t * (next.x - x), z + t * (next.z - z));
+            return new Point(this.x + t * (next.x - this.x), this.z + t * (next.z - this.z));
         }
 
         double distance(Point next) {
-            return Math.hypot(next.x - x, next.z - z);
+            return Math.hypot(next.x - this.x, next.z - this.z);
         }
     }
-    record Stroke(Point from, Point to, boolean timber, boolean main) {}
-    record Layers(byte[] background, List<Line> lines, List<Stroke> strokes) {}
+
+    record Stroke(Point from, Point to, boolean timber, boolean main) {
+    }
+
+    record Layers(byte[] background, List<Line> lines, List<Stroke> strokes) {
+    }
 
     static Layers trace(SectMapS2CPayload chart) {
         byte[] pixels = chart.pixels();
@@ -95,7 +96,7 @@ final class SectMapRoads {
 
     private static Point tangent(int node, int other, List<Line> lines, Map<Integer, List<Integer>> junctions) {
         Point p = point(node);
-        var links = junctions.get(node);
+        List<Integer> links = junctions.get(node);
         if (links.size() != 2) return p;
         Point next = point(other);
         double length = p.distance(next);
@@ -105,26 +106,27 @@ final class SectMapRoads {
         return p.toward(next, Math.min(3.2, shortSide * .47) / length);
     }
 
-    private record Station(int node, double distance) {}
+    private record Station(int node, double distance) {
+    }
 
     private static boolean[] mainRoutes(List<Line> lines, Map<Integer, List<Integer>> junctions, SectMapS2CPayload chart) {
         boolean[] main = new boolean[lines.size()];
         if (junctions.isEmpty()) return main;
-        var gate = chart.markers().stream().filter(marker -> marker.kind() == SectMapMarker.Kind.GATE).findFirst();
+        Optional<SectMapMarker> gate = chart.markers().stream().filter(marker -> marker.kind() == SectMapMarker.Kind.GATE).findFirst();
         if (gate.isEmpty()) return main;
         int start = nearest(gate.get(), chart, junctions);
         int[] parent = new int[SIDE * SIDE];
         double[] distance = new double[parent.length];
         Arrays.fill(parent, -1);
         Arrays.fill(distance, Double.POSITIVE_INFINITY);
-        var queue = new PriorityQueue<>(Comparator.comparingDouble(Station::distance).thenComparingInt(Station::node));
+        PriorityQueue<Station> queue = new PriorityQueue<>(Comparator.comparingDouble(Station::distance).thenComparingInt(Station::node));
         distance[start] = 0;
         queue.add(new Station(start, 0));
         while (!queue.isEmpty()) {
-            var station = queue.remove();
+            Station station = queue.remove();
             if (station.distance() > distance[station.node()]) continue;
             for (int index : junctions.get(station.node())) {
-                var line = lines.get(index);
+                Line line = lines.get(index);
                 int to = opposite(line, station.node());
                 double cost = station.distance() + point(station.node()).distance(point(to));
                 if (cost >= distance[to]) continue;
@@ -133,7 +135,7 @@ final class SectMapRoads {
                 queue.add(new Station(to, cost));
             }
         }
-        for (var marker : chart.markers()) {
+        for (SectMapMarker marker : chart.markers()) {
             boolean destination = switch (marker.kind()) {
                 case HALL, ANCESTRAL, ALCHEMY, SWORD, SCRIPTURE, MEDITATION, HERBALISM -> true;
                 default -> false;
@@ -150,7 +152,7 @@ final class SectMapRoads {
     }
 
     private static int nearest(SectMapMarker marker, SectMapS2CPayload chart, Map<Integer, List<Integer>> junctions) {
-        var pos = marker.position();
+        BlockPos pos = marker.position();
         Point target = new Point(SIDE / 2.0 - .5 + (pos.getX() - chart.centerX() + .5) / chart.unitsPerPixel(),
                 SIDE / 2.0 - .5 + (pos.getZ() - chart.centerZ() + .5) / chart.unitsPerPixel());
         return junctions.keySet().stream().min(Comparator.<Integer>comparingDouble(node -> point(node).distance(target))
@@ -167,7 +169,7 @@ final class SectMapRoads {
 
     private static void follow(int start, byte[] pixels, int[] edges, int[] used, List<Line> lines) {
         while (edges[start] != used[start]) {
-            var trail = new ArrayList<Integer>();
+            ArrayList<Integer> trail = new ArrayList<>();
             int point = start;
             trail.add(point);
             do {
@@ -206,7 +208,7 @@ final class SectMapRoads {
 
     // Thin the paved footprint in two passes while preserving connections at forks and loops.
     private static void thin(boolean[] mask) {
-        var remove = new ArrayList<Integer>();
+        ArrayList<Integer> remove = new ArrayList<>();
         boolean changed;
         do {
             changed = false;

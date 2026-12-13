@@ -38,7 +38,9 @@ public final class StructureSnow {
         allowSnow(level, grade);
     }
 
-    /** Temporarily allows snow on authored surfaces such as courtyards. */
+    /**
+     * Temporarily allows snow on authored surfaces such as courtyards.
+     */
     public static void allowSnow(WorldGenLevel level, Runnable generate) {
         Placement placement = level instanceof WorldGenRegion region ? REGIONS.getIfPresent(region) : null;
         if (placement == null || !placement.recording) {

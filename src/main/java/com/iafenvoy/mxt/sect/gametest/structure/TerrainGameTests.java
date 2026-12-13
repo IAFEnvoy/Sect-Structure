@@ -82,7 +82,7 @@ public final class TerrainGameTests {
                 "Large frontage can accept two extra blocks of terrain relief at its entrance height");
         helper.assertFalse(SectTerraces.range(lot, lower, steppedLot).fits(),
                 "The same terrain stays beyond the fill and cut budget of ordinary courtyards");
-        PoolElementStructurePiece plaza = piece(level, "medium_plaza", origin);
+        PoolElementStructurePiece plaza = piece(level, "sect/medium_plaza", origin);
         SectTerrain.Ground hollow = (x, z) -> x > site.minX() && x < site.maxX() && z > site.minZ() && z < site.maxZ()
                 ? lower - 12 : lower;
         helper.assertTrue(SectStreetLayout.terraceShift(context, List.of(plaza), hollow).orElseThrow() == 0,
@@ -108,9 +108,9 @@ public final class TerrainGameTests {
                 "The large campus must plan its first plaza and road connections at the height of the perimeter");
 
         SectTerrain.Ground hill = (x, z) -> lower + Math.clamp(Math.floorDiv(origin.getZ() - z, 3), 0, 10);
-        PoolElementStructurePiece avenue = piece(level, "avenue", origin.offset(15, 0, -31));
+        PoolElementStructurePiece avenue = piece(level, "roads/avenue", origin.offset(15, 0, -31));
         BlockPos hallOrigin = origin.north(68);
-        PoolElementStructurePiece hall = piece(level, "inner_hall", hallOrigin);
+        PoolElementStructurePiece hall = piece(level, "sect/inner_hall", hallOrigin);
         List<PoolElementStructurePiece> fitted = SectStreetLayout.fit(context, List.of(plaza, avenue, hall), false, hill).orElseThrow()
                 .build().pieces().stream().filter(PoolElementStructurePiece.class::isInstance)
                 .map(PoolElementStructurePiece.class::cast).toList();
@@ -125,8 +125,8 @@ public final class TerrainGameTests {
 
         // The block ridge crosses half of the upper building footprint.
         SectTerrain.Ground ridge = (x, z) -> hill.at(x, z) + (x >= origin.getX() + 20 && z < origin.getZ() - 40 ? 16 : 0);
-        helper.assertTrue(SectStreetLayout.fit(context, List.of(piece(level, "medium_plaza", origin),
-                        piece(level, "avenue", origin.offset(15, 0, -31)), piece(level, "inner_hall", hallOrigin)),
+        helper.assertTrue(SectStreetLayout.fit(context, List.of(piece(level, "sect/medium_plaza", origin),
+                        piece(level, "roads/avenue", origin.offset(15, 0, -31)), piece(level, "sect/inner_hall", hallOrigin)),
                 false, ridge).isEmpty(), "A building footprint that intersects a rock face must be rejected");
 
         placeTestPieces(level, List.of(hall), hall.getPosition());

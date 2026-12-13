@@ -12,10 +12,10 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSpreadPlacement;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectJigsawStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
@@ -91,8 +91,7 @@ public final class CultivationLocate {
         boolean supported = switch (structure) {
             case CityStructure ignored -> COUNTY.equals(id);
             case SectJigsawStructure ignored -> id.equals(Tier.SMALL.structure()) || id.equals(Tier.MEDIUM.structure());
-            case LargeSectStructure large ->
-                    large.isPrimary() && CAMPUSES.contains(id);
+            case LargeSectStructure large -> large.isPrimary() && CAMPUSES.contains(id);
             default -> false;
         };
         if (!supported) return false;
@@ -146,19 +145,20 @@ public final class CultivationLocate {
             SettlementLocateResults results = ContinentMapService.settlementLocateResults(level, site);
             for (Candidate candidate : candidates) {
                 if (best != null && candidate.distanceSqr() > best.distanceSqr()) break;
-                if (!this.starts(generator, level, results, candidate.root(), natural).contains(candidate.target().id())) continue;
+                if (!this.starts(generator, level, results, candidate.root(), natural).contains(candidate.target().id()))
+                    continue;
                 BlockPos position = candidate.position();
                 if (candidate.target().structure().value() instanceof LargeSectStructure campus) {
                     position = this.gates.getIfPresent(candidate.root());
                     if (position == null) {
                         // The locate cache stores IDs. Recover a missing gate from the shared noise plan.
-                        var choice = this.settlements.sect(campus, candidate.root(), level, level.getStructureManager());
+                        Optional<CultivationSettlements.Choice> choice = this.settlements.sect(campus, candidate.root(), level, level.getStructureManager());
                         if (choice.isEmpty()) continue;
                         position = choice.get().pieces().pieces().getFirst().getLocatorPosition();
                         this.gates.put(candidate.root(), position);
                     }
                 }
-                var actual = new Candidate(candidate.target(), candidate.root(), position, distanceSqr(origin, position));
+                Candidate actual = new Candidate(candidate.target(), candidate.root(), position, distanceSqr(origin, position));
                 if (best == null || actual.compareTo(best) < 0) best = actual;
             }
         }
@@ -211,7 +211,7 @@ public final class CultivationLocate {
             return starts;
         }
         return this.checked.asMap().computeIfAbsent(root, pos -> {
-            Set<Identifier> saved = savedStarts(level, pos);
+            Set<Identifier> saved = this.savedStarts(level, pos);
             if (saved != null) return saved;
             if (!natural) return Set.of();
             Set<Identifier> verified = results.get(root);
@@ -219,7 +219,7 @@ public final class CultivationLocate {
             PalettedContainerFactory containers = PalettedContainerFactory.create(level.registryAccess());
             ProtoChunk probe = new ProtoChunk(pos, UpgradeData.EMPTY, level, containers, null);
             generator.previewSettlementStarts(level, this.state, probe);
-            Set<Identifier> starts = readStarts(probe, registry);
+            Set<Identifier> starts = this.readStarts(probe, registry);
             results.record(root, starts);
             return starts;
         });
@@ -252,14 +252,14 @@ public final class CultivationLocate {
     }
 
     private @Nullable Set<Identifier> savedStarts(ServerLevel level, ChunkPos pos) {
-        var chunk = savedChunk(level, pos);
+        CompoundTag chunk = savedChunk(level, pos);
         if (chunk == null) return null;
         Set<Identifier> starts = new HashSet<>();
         chunk.forEach((key, tag) -> {
             if (tag instanceof CompoundTag start && !start.getListOrEmpty("Children").isEmpty()) {
                 Identifier id = Identifier.tryParse(key);
                 if (id != null && CAMPUSES.contains(id)) {
-                    var piece = start.getListOrEmpty("Children").getCompoundOrEmpty(0);
+                    CompoundTag piece = start.getListOrEmpty("Children").getCompoundOrEmpty(0);
                     piece.getLong("campus_gate").ifPresent(gate -> this.gates.put(pos, BlockPos.of(gate)));
                 }
                 if (id != null) starts.add(id);

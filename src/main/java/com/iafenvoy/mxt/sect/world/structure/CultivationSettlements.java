@@ -90,7 +90,7 @@ public final class CultivationSettlements {
             })) continue;
             this.at(set, chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
         }
-        if (chunk.getAllStarts().values().stream().noneMatch(start -> start.isValid() && this.isPrimary(start.getStructure()))) {
+        if (chunk.getAllStarts().values().stream().noneMatch(start -> start.isValid() && this.isPrimary(start.getStructure())))
             this.fallback(chunk.getPos(), chunk, templates).ifPresent(choice -> {
                 List<BoundingBox> occupied = choice.pieces().pieces().stream().filter(piece -> !(piece instanceof SectTerraceEdge)).map(StructurePiece::getBoundingBox).toList();
                 if (chunk.getAllStarts().values().stream().filter(StructureStart::isValid)
@@ -98,7 +98,6 @@ public final class CultivationSettlements {
                         .map(StructurePiece::getBoundingBox)
                         .noneMatch(existing -> occupied.stream().anyMatch(existing::intersects))) commit(chunk, choice);
             });
-        }
         this.county(chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
     }
 
@@ -126,7 +125,8 @@ public final class CultivationSettlements {
         })).get();
     }
 
-    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {}
+    public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
+    }
 
     public List<PlannedSect> sectsAt(ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates) {
         ArrayList<PlannedSect> found = new ArrayList<>();
@@ -192,7 +192,7 @@ public final class CultivationSettlements {
                     .flatMap(site -> city.fitCounty(context, site, this.state))
                     : localSect && structure instanceof SectJigsawStructure sect ? sect.findLayout(context)
                     : structure.findValidGenerationPoint(context);
-            var selected = choice(structure, stub);
+            Optional<Choice> selected = choice(structure, stub);
             if (set.is(BuiltinStructureSets.VILLAGES))
                 return selected.filter(village -> LargeSectStructure.clearOfCampuses(context,
                         village.pieces().pieces().stream().map(StructurePiece::getBoundingBox).toList()));

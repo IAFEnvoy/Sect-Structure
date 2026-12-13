@@ -1,0 +1,26 @@
+{
+  "weight": 10,
+  "matched_weight": 1000,
+  "map_icon": { "id": "minecraft:brewing_stand" },
+  "primary_template": {
+    "templates": [
+      "sect:sect/cultivation/alchemy_1",
+      "sect:sect/cultivation/alchemy_2",
+      "sect:sect/cultivation/alchemy_3",
+      "sect:sect/cultivation/alchemy_4"
+    ]
+  },
+  "auxiliary_template": {
+    "prefix": "sect:sect/cultivation/herb_garden_",
+    "variants": [1, 2, 3, 4]
+  },
+  "name_pool": {
+    "roots": ["sect:cinnabar_dan"]
+  },
+  "matches": [
+    {
+      "prefixes": ["sect:torch"],
+      "roots": ["sect:cinnabar_dan"]
+    }
+  ]
+}

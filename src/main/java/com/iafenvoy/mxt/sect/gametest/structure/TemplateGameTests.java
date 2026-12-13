@@ -49,20 +49,35 @@ public final class TemplateGameTests {
         ServerLevel level = helper.getLevel();
         StructureTemplateManager manager = level.getStructureManager();
         Registry<StructureTemplatePool> pools = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
+        Map<Identifier, Integer> campusStreets = new HashMap<>();
         Map<String, Set<Identifier>> templates = new HashMap<>();
         pools.listElements().filter(pool -> pool.key().identifier().getNamespace().equals("sect")).forEach(pool -> {
             for (Pair<StructurePoolElement, Integer> entry : pool.value().getTemplates()) {
                 SinglePoolElement element = (SinglePoolElement) entry.getFirst();
                 Identifier id = element.getTemplateLocation();
+                if (pool.key().identifier().equals(Sect.id("roads/campus_streets")))
+                    helper.assertTrue(campusStreets.put(id, entry.getSecond()) == null, "Duplicate campus street " + id);
                 helper.assertTrue(manager.get(id).isPresent(), "Missing template " + id);
                 if (!id.getPath().startsWith("city/"))
                     templates.computeIfAbsent(family(id), ignored -> new HashSet<>()).add(id);
             }
         });
+        helper.assertTrue(campusStreets.equals(Map.of(Sect.id("roads/streets/campus_street_1"), 5,
+                        Sect.id("roads/streets/campus_street_2"), 3, Sect.id("roads/streets/campus_street_4"), 2)),
+                "Unexpected campus street weights: " + campusStreets);
+        for (String name : List.of("great_hall_1", "great_hall_2", "great_hall_4", "side_hall_1")) {
+            StructureTemplate hall = manager.get(Sect.id("sect/main_court/" + name)).orElseThrow();
+            Vec3i size = hall.getSize();
+            helper.assertTrue(size.getX() == 35 && size.getZ() == 25 && (size.getY() >= 20) == name.startsWith("great_hall_"),
+                    "Unexpected hall footprint or roof height: " + name);
+        }
         Set<String> plazaBases = Set.of("small_plaza", "medium_plaza", "arrival");
-        helper.assertTrue(templates.size() == 52, "Unexpected template families: " + templates.keySet());
+        helper.assertTrue(templates.size() == 54, "Unexpected template families: " + templates.keySet());
         templates.forEach((type, choices) -> {
-            boolean valid = plazaBases.contains(type) ? choices.size() == 1 : choices.size() >= 4;
+            boolean valid = switch (type) {
+                case "campus_street" -> choices.equals(campusStreets.keySet());
+                default -> plazaBases.contains(type) ? choices.size() == 1 : choices.size() >= 4;
+            };
             helper.assertTrue(valid, "Incorrect template count for " + type + ": " + choices);
         });
         Block grayTiles = BuiltInRegistries.BLOCK.getValue(Identifier.parse("ultramarine:gray_roof_tile_stairs"));
@@ -73,10 +88,12 @@ public final class TemplateGameTests {
                 "spirit_pavilion", Blocks.ENCHANTING_TABLE, "sect_treasury", Blocks.CHEST);
         for (Identifier id : templates.values().stream().flatMap(Set::stream).toList()) {
             StructureTemplate model = manager.get(id).orElseThrow();
-            if (id.getPath().startsWith("mountain/")) {
+            String path = id.getPath();
+            if (path.startsWith("sect/cultivation/") || path.startsWith("sect/training/")
+                    || path.startsWith("sect/facilities/lodging_") || path.startsWith("sect/facilities/campus_")) {
                 Vec3i size = model.getSize();
-                var doors = model.getJigsaws(BlockPos.ZERO, Rotation.NONE);
-                var entrance = new BlockPos(size.getX() / 2, 2, size.getZ() - 1);
+                List<StructureTemplate.JigsawBlockInfo> doors = model.getJigsaws(BlockPos.ZERO, Rotation.NONE);
+                BlockPos entrance = new BlockPos(size.getX() / 2, 2, size.getZ() - 1);
                 helper.assertTrue(doors.size() == 1 && doors.getFirst().info().pos().equals(entrance)
                                 && doors.getFirst().name().equals(Sect.id("entry"))
                                 && JigsawBlock.getFrontFacing(doors.getFirst().info().state()) == Direction.SOUTH,
@@ -87,7 +104,7 @@ public final class TemplateGameTests {
                     .forEach(window -> windows.add(window.pos()));
             helper.assertTrue(windows.stream().noneMatch(position -> windows.contains(position.above())),
                     "A two-block window overlaps another window in " + id);
-            if (id.getPath().startsWith("plazas/details/")) {
+            if (id.getPath().startsWith("sect/plazas/details/")) {
                 StructurePlaceSettings settings = new StructurePlaceSettings();
                 Set<BlockPos> water = new HashSet<>();
                 model.filterBlocks(BlockPos.ZERO, settings, Blocks.WATER).forEach(block -> water.add(block.pos()));
@@ -97,9 +114,9 @@ public final class TemplateGameTests {
             }
         }
         for (int variant = 1; variant <= 4; variant++) {
-            StructureTemplate library = manager.get(Sect.id("halls/library_" + variant)).orElseThrow();
-            StructureTemplate alchemy = manager.get(Sect.id("halls/alchemy_house_" + variant)).orElseThrow();
-            StructureTemplate hall = manager.get(Sect.id("halls/hall_" + variant)).orElseThrow();
+            StructureTemplate library = manager.get(Sect.id("sect/halls/library_" + variant)).orElseThrow();
+            StructureTemplate alchemy = manager.get(Sect.id("sect/halls/alchemy_house_" + variant)).orElseThrow();
+            StructureTemplate hall = manager.get(Sect.id("sect/halls/hall_" + variant)).orElseThrow();
             helper.assertTrue(!library.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), Blocks.BOOKSHELF).isEmpty(),
                     "Library furniture is missing in variant " + variant);
             helper.assertTrue(!alchemy.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), Blocks.BREWING_STAND).isEmpty(),
@@ -108,7 +125,7 @@ public final class TemplateGameTests {
             helper.assertTrue(roofTiles != Blocks.AIR && !hall.filterBlocks(BlockPos.ZERO, new StructurePlaceSettings(), roofTiles).isEmpty(),
                     "Ultramarine roof tiles are missing in hall " + variant);
             for (Map.Entry<String, Block> facility : facilities.entrySet()) {
-                Identifier id = Sect.id("facilities/" + facility.getKey() + "_" + variant);
+                Identifier id = Sect.id("sect/facilities/" + facility.getKey() + "_" + variant);
                 StructureTemplate model = manager.get(id).orElseThrow();
                 List<StructureTemplate.JigsawBlockInfo> doors = model.getJigsaws(BlockPos.ZERO, Rotation.NONE);
                 helper.assertTrue(model.getSize().getX() == 13 && model.getSize().getZ() == 16 && doors.size() == 1
@@ -131,9 +148,9 @@ public final class TemplateGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(256, 32, 256);
         StructureTemplateManager manager = level.getStructureManager();
-        SinglePoolElement training = LargeSectStructure.pool(context(level, ChunkPos.containing(origin), level.getSeed()), "wing")
+        SinglePoolElement training = LargeSectStructure.pool(context(level, ChunkPos.containing(origin), level.getSeed()), "sect/wing")
                 .value().getTemplates().stream().map(entry -> (SinglePoolElement) entry.getFirst())
-                .filter(element -> element.getTemplateLocation().equals(Sect.id("courtyards/training_yard_1")))
+                .filter(element -> element.getTemplateLocation().equals(Sect.id("sect/courtyards/training_yard_1")))
                 .findFirst().orElseThrow();
         for (Rotation rotation : List.of(Rotation.NONE, Rotation.CLOCKWISE_90)) {
             BlockPos start = origin.east(48 * rotation.ordinal());
@@ -161,7 +178,7 @@ public final class TemplateGameTests {
         }
 
         BlockPos courtOrigin = origin.south(48);
-        PoolElementStructurePiece court = piece(level, "lecture_court", courtOrigin);
+        PoolElementStructurePiece court = piece(level, "sect/lecture_court", courtOrigin);
         placeTestPieces(level, List.of(court), courtOrigin);
         for (int y = 4; y <= 7; y++) {
             helper.assertTrue(level.getBlockState(courtOrigin.offset(17, y, 18)).is(Blocks.RED_TERRACOTTA),
@@ -171,7 +188,7 @@ public final class TemplateGameTests {
         helper.assertTrue(level.getBlockState(slopeNorth).getValue(BlockStateProperties.HORIZONTAL_FACING) == Direction.SOUTH,
                 "The roof tile must rise from the north eave toward the ridge");
 
-        PoolElementStructurePiece inner = piece(level, "inner_hall", origin.south(160), Rotation.COUNTERCLOCKWISE_90, 0);
+        PoolElementStructurePiece inner = piece(level, "sect/inner_hall", origin.south(160), Rotation.COUNTERCLOCKWISE_90, 0);
         placeTestPieces(level, List.of(inner), inner.getPosition());
         checkFacade(helper, inner, new BoundingBox(4, 8, 20, 14, 8, 20), new BlockPos(9, 5, 20));
         checkFacade(helper, inner, new BoundingBox(29, 6, 28, 37, 6, 28), new BlockPos(33, 3, 28));
@@ -180,7 +197,7 @@ public final class TemplateGameTests {
         helper.assertTrue(level.getBlockState(windowTop.below()).is(window) && level.isEmptyBlock(windowTop),
                 "The carved window needs room for the upper half of its model");
 
-        PoolElementStructurePiece shrine = piece(level, "sanctuary", origin.south(235), Rotation.COUNTERCLOCKWISE_90, 1);
+        PoolElementStructurePiece shrine = piece(level, "sect/sanctuary", origin.south(235), Rotation.COUNTERCLOCKWISE_90, 1);
         placeTestPieces(level, List.of(shrine), shrine.getPosition());
         checkFacade(helper, shrine, new BoundingBox(10, 8, 12, 24, 9, 12), new BlockPos(17, 5, 12));
 
@@ -271,7 +288,7 @@ public final class TemplateGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(384, 32, 320);
         Rotation rotation = Rotation.CLOCKWISE_180;
-        PoolElementStructurePiece hall = piece(level, "inner_hall", origin, rotation, 1);
+        PoolElementStructurePiece hall = piece(level, "sect/inner_hall", origin, rotation, 1);
         placeTestPieces(level, List.of(hall), origin);
 
         Block lion = BuiltInRegistries.BLOCK.getValue(Identifier.parse("ultramarine:small_stone_guardian_lion"));
@@ -306,7 +323,7 @@ public final class TemplateGameTests {
         }
 
         BlockPos gateOrigin = origin.east(64);
-        PoolElementStructurePiece gate = piece(level, "grand_gate", gateOrigin, Rotation.NONE, 2);
+        PoolElementStructurePiece gate = piece(level, "sect/grand_gate", gateOrigin, Rotation.NONE, 2);
         placeTestPieces(level, List.of(gate), gateOrigin);
         for (int x : new int[]{17, 25}) {
             for (int y = 4; y <= 6; y++) {
@@ -324,7 +341,7 @@ public final class TemplateGameTests {
     }
 
     public static Test hallRoof(int variant, int halfWidth, int halfDepth, int beam) {
-        return new Test("hall_roof_" + variant, "halls/hall_" + variant, helper -> {
+        return new Test("hall_roof_" + variant, "sect/halls/hall_" + variant, helper -> {
             for (int x = 16 - halfWidth + 1; x < 16 + halfWidth; x++) {
                 for (int z = 11 - halfDepth + 1; z < 11 + halfDepth; z++) {
                     helper.assertBlockPresent(Blocks.DARK_OAK_PLANKS, x, beam, z);
@@ -342,7 +359,7 @@ public final class TemplateGameTests {
         for (int variant = 0; variant < 4; variant++) {
             Rotation rotation = Rotation.values()[variant];
             BlockPos start = origin.east(36 * variant);
-            PoolElementStructurePiece pavilion = piece(level, "spirit_pavilion", start, rotation, variant);
+            PoolElementStructurePiece pavilion = piece(level, "sect/spirit_pavilion", start, rotation, variant);
             placeTestPieces(level, List.of(pavilion), start);
             BlockPos table = start.offset(new BlockPos(6, 3, variant == 1 ? 7 : 6).rotate(rotation));
             helper.assertTrue(level.getBlockState(table).is(Blocks.ENCHANTING_TABLE), "Missing enchanting table in pavilion " + (variant + 1));

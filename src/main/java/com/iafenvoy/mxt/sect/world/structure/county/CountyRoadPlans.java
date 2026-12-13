@@ -48,7 +48,7 @@ public final class CountyRoadPlans {
     }
 
     private static CountyRoads.Preview forecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, Site site,
-                                                 Supplier<CountySiting> sites) {
+                                                Supplier<CountySiting> sites) {
         return world(state).forecasts.computeIfAbsent(site, _ -> CountyRoads.roadForecast(generator, registries, sites.get(), site));
     }
 

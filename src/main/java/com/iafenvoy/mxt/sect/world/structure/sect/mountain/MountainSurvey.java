@@ -18,45 +18,45 @@ final class MountainSurvey {
 
     record Site(int relief, int shoulder, int slope) {
         boolean highland() {
-            return relief >= 5 || shoulder >= 4;
+            return this.relief >= 5 || this.shoulder >= 4;
         }
 
         double buildingScore() {
-            return Math.clamp(relief, -6, 12) * .35 + Math.min(shoulder, 16) * .15 - .55 * slope;
+            return Math.clamp(this.relief, -6, 12) * .35 + Math.min(this.shoulder, 16) * .15 - .55 * this.slope;
         }
     }
 
     record Valley(BlockPos center, int area, boolean riverside, double score) {
         boolean market() {
-            return area >= 4 * 256;
+            return this.area >= 4 * 256;
         }
     }
 
     List<Valley> valleys(BlockPos preferred, int radius, Predicate<BlockPos> dry, Predicate<BlockPos> freshwater) {
         int r = Math.ceilDiv(radius, VALLEY_CELL), size = 2 * r + 1;
-        var cells = new BlockPos[size * size];
+        BlockPos[] cells = new BlockPos[size * size];
         for (int z = -r; z <= r; z++) {
             for (int x = -r; x <= r; x++) {
                 if (x * x + z * z > r * r) continue;
                 BlockPos p = preferred.offset(x * VALLEY_CELL, 0, z * VALLEY_CELL);
-                int y = ground.at(p.getX(), p.getZ());
-                var site = at(p);
+                int y = this.ground.at(p.getX(), p.getZ());
+                Site site = this.at(p);
                 if (site.slope() <= 6 && site.relief() <= -2 && dry.test(p))
                     cells[(z + r) * size + x + r] = p.atY(y);
             }
         }
-        var valleys = new ArrayList<Valley>();
+        ArrayList<Valley> valleys = new ArrayList<>();
         int[] queue = new int[cells.length];
         boolean[] queued = new boolean[cells.length];
         for (int i = 0; i < cells.length; i++) {
             if (cells[i] == null || queued[i]) continue;
-            var members = new ArrayList<BlockPos>();
+            ArrayList<BlockPos> members = new ArrayList<>();
             int head = 0, tail = 1;
             queue[0] = i;
             queued[i] = true;
             while (head < tail) {
                 int index = queue[head++];
-                var point = cells[index];
+                BlockPos point = cells[index];
                 members.add(point);
                 if (index % size > 0) tail = enqueue(cells, queued, queue, tail, index - 1, point);
                 if (index % size < size - 1) tail = enqueue(cells, queued, queue, tail, index + 1, point);
@@ -66,8 +66,8 @@ final class MountainSurvey {
             if (members.size() < 6) continue;
             double x = members.stream().mapToInt(BlockPos::getX).average().orElseThrow();
             double z = members.stream().mapToInt(BlockPos::getZ).average().orElseThrow();
-            var center = members.stream().min(Comparator.comparingDouble(p ->
-                    Math.hypot(x - p.getX(), z - p.getZ()) + 2 * at(p).slope())).orElseThrow();
+            BlockPos center = members.stream().min(Comparator.comparingDouble(p ->
+                    Math.hypot(x - p.getX(), z - p.getZ()) + 2 * this.at(p).slope())).orElseThrow();
             boolean riverside = false;
             for (int bearing = 0; bearing < 8 && !riverside; bearing++) {
                 double angle = bearing * Math.TAU / 8;
@@ -80,7 +80,7 @@ final class MountainSurvey {
                 }
             }
             double score = Math.hypot(center.getX() - preferred.getX(), center.getZ() - preferred.getZ())
-                    + 3 * at(center).slope() - Math.min(30, members.size());
+                    + 3 * this.at(center).slope() - Math.min(30, members.size());
             valleys.add(new Valley(center, members.size() * VALLEY_CELL * VALLEY_CELL, riverside, score));
         }
         valleys.sort(Comparator.comparingDouble(Valley::score));
@@ -97,7 +97,7 @@ final class MountainSurvey {
             for (int v = -3; v <= 3; v++) {
                 int x = preferred.getX() + dx * u - dz * v, z = preferred.getZ() + dz * u + dx * v;
                 int y = ground.at(x, z);
-                var trial = new BlockPos(x, y, z);
+                BlockPos trial = new BlockPos(x, y, z);
                 if (y < lower.getY() - 5 || y > upper.getY() - 8 || !dry.test(trial)) continue;
                 int along = Math.max(Math.abs(y - ground.at(x + dx, z + dz)), Math.abs(y - ground.at(x - dx, z - dz)));
                 int cross = Math.min(ground.at(x - dz, z + dx), ground.at(x + dz, z - dx)) - y;

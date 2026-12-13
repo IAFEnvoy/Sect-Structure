@@ -1,14 +1,9 @@
 package com.iafenvoy.mxt.sect.gametest.road;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
-import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
-import com.iafenvoy.mxt.sect.world.road.SectShortcuts;
-import com.iafenvoy.mxt.sect.world.road.SectStairway;
-import com.iafenvoy.mxt.sect.world.road.SectStreetElement;
-import com.iafenvoy.mxt.sect.world.road.SectStreetLayout;
-import com.iafenvoy.mxt.sect.world.structure.enclosure.SectWallPiece;
+import com.iafenvoy.mxt.sect.world.road.*;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
+import com.iafenvoy.mxt.sect.world.structure.sect.SectWallPiece;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -49,7 +44,7 @@ public final class RoadGameTests {
         BlockPos origin = new BlockPos(chunk.getBlockX(3), level.getMinY() + 20, chunk.getBlockZ(3));
         Structure.GenerationContext context = context(level, chunk, level.getSeed());
         StructureTemplatePool pool = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL)
-                .getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, Sect.id("streets"))).value();
+                .getOrThrow(ResourceKey.create(Registries.TEMPLATE_POOL, Sect.id("roads/streets"))).value();
         SectStreetElement element = (SectStreetElement) pool.getTemplates().stream().map(pair -> (SinglePoolElement) pair.getFirst())
                 .filter(single -> single.getTemplateLocation().equals(Sect.id("roads/streets/street_straight_1")))
                 .findFirst().orElseThrow();
@@ -129,7 +124,7 @@ public final class RoadGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(48, 32, 48);
         Structure.GenerationContext context = context(level, ChunkPos.containing(origin), level.getSeed());
-        PoolElementStructurePiece street = piece(level, "garden_walk", origin);
+        PoolElementStructurePiece street = piece(level, "roads/garden_walk", origin);
         SectStreetElement element = (SectStreetElement) street.getElement();
         int x = origin.getX() + 4;
         int deck = origin.getY() + LargeSectStructure.DECK_HEIGHT;
@@ -172,7 +167,7 @@ public final class RoadGameTests {
                         && surface.deckAt(graded.getPosition(), entrance).filter(entrance::equals).isPresent()
                         && surface.deckAt(graded.getPosition(), exit).filter(exit::equals).isPresent(),
                 "A deeper dip must stay within the fill budget and still match both entrances");
-        PoolElementStructurePiece longer = piece(level, "campus_street_end", origin);
+        PoolElementStructurePiece longer = piece(level, "roads/campus_street_end", origin);
         SectStreetElement longerElement = (SectStreetElement) longer.getElement();
         SectTerrain.Ground uneven = (columnX, z) -> Math.abs(z - entrance.getZ() - 9) <= 1 ? deck - 3 : deck;
         List<SectStreetLayout.End> longerEnds = List.of(ends.getFirst(), new SectStreetLayout.End(entrance.south(18), Direction.SOUTH, true));
@@ -263,7 +258,7 @@ public final class RoadGameTests {
     public static void mountainRoadFillLimit(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos start = helper.absolutePos(BlockPos.ZERO).offset(240, 64, 240);
-        var treads = new ArrayList<SectStairway.Tread>();
+        ArrayList<SectStairway.Tread> treads = new ArrayList<>();
         for (int gap = 1; gap <= 6; gap++) {
             BlockPos deck = start.east(gap);
             level.setBlockAndUpdate(deck.below(gap), Blocks.STONE.defaultBlockState());
@@ -276,8 +271,8 @@ public final class RoadGameTests {
         level.setBlockAndUpdate(lower.below(), Blocks.STONE.defaultBlockState());
         treads.add(new SectStairway.Tread(lower, null, -1));
         treads.add(new SectStairway.Tread(upper, null, -1, false, 0, true, false, false));
-        var road = SectStairway.mountainRoadPiece(treads, Set.of(), summit::equals);
-        var reloaded = new SectStairway(road.createTag(StructurePieceSerializationContext.fromLevel(level)));
+        SectStairway road = SectStairway.mountainRoadPiece(treads, Set.of(), summit::equals);
+        SectStairway reloaded = new SectStairway(road.createTag(StructurePieceSerializationContext.fromLevel(level)));
         placeTestPieces(level, List.of(reloaded), start);
         for (int gap = 1; gap <= 6; gap++) {
             BlockPos deck = start.east(gap);
@@ -298,8 +293,8 @@ public final class RoadGameTests {
         BlockPos end = shore.east(24).above(3);
         SectTerrain.Ground gorge = (x, z) -> x <= shore.getX() ? shore.getY()
                 : x >= end.getX() ? end.getY() : shore.getY() - 14;
-        var crossing = SectStairway.fitMountainSectGapBridge(shore, end, gorge, pos -> true, 72).orElseThrow();
-        var material = new CountyRoadMaterials(Sect.id("weathered_stone"), Sect.id("acacia"), List.of());
+        SectStairway.Route crossing = SectStairway.fitMountainSectGapBridge(shore, end, gorge, pos -> true, 72).orElseThrow();
+        CountyRoadMaterials material = new CountyRoadMaterials(Sect.id("weathered_stone"), Sect.id("acacia"), List.of());
         SectTerrain.Ground shallow = (x, z) -> x <= shore.getX() ? shore.getY()
                 : x >= end.getX() ? end.getY() : shore.getY() - 3;
         helper.assertTrue(SectStairway.fitMountainSectGapBridge(shore, end, shallow, pos -> true, 72).isEmpty(),
@@ -310,7 +305,7 @@ public final class RoadGameTests {
         for (int height = 1; height <= 5; height++)
             level.setBlockAndUpdate(gapTread.above(height), Blocks.STONE.defaultBlockState());
         level.setBlockAndUpdate(gapTread.above(6), Blocks.AIR.defaultBlockState());
-        var mountainLane = SectStairway.mountainRoadPiece(
+        SectStairway mountainLane = SectStairway.mountainRoadPiece(
                 List.of(new SectStairway.Tread(gapTread, null, -1, false, 0, false, false, false,
                         false, false, null, 2)), Set.of(), pos -> false, material);
         placeTestPieces(level, List.of(mountainLane), gapTread);
@@ -318,23 +313,24 @@ public final class RoadGameTests {
                         && level.getBlockState(gapTread.below(3)).is(Blocks.ANDESITE)
                         && level.isEmptyBlock(gapTread.below(4)) && level.isEmptyBlock(gapTread.above(5)),
                 "A carved cavity must keep its half-brick tread and a shallow solid roadbed");
-        var shoulder = gapTread.south(2);
+        BlockPos shoulder = gapTread.south(2);
         level.setBlockAndUpdate(shoulder, Blocks.GRASS_BLOCK.defaultBlockState());
-        var lamp = SectRoadLamp.onShoulder(shoulder);
+        SectRoadLamp lamp = SectRoadLamp.onShoulder(shoulder);
         placeTestPieces(level, List.of(new SectRoadLamp(lamp.createTag(StructurePieceSerializationContext.fromLevel(level)))), shoulder);
         helper.assertTrue(level.getBlockState(shoulder.above(2)).is(Blocks.LANTERN)
-                && level.getBlockState(gapTread).getOptionalValue(BlockStateProperties.SLAB_TYPE).orElseThrow() == SlabType.BOTTOM,
+                        && level.getBlockState(gapTread).getOptionalValue(BlockStateProperties.SLAB_TYPE).orElseThrow() == SlabType.BOTTOM,
                 "A shoulder lamp should sit off the half-block lane and survive serialization");
-        var bridge = SectStairway.mountainRoadPiece(crossing.surface(), Set.of(), pos -> false, material);
+        SectStairway bridge = SectStairway.mountainRoadPiece(crossing.surface(), Set.of(), pos -> false, material);
         placeTestPieces(level, List.of(new SectStairway(bridge.createTag(StructurePieceSerializationContext.fromLevel(level)))), shore);
         int halfSteps = 0;
-        for (var tread : crossing.surface()) {
+        for (SectStairway.Tread tread : crossing.surface()) {
             BlockPos pos = tread.position();
             if (!tread.bridge()) continue;
             helper.assertTrue(level.getBlockState(pos).is(Blocks.ACACIA_SLAB), "Bridge decks must use the material set's slab");
             if (tread.rail()) {
                 helper.assertTrue(level.getBlockState(pos.above()).is(Blocks.ACACIA_FENCE), "A bridge edge lost its material set railing");
-            } else if (tread.rise() != null && level.getBlockState(pos).getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM) halfSteps++;
+            } else if (tread.rise() != null && level.getBlockState(pos).getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM)
+                halfSteps++;
             if (Math.abs(pos.getZ() - shore.getZ()) == 2 && pos.getX() > shore.getX() + 2 && pos.getX() < end.getX() - 2)
                 helper.assertTrue(tread.rail(), "Both margins of the straight bridge must be closed between its mouths");
         }
@@ -347,9 +343,9 @@ public final class RoadGameTests {
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(208, 32, 208);
         int height = LargeSectStructure.DECK_HEIGHT;
         int deck = origin.getY() + height;
-        PoolElementStructurePiece plaza = piece(level, "small_plaza", origin, Rotation.CLOCKWISE_90, 0);
-        PoolElementStructurePiece walk = piece(level, "garden_walk", origin.offset(-19, 0, -13), Rotation.NONE, 3);
-        PoolElementStructurePiece lot = piece(level, "wing", origin.offset(-26, 0, -36));
+        PoolElementStructurePiece plaza = piece(level, "sect/small_plaza", origin, Rotation.CLOCKWISE_90, 0);
+        PoolElementStructurePiece walk = piece(level, "roads/garden_walk", origin.offset(-19, 0, -13), Rotation.NONE, 3);
+        PoolElementStructurePiece lot = piece(level, "sect/wing", origin.offset(-26, 0, -36));
         // The walk fits on the level ground, but the lot crosses a steep ridge.
         SectTerrain.Ground ground = (x, z) -> deck + (z <= origin.getZ() - 25 ? 20 : 0);
         List<StructurePiece> layout = SectStreetLayout.fit(context(level, ChunkPos.containing(origin), level.getSeed()),
@@ -375,8 +371,8 @@ public final class RoadGameTests {
         helper.assertTrue(level.getBlockState(post).is(Blocks.CHISELED_STONE_BRICKS), "The street must keep its lamp post");
 
         BlockPos mediumOrigin = origin.east(80);
-        PoolElementStructurePiece medium = piece(level, "medium_plaza", mediumOrigin);
-        PoolElementStructurePiece court = piece(level, "outer_court", mediumOrigin.offset(42, 0, 75), Rotation.CLOCKWISE_180, 0);
+        PoolElementStructurePiece medium = piece(level, "sect/medium_plaza", mediumOrigin);
+        PoolElementStructurePiece court = piece(level, "sect/outer_court", mediumOrigin.offset(42, 0, 75), Rotation.CLOCKWISE_180, 0);
         List<StructurePiece> joined = SectStreetLayout.fit(context(level, ChunkPos.containing(mediumOrigin), level.getSeed()),
                 List.of(medium, court), true, (x, z) -> deck).orElseThrow().build().pieces();
         helper.assertTrue(joined.contains(court), "The outer courtyard should connect to the plaza directly");
@@ -406,8 +402,8 @@ public final class RoadGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO).offset(96, 24, 96);
         Structure.GenerationContext context = context(level, ChunkPos.containing(origin), level.getSeed());
-        PoolElementStructurePiece courtyard = piece(level, "forge", origin);
-        PoolElementStructurePiece road = piece(level, "road", origin.offset(14, 0, 22), Rotation.CLOCKWISE_90, 0);
+        PoolElementStructurePiece courtyard = piece(level, "sect/forge", origin);
+        PoolElementStructurePiece road = piece(level, "roads/road", origin.offset(14, 0, 22), Rotation.CLOCKWISE_90, 0);
         List<StructurePiece> frontage = List.of(courtyard, road);
         SectTerrain.Ground flat = (x, z) -> origin.getY() + 2;
         List<StructurePiece> alley = SectShortcuts.fit(context, frontage, List.of(), flat);
@@ -444,7 +440,7 @@ public final class RoadGameTests {
         helper.assertTrue(level.getBlockState(origin.offset(8, 3, 22)).is(Blocks.STONE_BRICK_WALL),
                 "The adjacent curb must remain in place");
 
-        PoolElementStructurePiece terrace = piece(level, "road", origin.offset(14, 8, 44), Rotation.CLOCKWISE_90, 0);
+        PoolElementStructurePiece terrace = piece(level, "roads/road", origin.offset(14, 8, 44), Rotation.CLOCKWISE_90, 0);
         int low = origin.getY() + 2;
         SectTerrain.Ground hillside = (x, z) -> {
             int across = x - origin.getX();

@@ -1,12 +1,12 @@
 package com.iafenvoy.mxt.sect.world.structure.county;
 
-import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
-import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters.Cluster;
+import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
-import it.unimi.dsi.fastutil.HashCommon;
 import org.jspecify.annotations.Nullable;
 
 import java.util.*;
@@ -68,7 +68,7 @@ final class CountyBelts {
         double angle = cluster.angle(pos);
         int sector = Math.floorMod((int) Math.floor(angle * SECTORS / Math.TAU), SECTORS);
         double distance = Math.hypot(pos.getX() - cluster.center().getX(), pos.getZ() - cluster.center().getZ());
-        var surface = geography.sample(pos.getX(), pos.getZ());
+        CultivationRealmPlan.Column surface = geography.sample(pos.getX(), pos.getZ());
         double mountain = Math.max(CultivationSiting.mountainWeight(surface), surface.zone().isHighland() ? .52 : 0);
         double ruggedness = CultivationSiting.ruggedness(geography, pos.getX(), pos.getZ());
         double roll = (HashCommon.murmurHash3(seed ^ root ^ 0x634062ae3af93714L) >>> 11) * 0x1.0p-53;
