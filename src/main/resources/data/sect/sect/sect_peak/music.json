@@ -1,0 +1,9 @@
+{
+  "weight": 1,
+  "map_icon": { "id": "minecraft:note_block" },
+  "primary_template": "sect:sect/peaks/music",
+  "auxiliary_template": "sect:sect/spirit_pavilion",
+  "name_pool": {
+    "roots": ["sect:music"]
+  }
+}

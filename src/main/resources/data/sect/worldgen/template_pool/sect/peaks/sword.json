@@ -1,0 +1,9 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/training/sword_1", "projection": "rigid", "processors": "minecraft:empty"}},
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/training/sword_2", "projection": "rigid", "processors": "minecraft:empty"}},
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/training/sword_3", "projection": "rigid", "processors": "minecraft:empty"}},
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/training/sword_4", "projection": "rigid", "processors": "minecraft:empty"}}
+  ]
+}

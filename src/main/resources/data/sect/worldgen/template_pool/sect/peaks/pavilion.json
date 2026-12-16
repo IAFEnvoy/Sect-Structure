@@ -1,0 +1,9 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/cultivation/pavilion_1", "projection": "rigid", "processors": "minecraft:empty"}},
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/cultivation/pavilion_2", "projection": "rigid", "processors": "minecraft:empty"}},
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/cultivation/pavilion_3", "projection": "rigid", "processors": "minecraft:empty"}},
+    {"weight": 1, "element": {"element_type": "minecraft:single_pool_element", "location": "sect:sect/cultivation/pavilion_4", "projection": "rigid", "processors": "minecraft:empty"}}
+  ]
+}

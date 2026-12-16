@@ -6,12 +6,10 @@ import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.*;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -61,14 +59,22 @@ public final class SectMapDrawing {
                     if (index >= 0 && map.colors[index] != TIMBER)
                         map.colors[index] = SectStairway.isTimber(treads[i + 3]) ? TIMBER : ROAD;
                 }
+            } else if (piece instanceof MountainSurfaceRoad surface) {
+                for (MountainSurfaceRoad.Guide guide : surface.guides())
+                    for (BlockPos point : guide.points()) {
+                        int index = map.index(point.getX(), point.getZ());
+                        if (index >= 0 && map.colors[index] != TIMBER && map.colors[index] != PLAZA)
+                            map.colors[index] = ROAD;
+                    }
             } else if (piece instanceof MountainWorksPiece works && works.road()) {
                 for (MountainWorks.Run run : works.runs()) {
                     int index = map.index(run.x(), run.z());
                     if (index < 0 || map.colors[index] == TIMBER) continue;
                     switch (run.material()) {
                         case PAVING, PATH, INFILL, STAIRS_NORTH, STAIRS_SOUTH, STAIRS_WEST, STAIRS_EAST, LINING ->
-                                map.colors[index] = ROAD;
-                        case DECK -> map.colors[index] = TIMBER;
+                                map.colors[index] = map.colors[index] == PLAZA ? PLAZA : ROAD;
+                        case PLAZA -> map.colors[index] = PLAZA;
+                        case DECK, WALKWAY -> map.colors[index] = TIMBER;
                         default -> {
                         }
                     }
@@ -94,11 +100,11 @@ public final class SectMapDrawing {
         for (StructurePiece piece : pieces) {
             String label = "";
             Kind kind = null;
-            Optional<Identifier> peakId = Optional.empty();
+            Optional<ResourceKey<SectPeak>> peak = Optional.empty();
             if (piece instanceof MountainHall hall) {
                 kind = hall.mapKind();
-                peakId = Optional.ofNullable(hall.peakSchool());
-                if (hall.hasPeakName()) label = hall.label(level.getServer().getResourceManager());
+                peak = Optional.ofNullable(hall.peakSchool()).map(SectPeak::key);
+                if (hall.hasPeakName()) label = hall.label(level.getServer().getResourceManager()).getString();
             } else if (piece instanceof PoolElementStructurePiece pool && pool.getElement() instanceof SinglePoolElement element) {
                 String path = element.getTemplateLocation().getPath();
                 if (path.startsWith("roads/") || path.startsWith("sect/plazas/")) continue;
@@ -112,11 +118,10 @@ public final class SectMapDrawing {
             if (kind != null && kind != Kind.LANDMARK && markers.size() < SectMapMarker.LIMIT) {
                 BoundingBox box = piece.getBoundingBox();
                 BlockPos position = box.getCenter().atY(box.minY() + 2);
-                markers.put(position, new SectMapMarker(position, kind, label, peakId));
+                markers.put(position, new SectMapMarker(position, kind, label, peak));
             }
         }
-        return new SectMapChart(level.dimension().identifier(), map.cx, map.cz, map.step,
-                ByteBuffer.wrap(map.colors), List.copyOf(markers.values()), ByteBuffer.wrap(map.elevations));
+        return new SectMapChart(level.dimension().identifier(), map.cx, map.cz, map.step, map.colors, List.copyOf(markers.values()), map.elevations);
     }
 
     private static byte[] sampleContours(CultivationRealmPlan terrain, int cx, int cz, int step, List<MountainLandform> districts) {

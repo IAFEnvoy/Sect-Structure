@@ -2,8 +2,12 @@ package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
+import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.BlockPos;
@@ -16,6 +20,7 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
@@ -30,7 +35,7 @@ import java.util.OptionalLong;
  * Saved construction instructions; courtyard rail candidates are handled by the structure finishing pass.
  */
 public final class MountainWorksPiece extends StructurePiece {
-    private static final int VERSION = 4, LEGACY_STRIDE = 5, STRIDE = 6;
+    private static final int VERSION = 4, STRIDE = 6;
     private final long fitBudget;
     private final List<MountainWorks.Run> runs, railingCandidates;
     private final Long2ObjectMap<List<MountainWorks.Run>> runsByChunk;
@@ -75,21 +80,19 @@ public final class MountainWorksPiece extends StructurePiece {
         return box;
     }
 
-    //FIXME::Version?
     public MountainWorksPiece(CompoundTag tag) {
         super(SectStructurePieceTypes.MOUNTAIN_WORKS.get(), tag);
-        int version = tag.getIntOr("works_version", 0);
-        this.fitBudget = version < 4 ? -1 : tag.getLongOr("fit_budget", 0);
-        if (version < 1 || version > VERSION) throw new IllegalArgumentException("Unknown mountain works version");
-        int stride = version == 1 ? LEGACY_STRIDE : STRIDE;
+        int version = tag.getInt("works_version").orElseThrow();
+        if (version != VERSION) throw new IllegalArgumentException("Unsupported mountain works version: " + version);
+        this.fitBudget = tag.getLong("fit_budget").orElseThrow();
         int[] data = tag.getIntArray("columns").orElseThrow();
-        if (data.length % stride != 0) throw new IllegalArgumentException("Incomplete mountain works column");
-        List<BlockState> palette = version == 1 ? List.of() : tag.read("palette", BlockState.CODEC.listOf()).orElseThrow();
+        if (data.length % STRIDE != 0) throw new IllegalArgumentException("Incomplete mountain works column");
+        List<BlockState> palette = tag.read("palette", BlockState.CODEC.listOf()).orElseThrow();
         MountainWorks.Material[] roles = MountainWorks.Material.values();
-        ArrayList<MountainWorks.Run> list = new ArrayList<>(data.length / stride);
-        for (int i = 0; i < data.length; i += stride) {
+        ArrayList<MountainWorks.Run> list = new ArrayList<>(data.length / STRIDE);
+        for (int i = 0; i < data.length; i += STRIDE) {
             MountainWorks.Material role = roles[data[i + 4]];
-            BlockState state = version == 1 ? role.state() : palette.get(data[i + 5]);
+            BlockState state = palette.get(data[i + 5]);
             MountainWorks.Run run = new MountainWorks.Run(data[i], data[i + 1], data[i + 2], data[i + 3], role, state);
             if (!this.boundingBox.isInside(new BlockPos(run.x(), run.low(), run.z())) || !this.boundingBox.isInside(new BlockPos(run.x(), run.high(), run.z())))
                 throw new IllegalArgumentException("Mountain works column outside saved bounds");
@@ -133,6 +136,10 @@ public final class MountainWorksPiece extends StructurePiece {
 
     public List<MountainWorks.Run> runs() {
         return this.runs;
+    }
+
+    List<MountainWorks.Run> runsIn(ChunkPos chunk) {
+        return this.runsByChunk.getOrDefault(chunk.pack(), List.of());
     }
 
     public boolean hasCampusGate() {
@@ -201,7 +208,7 @@ public final class MountainWorksPiece extends StructurePiece {
                 ? this.runsByChunk.getOrDefault(chunk.pack(), List.of()) : this.runs;
         if (local.isEmpty()) return;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        // Legacy plans already reserved the full depth per adaptive span. New plans
+        // Unbounded plans may use the full available footing depth. Bounded plans
         // share a fixed allowance within this chunk, funding complete footings first.
         List<MountainWorks.Run> here = this.runsByChunk.getOrDefault(chunk.pack(), List.of());
         long remaining = this.fitBudget < 0 ? Long.MAX_VALUE : this.fitBudget * here.size() / this.runs.size();
@@ -221,30 +228,126 @@ public final class MountainWorksPiece extends StructurePiece {
             if (!support.isFaceSturdy(level, below, Direction.UP) || (!openSoilSpace(level, root) && !level.getBlockState(root).is(stem.state().getBlock())))
                 return;
         }
+        // A surveyed bank may intersect the deck. Only clear natural material in its reserved envelope.
+        LongSet deckColumns = new LongOpenHashSet(), blockedDecks = new LongOpenHashSet();
+        if (this.road) {
+            for (MountainWorks.Run run : local) {
+                if (run.material() != MountainWorks.Material.DECK && run.material() != MountainWorks.Material.WALKWAY)
+                    continue;
+                deckColumns.add(ChunkPos.pack(run.x(), run.z()));
+                if (!bounds.isInside(pos.set(run.x(), run.high(), run.z()))) continue;
+                boolean bank = true;
+                for (int dy = 0; dy <= MountainRoadworks.HEADROOM; dy++) {
+                    pos.set(run.x(), run.high() + dy, run.z());
+                    if (openRoadSpace(level, pos)) bank = false;
+                    else if (!bank || !SectTerrain.isNaturalTerrain(level.getBlockState(pos))) {
+                        blockedDecks.add(pos.set(run.x(), run.high(), run.z()).asLong());
+                        break;
+                    }
+                }
+            }
+        }
+        // Survey before writing any piers. A shallow dry bank gets a solid road bed,
+        // including the strip supporting the guard rail. Never fill a lower crossing.
+        LongSet approaches = new LongOpenHashSet();
+        if (this.road) for (MountainWorks.Run run : here) {
+            if (run.material() != MountainWorks.Material.DECK && run.material() != MountainWorks.Material.WALKWAY)
+                continue;
+            BlockPos top = new BlockPos(run.x(), run.high(), run.z());
+            if (!bounds.isInside(top) || blockedDecks.contains(top.asLong())) continue;
+            int depth = bankDepth(level, top);
+            if (depth < 0 || !bounds.isInside(top.below(depth)) || remaining < depth) continue;
+            approaches.add(top.asLong());
+            for (int dy = 1; dy <= depth; dy++)
+                level.setBlock(top.below(dy), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+            remaining -= depth;
+        }
+        // Place hanging lights after their ceiling and the entire cut, regardless of run order.
+        List<BlockPos> lamps = new ArrayList<>();
         for (MountainWorks.Run run : local) {
             if (run.material() == MountainWorks.Material.COURTYARD_RAIL) continue;
+            if (!blockedDecks.isEmpty() && switch (run.material()) {
+                case DECK, WALKWAY -> blockedDecks.contains(pos.set(run.x(), run.high(), run.z()).asLong());
+                case PIER -> blockedDecks.contains(pos.set(run.x(), run.high() + 1, run.z()).asLong());
+                case RAIL, AIR, FIT_CUT, LANTERN -> {
+                    int below = run.material() == MountainWorks.Material.LANTERN ? 2 : 1;
+                    yield blockedDecks.contains(pos.set(run.x(), run.low() - below, run.z()).asLong());
+                }
+                default -> false;
+            }) continue;
             if (run.x() < bounds.minX() || run.x() > bounds.maxX() || run.z() < bounds.minZ() || run.z() > bounds.maxZ())
                 continue;
+            boolean elevated = deckColumns.contains(ChunkPos.pack(run.x(), run.z()));
             if (run.x() >= chunk.getMinBlockX() && run.x() <= chunk.getMaxBlockX() && run.z() >= chunk.getMinBlockZ() && run.z() <= chunk.getMaxBlockZ()) {
                 if (run.material().foundationDepth() != 0) continue;
-                if (run.material() == MountainWorks.Material.FIT_CUT)
+                if (!elevated && run.material() == MountainWorks.Material.FIT_CUT)
                     remaining -= fitCut(level, bounds, pos, run, remaining);
             }
             for (int y = Math.max(run.low(), bounds.minY()); y <= Math.min(run.high(), bounds.maxY()); y++) {
                 pos.set(run.x(), y, run.z());
                 if (level.isOutsideBuildHeight(pos) || planting && !openSoilSpace(level, pos)) continue;
+                if (elevated && switch (run.material()) {
+                    case AIR, FIT_CUT -> !deckSpace(level, pos);
+                    case PIER -> !level.getBlockState(pos).canBeReplaced();
+                    default -> false;
+                }) continue;
                 if (run.material() == MountainWorks.Material.LAMP_BASE) {
                     BlockPos below = pos.below();
                     if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP) || !openSoilSpace(level, pos) || !openSoilSpace(level, pos.above()))
                         continue;
                 }
+                if (run.material() == MountainWorks.Material.LANTERN && run.state().getValue(BlockStateProperties.HANGING)) {
+                    lamps.add(pos.immutable());
+                    continue;
+                }
                 if (run.material() == MountainWorks.Material.LANTERN && (!openSoilSpace(level, pos) || !run.state().canSurvive(level, pos)))
                     continue;
-                if (run.material() == MountainWorks.Material.RETAINING_FACING && !canFace(level.getBlockState(pos)))
+                if (run.material() == MountainWorks.Material.RETAINING_FACING && !level.getBlockState(pos).is(SectBlockTags.RETAINING_FACING_REPLACEABLE))
                     continue;
-                level.setBlock(pos, run.state(), 2);
+                BlockState state = run.state();
+                if ((run.material() == MountainWorks.Material.DECK || run.material() == MountainWorks.Material.WALKWAY)
+                        && approaches.contains(pos.asLong())) state = stoneTread(state);
+                level.setBlock(pos, state, 2);
+            }
+            // Both stone cuts and decks can enter a bank missed by the terrain survey.
+            if (elevated && (run.material() == MountainWorks.Material.FIT_CUT
+                    || run.material() == MountainWorks.Material.AIR)
+                    && run.high() - run.low() + 1 == MountainRoadworks.TUNNEL_HEIGHT
+                    && Math.floorMod(run.x() + 3 * run.z(), MountainRoadworks.TUNNEL_LIGHT_SPACING) == 0) {
+                BlockPos lamp = new BlockPos(run.x(), run.high(), run.z());
+                if (bounds.isInside(lamp) && SectTerrain.isNaturalTerrain(level.getBlockState(lamp.above())))
+                    lamps.add(lamp);
             }
         }
+        BlockState hanging = Blocks.LANTERN.defaultBlockState().setValue(BlockStateProperties.HANGING, true);
+        for (BlockPos lamp : lamps) {
+            if (deckSpace(level, lamp) && hanging.canSurvive(level, lamp)) level.setBlock(lamp, hanging, 2);
+        }
+    }
+
+    private static int bankDepth(WorldGenLevel level, BlockPos top) {
+        if (!level.getFluidState(top).isEmpty()) return -1;
+        for (int dy = 1; dy <= MountainRoadworks.TUNNEL_HEIGHT; dy++)
+            if (!openRoadSpace(level, top.above(dy))) return -1;
+        for (int dy = 1; dy <= 3; dy++) {
+            BlockPos below = top.below(dy);
+            BlockState state = level.getBlockState(below);
+            if (!state.getFluidState().isEmpty()) return -1;
+            if (SectTerrain.isNaturalTerrain(state) && state.isFaceSturdy(level, below, Direction.UP)) return dy - 1;
+            if (!state.canBeReplaced()) return -1;
+        }
+        return -1;
+    }
+
+    private static BlockState stoneTread(BlockState state) {
+        if (state.hasProperty(BlockStateProperties.STAIRS_SHAPE))
+            return Blocks.STONE_BRICK_STAIRS.withPropertiesOf(state);
+        if (state.hasProperty(BlockStateProperties.SLAB_TYPE)) return Blocks.STONE_BRICK_SLAB.withPropertiesOf(state);
+        return Blocks.STONE_BRICKS.defaultBlockState();
+    }
+
+    private static boolean deckSpace(WorldGenLevel level, BlockPos pos) {
+        return openRoadSpace(level, pos) || SectTerrain.isNaturalTerrain(level.getBlockState(pos));
     }
 
     // Placement only: no neighbor columns, no chunk requests and no new route decisions.
@@ -254,7 +357,7 @@ public final class MountainWorksPiece extends StructurePiece {
             pos.set(run.x(), run.high() + extra, run.z());
             if (!bounds.isInside(pos) || level.isOutsideBuildHeight(pos)) break;
             BlockState state = level.getBlockState(pos);
-            if (!canFace(state) && !state.is(BlockTags.ICE) && !state.is(Blocks.SNOW_BLOCK) && !state.is(Blocks.POWDER_SNOW) && !state.is(Blocks.SNOW))
+            if (!state.is(SectBlockTags.RETAINING_FACING_REPLACEABLE) && !state.is(BlockTags.ICE) && !state.is(Blocks.SNOW_BLOCK) && !state.is(Blocks.POWDER_SNOW) && !state.is(Blocks.SNOW))
                 break;
             level.setBlock(pos, run.state(), 2);
             used++;
@@ -284,9 +387,10 @@ public final class MountainWorksPiece extends StructurePiece {
         return Math.max(0, run.low() - bottom);
     }
 
-    //FIXME::Tag
-    private static boolean canFace(BlockState state) {
-        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.DIRT) || state.is(Blocks.GRAVEL) || state.is(Blocks.SAND) || state.is(Blocks.RED_SAND);
+    private static boolean openRoadSpace(WorldGenLevel level, BlockPos pos) {
+        if (level.isOutsideBuildHeight(pos)) return false;
+        BlockState state = level.getBlockState(pos);
+        return state.getFluidState().isEmpty() && (state.isAir() || state.is(Blocks.SNOW) || state.is(SectBlockTags.GROUND_COVER));
     }
 
     private static boolean openSoilSpace(WorldGenLevel level, BlockPos pos) {

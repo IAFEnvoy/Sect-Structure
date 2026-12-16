@@ -57,11 +57,15 @@ final class RiverDrainage {
                 this.stem[receiver] = cell;
             }
         }
-        mouths.sort(Comparator.<Integer>comparingDouble(cell -> this.runoff[cell]).reversed());
         double area = this.count * (double) this.step * this.step;
         int basinLimit = Math.clamp((int) Math.ceil(Math.sqrt(area) / 2900), 1, 18);
         double branchArea = Math.max(180_000, area / 150);
         double branchLength = Math.clamp(Math.sqrt(area) / 23, 540, 2400);
+        return this.channels(this.selectChannels(mouths, basinLimit, branchArea, branchLength));
+    }
+
+    private BitSet selectChannels(List<Integer> mouths, int basinLimit, double branchArea, double branchLength) {
+        mouths.sort(Comparator.<Integer>comparingDouble(cell -> this.runoff[cell]).reversed());
         BitSet selected = new BitSet(this.next.length);
         int basins = 0;
         for (int mouth : mouths) {
@@ -78,7 +82,7 @@ final class RiverDrainage {
                     || this.runoff[cell] >= branchArea && this.length[cell] >= branchLength))
                 selected.set(cell);
         }
-        return this.channels(selected);
+        return selected;
     }
 
     private void route() {

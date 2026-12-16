@@ -178,12 +178,15 @@ def overlay_phases(canvas: Canvas, grid: Grid, data: dict) -> None:
 
 def overlay_columns(canvas: Canvas, grid: Grid, data: dict, road: bool) -> None:
     colors = {
-        'PATH': (126, 160, 175), 'PAVING': (82, 157, 255), 'INFILL': (122, 236, 159),
-        'DECK': (70, 220, 240), 'RAIL': (70, 220, 240), 'PIER': (70, 220, 240),
+        'PATH': (126, 160, 175), 'PAVING': (82, 157, 255), 'PLAZA': (205, 179, 119), 'INFILL': (122, 236, 159),
+        'DECK': (70, 220, 240), 'WALKWAY': (255, 157, 81), 'RAIL': (70, 220, 240), 'PIER': (70, 220, 240),
         'LINING': (226, 82, 252), 'LANDSCAPE': (74, 170, 102), 'COURTYARD': (173, 179, 192),
         'COURTYARD_RAIL': (132, 54, 51), 'TERRACE': (117, 135, 112), 'FIT_CUT': (177, 112, 72),
     }
-    for material, runs in data.items():
+    # In plan view, display the floor over its buried footings and clearance columns.
+    order = {'PATH': 1, 'PAVING': 1, 'INFILL': 1, 'DECK': 2, 'WALKWAY': 2, 'RAIL': 2, 'PLAZA': 3}
+    for material in sorted(data, key=lambda kind: order.get(kind, 0) if road else 0):
+        runs = data[material]
         color = colors.get(material, (165, 177, 152))
         for x, z, _low, _high in runs:
             canvas.circle(*grid.pixel(x, z), 1 if road else 2, color, True)
@@ -192,6 +195,23 @@ def overlay_columns(canvas: Canvas, grid: Grid, data: dict, road: bool) -> None:
 def render_snapshot(path: Path, output: Path, scale: int) -> None:
     snapshot = load(path)
     data = snapshot.get('data', {})
+    if 'paved' in data and 'surface' in data:
+        surface = data['surface']
+        min_x, min_y, min_z = [min(p[axis] for p in surface) for axis in range(3)]
+        max_x, max_y, max_z = [max(p[axis] for p in surface) for axis in range(3)]
+        cell = max(12, scale * 6)
+        canvas = Canvas((max_x - min_x + 1) * cell, (max_z - min_z + 1) * cell)
+        for x, y, z in surface:
+            shade = int((y - min_y) * 84 / max(1, max_y - min_y))
+            px, pz = (x - min_x) * cell, (z - min_z) * cell
+            canvas.rect(px, pz, px + cell - 1, pz + cell - 1, (98 + shade, 63 + shade, 44 + shade), True)
+        for x, _y, z in data['paved']:
+            px, pz = (x - min_x) * cell, (z - min_z) * cell
+            canvas.rect(px + 1, pz + 1, px + cell - 2, pz + cell - 2, (139, 199, 222), True)
+        for x, _y, z in data['guide']:
+            canvas.circle((x - min_x) * cell + cell // 2, (z - min_z) * cell + cell // 2, 2, (250, 207, 100), True)
+        canvas.save(output / (path.stem.removesuffix('.json') + '.png'))
+        return
     grid_snapshot = None
     use_campus_canvas = 'buildings' in data
     if path.name == 'fixture-phases.json.gz':
@@ -228,9 +248,11 @@ def render_snapshot(path: Path, output: Path, scale: int) -> None:
         for tree in data.get('trees', []):
             canvas.circle(*pixel(tree['pos'][0], tree['pos'][2]), 2, (74, 170, 102), True)
         columns = data.get('columns', {})
-        for material, runs in columns.items():
+        surfaces = {'DECK': (70, 220, 240), 'WALKWAY': (255, 157, 81), 'PLAZA': (205, 179, 119)}
+        for material in sorted(columns, key=lambda kind: kind in surfaces):
+            runs = columns[material]
             for x, z, _low, _high in runs:
-                canvas.circle(*pixel(x, z), 1, (82, 157, 255), True)
+                canvas.circle(*pixel(x, z), 1, surfaces.get(material, (82, 157, 255)), True)
     canvas.save(output / (path.stem.removesuffix('.json') + '.png'))
 
 

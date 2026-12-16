@@ -815,7 +815,7 @@ public final class MountainRoutes {
                     && !(p.layer == Layer.TUNNEL && grid.tunnel(tile, p.pos.getY()))) return false;
             ramp = p.layer == previous.layer ? Math.min(RAMP, ramp + 1) : 0;
         }
-        return straightBridges(points) && selfClear(points, grid.footprint.plains);
+        return straightBridges(points, false) && selfClear(points, grid.footprint.plains);
     }
 
     private static boolean selfClear(List<Point> points, boolean plains) {
@@ -834,26 +834,48 @@ public final class MountainRoutes {
     }
 
     public static boolean straightBridges(List<Point> points) {
-        int headings = 0, length = 0;
-        BlockPos origin = null;
-        for (int i = 1; i < points.size(); i++) {
+        return straightBridges(points, true);
+    }
+
+    private static boolean straightBridges(List<Point> points, boolean compiled) {
+        for (int start = 0; start < points.size(); start++) {
+            if (points.get(start).layer != Layer.BRIDGE) continue;
+            int end = start + 1;
+            while (end < points.size() && points.get(end).layer == Layer.BRIDGE) end++;
+            if (!straightSpan(points, start, end) && !(compiled && digitalSpan(points, start, end))) return false;
+            start = end - 1;
+        }
+        return true;
+    }
+
+    private static boolean digitalSpan(List<Point> points, int start, int end) {
+        BlockPos origin = points.get(start).pos, target = points.get(end - 1).pos;
+        int width = Math.abs(target.getX() - origin.getX()), length = end - start - 1;
+        if (width + Math.abs(target.getZ() - origin.getZ()) != length) return false;
+        for (int i = start + 1; i < end; i++) {
+            BlockPos current = points.get(i).pos, previous = points.get(i - 1).pos;
+            if (Math.abs(current.getX() - previous.getX()) + Math.abs(current.getZ() - previous.getZ()) != 1)
+                return false;
+            if (Math.abs(Math.abs(current.getX() - origin.getX()) * length - width * (i - start)) >= length)
+                return false;
+        }
+        return true;
+    }
+
+    static boolean straightSpan(List<Point> points, int start, int end) {
+        // x-only, z-only, both phases of 1:1 and all three phases of 2:1 / 1:2.
+        int headings = (1 << 10) - 1;
+        BlockPos origin = points.get(start).pos;
+        for (int i = start + 1; i < end; i++) {
             Point a = points.get(i - 1), b = points.get(i);
-            if (a.layer != Layer.BRIDGE || b.layer != Layer.BRIDGE) {
-                length = 0;
-                continue;
-            }
             int dx = b.pos.getX() - a.pos.getX(), dz = b.pos.getZ() - a.pos.getZ();
             if (Math.abs(dx) + Math.abs(dz) != 1) return false;
             int direction = cardinal(dx, dz) - 1;
-            if (length == 0) {
-                // x-only, z-only, both phases of 1:1 and all three phases of 2:1 / 1:2.
-                headings = (1 << 10) - 1;
-                origin = a.pos;
-            }
+            int length = i - start;
             for (int h = 0; h < 10; h++) {
-                if ((direction & 1) != rasterAxis(h, length)) headings &= ~(1 << h);
+                if ((direction & 1) != rasterAxis(h, length - 1)) headings &= ~(1 << h);
             }
-            if (headings == 0 || Math.abs(origin.getX() - b.pos.getX()) + Math.abs(origin.getZ() - b.pos.getZ()) != ++length)
+            if (headings == 0 || Math.abs(origin.getX() - b.pos.getX()) + Math.abs(origin.getZ() - b.pos.getZ()) != length)
                 return false;
         }
         return true;

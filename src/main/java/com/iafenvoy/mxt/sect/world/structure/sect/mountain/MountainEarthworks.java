@@ -2,8 +2,7 @@ package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -12,6 +11,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
@@ -27,7 +27,7 @@ public final class MountainEarthworks {
     private MountainEarthworks() {
     }
 
-    public static Plan prepare(TerrainView view, MountainPeaks.Selection budget, MountainRoutes.Plan network, StructureTemplateManager templates, List<Identifier> schools, Registry<SectPeak> peakDefinitions, long seed, int hallsPerPeak, MountainRoadMaterials materials) {
+    public static Plan prepare(TerrainView view, MountainPeaks.Selection budget, MountainRoutes.Plan network, StructureTemplateManager templates, Registry<StructureTemplatePool> templatePools, List<Identifier> schools, Registry<SectPeak> peakDefinitions, long seed, int hallsPerPeak, MountainRoadMaterials materials) {
         List<Site> sites = new LinkedList<>();
         List<Node> omitted = new LinkedList<>();
         Long2ObjectMap<List<CrossSection>> roads = occupation(network);
@@ -39,7 +39,7 @@ public final class MountainEarthworks {
         for (Node node : required) {
             boolean gate = node.equals(terrain.gate());
             Identifier school = node.type() != Type.PEAK || schools.isEmpty() ? null : schools.get(peak++ % schools.size());
-            Object family = gate ? "gate" : node.type() == Type.MAIN_HALL ? "great_hall" : schoolFamily(peakDefinitions, school);
+            Object family = gate ? "gate" : node.type() == Type.MAIN_HALL ? "great_hall" : schoolFamily(peakDefinitions, templatePools, school);
             Site site = fit(view, templates, network, roads, sites, node, null, family, school, gate, seed, budget.peakBudget() - peaksUsed);
             if (site == null) omitted.add(node);
             else {
@@ -61,7 +61,7 @@ public final class MountainEarthworks {
         }
         MountainProfile.split(5, "required_pads");
         if (omitted.stream().noneMatch(required::contains)) {
-            MountainPeakCourts.Result courts = MountainPeakCourts.build(view, templates, materials, roads, sites, terrain.gate(), peakDefinitions, hallsPerPeak, seed, budget.peakBudget() - peaksUsed);
+            MountainPeakCourts.Result courts = MountainPeakCourts.build(view, templates, templatePools, materials, roads, sites, terrain.gate(), peakDefinitions, hallsPerPeak, seed, budget.peakBudget() - peaksUsed);
             MountainProfile.split(5, "peak_courts");
             peaksUsed += courts.volume();
             // Peak-court buildings are best-effort additions. Only failures to place the
@@ -70,11 +70,11 @@ public final class MountainEarthworks {
                 if (site.kind() == null) for (MountainWorks.Run run : site.runs()) {
                     if (run.material() != PATH) continue;
                     BlockPos p = new BlockPos(run.x(), run.high(), run.z());
-                    roads.computeIfAbsent(ChunkPos.pack(run.x(), run.z()), ignored -> new ArrayList<>()).add(new CrossSection(new MountainRoutes.Point(p, MountainRoutes.Layer.GROUND, Grade.TRAIL), 0));
+                    roads.computeIfAbsent(ChunkPos.pack(run.x(), run.z()), ignored -> new LinkedList<>()).add(new CrossSection(new MountainRoutes.Point(p, MountainRoutes.Layer.GROUND, Grade.TRAIL), 0));
                 }
         }
-        ArrayList<MountainFacilities.Facility> facilities = new ArrayList<>(network.facilities().facilities().stream().filter(f -> !district(f.kind())).toList());
-        HashMap<Node, Integer> ranked = new HashMap<>();
+        List<MountainFacilities.Facility> facilities = new LinkedList<>(network.facilities().facilities().stream().filter(f -> !district(f.kind())).toList());
+        Map<Node, Integer> ranked = new HashMap<>();
         for (MountainFacilities.Facility f : facilities) {
             boolean link = network.routes().stream().anyMatch(r -> r.edge().grade() == Grade.TRAIL && r.edge().a().type() == Type.POI && (r.edge().a().equals(f.node()) || r.edge().b().equals(f.node())));
             int priority = f.kind() == MountainFacilities.Kind.GROTTO || link ? 1 : network.facilities().infill().contains(f.node()) ? 2 : 3;
@@ -101,7 +101,6 @@ public final class MountainEarthworks {
         if (network.routes().stream().noneMatch(r -> r.edge().b().equals(node) && r.edge().a().type() != Type.POI))
             return null;
         MountainFacilities.Kind kind = facility.kind();
-        //FIXME::
         return fit(view, templates, network, roads, sites, node, kind, switch (kind) {
             case ARENA -> "training_yard";
             case RESIDENCE -> "lodging";
@@ -117,8 +116,8 @@ public final class MountainEarthworks {
         return kind == MountainFacilities.Kind.ARENA || kind == MountainFacilities.Kind.RESIDENCE || kind == MountainFacilities.Kind.HERB_GARDEN;
     }
 
-    static SectTemplates.TemplateSet schoolFamily(Registry<SectPeak> definitions, Identifier school) {
-        return school == null ? SectTemplates.set("pavilion") : definitions.get(SectPeak.key(school)).orElseThrow().value().primaryTemplate();
+    static SectTemplates.TemplateSet schoolFamily(Registry<SectPeak> definitions, Registry<StructureTemplatePool> templatePools, Identifier school) {
+        return school == null ? SectTemplates.set("pavilion") : SectTemplates.resolve(templatePools, definitions.get(SectPeak.key(school)).orElseThrow().value().primaryTemplate());
     }
 
     private static Site fit(TerrainView view, StructureTemplateManager templates, MountainRoutes.Plan network, Map<Long, List<CrossSection>> roads, List<Site> accepted, Node node, MountainFacilities.Kind kind, Object family, Identifier school, boolean gate, long seed, long budget) {
@@ -129,8 +128,7 @@ public final class MountainEarthworks {
                 if (run.material() == COURTYARD || run.material() == PAVING || run.material() == PATH)
                     older.add(ChunkPos.pack(run.x(), run.z()));
         // The required gate is placed first. Its actual inner doorway can move with the template setback.
-        Building entry = accepted.isEmpty() || !accepted.getFirst().node().equals(network.facilities().topology().gate())
-                ? null : accepted.getFirst().building();
+        Building entry = accepted.isEmpty() || !accepted.getFirst().node().equals(network.facilities().topology().gate()) ? null : accepted.getFirst().building();
         GateLine line = entry == null ? null : new GateLine(entry.door(), entry.outward());
         MountainRoutes.Port port = network.ports().get(node);
         MountainRoutes.Route incoming = network.routes().stream().filter(r -> r.edge().b().equals(node) && r.edge().a().type() != Type.POI).findFirst().orElse(null);
@@ -194,7 +192,6 @@ public final class MountainEarthworks {
         return Direction.SOUTH;
     }
 
-    //FIXME::
     static Rotation rotation(Direction outward) {
         return switch (outward) {
             case NORTH -> Rotation.CLOCKWISE_180;
@@ -318,9 +315,8 @@ public final class MountainEarthworks {
     }
 
     private static List<MountainWorks.Run> clearHumps(TerrainView view, Map<Long, List<CrossSection>> roads, List<Site> sites, long budget) {
-        HashSet<Long> occupied = new HashSet<>();
+        LongSet occupied = new LongOpenHashSet(), humps = new LongLinkedOpenHashSet();
         for (Site site : sites) for (MountainWorks.Run run : site.runs) occupied.add(ChunkPos.pack(run.x(), run.z()));
-        LinkedHashSet<Long> humps = new LinkedHashSet<>();
         for (List<CrossSection> column : roads.values())
             for (CrossSection c : column) {
                 BlockPos p = c.point.pos();

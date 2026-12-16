@@ -21,15 +21,13 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 
-//FIXME
 @EventBusSubscriber(Dist.CLIENT)
 public final class AtlasClient {
     private static @Nullable Opening opening;
 
     @SubscribeEvent
     public static void useMap(PlayerInteractEvent.RightClickItem event) {
-        if (event.getEntity() instanceof LocalPlayer player && event.getItemStack().is(SectItems.CONTINENT_MAP)
-                && event.getItemStack().has(SectDataComponents.CONTINENT)) {
+        if (event.getEntity() instanceof LocalPlayer player && event.getItemStack().is(SectItems.CONTINENT_MAP) && event.getItemStack().has(SectDataComponents.CONTINENT)) {
             int slot = event.getHand() == InteractionHand.MAIN_HAND ? player.getInventory().getSelectedSlot() : Inventory.SLOT_OFFHAND;
             opening = new Opening(event.getItemStack(), slot);
         }

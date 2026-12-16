@@ -18,7 +18,6 @@ import java.util.Set;
  * Layout checks for candidate chunks that do not yet have saved structure starts.
  */
 public final class SettlementLocateResults extends SavedData {
-    //FIXME::
     private static final Codec<SettlementLocateResults> CODEC = Check.CODEC.listOf().xmap(SettlementLocateResults::new, data -> data.checks.entrySet().stream().map(entry -> new Check(entry.getKey(), entry.getValue())).toList());
     private final Map<Long, Set<Identifier>> checks = new HashMap<>();
 

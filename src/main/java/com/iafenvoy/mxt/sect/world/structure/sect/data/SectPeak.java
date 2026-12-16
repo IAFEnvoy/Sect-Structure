@@ -16,22 +16,18 @@ import java.util.List;
  * Data-pack definition of one mountain peak building family.
  */
 public record SectPeak(int weight, int matchedWeight, ItemStackTemplate mapIcon,
-                       SectTemplates.TemplateSet primaryTemplate,
-                       SectTemplates.TemplateSet auxiliaryTemplate, Pool namePool, List<NameMatch> matches) {
+                       Identifier primaryTemplate, Identifier auxiliaryTemplate,
+                       Pool namePool, List<NameMatch> matches) {
     private static final int MAX_MATCHES = 32;
     public static final Codec<SectPeak> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.intRange(1, 100_000).fieldOf("weight").forGetter(SectPeak::weight),
             Codec.intRange(1, 1_000_000).optionalFieldOf("matched_weight", 1_024).forGetter(SectPeak::matchedWeight),
             ItemStackTemplate.CODEC.fieldOf("map_icon").forGetter(SectPeak::mapIcon),
-            SectTemplates.TemplateSet.CODEC.fieldOf("primary_template").forGetter(SectPeak::primaryTemplate),
-            SectTemplates.TemplateSet.CODEC.fieldOf("auxiliary_template").forGetter(SectPeak::auxiliaryTemplate),
+            Identifier.CODEC.fieldOf("primary_template").forGetter(SectPeak::primaryTemplate),
+            Identifier.CODEC.fieldOf("auxiliary_template").forGetter(SectPeak::auxiliaryTemplate),
             Pool.CODEC.fieldOf("name_pool").forGetter(SectPeak::namePool),
             NameMatch.CODEC.listOf(0, MAX_MATCHES).optionalFieldOf("matches", List.of()).forGetter(SectPeak::matches)
     ).apply(i, SectPeak::new));
-
-    public SectPeak {
-        matches = List.copyOf(matches);
-    }
 
     public Pool mergedNamePool(Pool common) {
         return common.merge(this.namePool);
@@ -51,12 +47,6 @@ public record SectPeak(int weight, int matchedWeight, ItemStackTemplate mapIcon,
                 Identifier.CODEC.listOf(0, 64).optionalFieldOf("roots", List.of()).forGetter(NameMatch::roots),
                 Identifier.CODEC.listOf(0, 64).optionalFieldOf("suffixes", List.of()).forGetter(NameMatch::suffixes)
         ).apply(i, NameMatch::new));
-
-        public NameMatch {
-            prefixes = List.copyOf(prefixes);
-            roots = List.copyOf(roots);
-            suffixes = List.copyOf(suffixes);
-        }
 
         private boolean matches(Name name) {
             return (!this.prefixes.isEmpty() && this.prefixes.contains(name.prefix()))

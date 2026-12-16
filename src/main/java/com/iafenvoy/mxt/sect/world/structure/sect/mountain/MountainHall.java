@@ -3,9 +3,9 @@ package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasTranslations;
-import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
 import com.voxelutopia.ultramarine.world.block.RoofTiles;
 import com.voxelutopia.ultramarine.world.block.SnowRoofRidge;
 import net.minecraft.core.BlockPos;
@@ -46,10 +46,6 @@ public final class MountainHall extends TemplateStructurePiece {
         return new MountainHall(templates, id, origin, rotation, peakTerms, peakSchool, true);
     }
 
-    MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms, @Nullable Identifier peakSchool) {
-        this(templates, id, origin, rotation, peakTerms, peakSchool, false);
-    }
-
     private MountainHall(StructureTemplateManager templates, Identifier id, BlockPos origin, Rotation rotation, @Nullable Name peakTerms, @Nullable Identifier peakSchool, boolean pregraded) {
         super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), 0, templates, id, id.toString(), settings(rotation), origin);
         this.peakTerms = peakTerms;
@@ -62,9 +58,8 @@ public final class MountainHall extends TemplateStructurePiece {
     public MountainHall(StructureTemplateManager templates, CompoundTag tag) {
         super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), tag, templates, _ -> settings(Rotation.valueOf(tag.getStringOr("Rot", "NONE"))));
         this.peakTerms = tag.read("peak_terms", Name.CODEC).orElse(null);
-        String school = tag.getStringOr("peak_school", "");
-        this.peakSchool = school.isEmpty() ? null : Identifier.tryParse(school);
         this.savedName = tag.getStringOr("peak_name", "");
+        this.peakSchool = tag.read("peak_school", Identifier.CODEC).orElse(null);
         this.pregraded = tag.getBooleanOr("pregraded", false);
         this.separateFloor = tag.getBooleanOr("separate_floor", false);
     }
@@ -77,7 +72,7 @@ public final class MountainHall extends TemplateStructurePiece {
     protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
         super.addAdditionalSaveData(context, tag);
         if (this.peakTerms != null) tag.store("peak_terms", Name.CODEC, this.peakTerms);
-        if (this.peakSchool != null) tag.putString("peak_school", this.peakSchool.toString());
+        if (this.peakSchool != null) tag.store("peak_school", Identifier.CODEC, this.peakSchool);
         String name = this.peakName(context.resourceManager());
         if (!name.isEmpty()) tag.putString("peak_name", name);
         tag.putString("Rot", this.placeSettings.getRotation().name());
@@ -111,8 +106,8 @@ public final class MountainHall extends TemplateStructurePiece {
                 StructurePlaceSettings settings = this.placeSettings.copy().setBoundingBox(bounds);
                 if (this.separateFloor) settings.addProcessor(SHELL);
                 this.template.placeInWorld(level, this.templatePosition, pivot, settings, random, 2);
-                String label = this.label(level.getLevel().getServer().getResourceManager());
-                if (!label.isEmpty()) this.placeSign(level, bounds, label);
+                Component label = this.label(level.getLevel().getServer().getResourceManager());
+                if (label != null) this.placeSign(level, bounds, label);
             });
             return;
         }
@@ -132,8 +127,8 @@ public final class MountainHall extends TemplateStructurePiece {
                 }
             }
             this.template.placeInWorld(level, this.templatePosition, pivot, this.placeSettings.copy().setBoundingBox(bounds), random, 2);
-            String label = this.label(level.getLevel().getServer().getResourceManager());
-            if (!label.isEmpty()) this.placeSign(level, bounds, label);
+            Component label = this.label(level.getLevel().getServer().getResourceManager());
+            if (label != null) this.placeSign(level, bounds, label);
             BlockPos.MutableBlockPos roof = new BlockPos.MutableBlockPos();
             for (int x = Math.max(bounds.minX(), this.boundingBox.minX()); x <= Math.min(bounds.maxX(), this.boundingBox.maxX()); x++) {
                 for (int z = Math.max(bounds.minZ(), this.boundingBox.minZ()); z <= Math.min(bounds.maxZ(), this.boundingBox.maxZ()); z++) {
@@ -168,16 +163,17 @@ public final class MountainHall extends TemplateStructurePiece {
         return AtlasTranslations.signText(resources, this.peakTerms);
     }
 
-    //FIXME::
-    public String label(ResourceManager resources) {
-        return switch (SectTemplates.family(this.templateName)) {
-            case "great_hall" -> "宗门大殿";
-            case "side_hall" -> "配殿";
-            case "ancestral_hall" -> "祖师殿";
-            case "rear_garden" -> "后院";
-            case "dining_hall" -> "膳堂";
-            case "steward_office" -> "执事堂";
-            default -> this.peakName(resources);
+    public @NonNull Component label(ResourceManager resources) {
+        if (this.hasPeakName()) return Component.literal(this.peakName(resources));
+        String family = SectTemplates.family(this.templateName);
+        return switch (family) {
+            case "great_hall" -> Component.translatable("sect_map.sect.marker.hall");
+            case "side_hall" -> Component.translatable("sect.structure.mountain.side_hall");
+            case "ancestral_hall" -> Component.translatable("sect_map.sect.marker.ancestral");
+            case "rear_garden" -> Component.translatable("sect_map.sect.marker.garden");
+            case "dining_hall" -> Component.translatable("sect_map.sect.marker.dining");
+            case "steward_office" -> Component.translatable("sect_map.sect.marker.steward");
+            default -> Component.translatable("sect_map.sect.marker." + family);
         };
     }
 
@@ -193,27 +189,10 @@ public final class MountainHall extends TemplateStructurePiece {
         return this.peakSchool;
     }
 
-    //FIXME::
     public @Nullable Kind mapKind() {
-        if (this.peakSchool != null) return switch (this.peakSchool.getPath()) {
-            case "alchemy" -> Kind.ALCHEMY;
-            case "sword" -> Kind.SWORD;
-            case "scripture" -> Kind.SCRIPTURE;
-            case "meditation" -> Kind.MEDITATION;
-            case "herbalism" -> Kind.HERBALISM;
-            default -> null;
-        };
-        String family = SectTemplates.family(this.templateName);
-        if (family.equals("gate")) return Kind.GATE;
-        if (this.hasPeakName()) return switch (family) {
-            case "alchemy" -> Kind.ALCHEMY;
-            case "sword" -> Kind.SWORD;
-            case "scripture" -> Kind.SCRIPTURE;
-            case "pavilion" -> Kind.MEDITATION;
-            case "herb_garden" -> Kind.HERBALISM;
-            default -> Kind.LANDMARK;
-        };
-        return switch (family) {
+        if (this.peakSchool != null) return Kind.PEAK;
+        return switch (SectTemplates.family(this.templateName)) {
+            case "gate" -> Kind.GATE;
             case "great_hall" -> Kind.HALL;
             case "training_yard" -> Kind.ARENA;
             case "lodging", "tea_shelter", "wayside_pavilion", "stone_shrine" -> this.pregraded ? Kind.LANDMARK : null;
@@ -225,7 +204,7 @@ public final class MountainHall extends TemplateStructurePiece {
         };
     }
 
-    private void placeSign(WorldGenLevel level, BoundingBox bounds, String label) {
+    private void placeSign(WorldGenLevel level, BoundingBox bounds, Component label) {
         Vec3i size = this.template.getSize();
         Rotation rotation = this.placeSettings.getRotation();
         BlockPos pos = this.templatePosition.offset(new BlockPos(size.getX() / 2 - 3, 3, size.getZ() - 1).rotate(rotation));
@@ -235,7 +214,7 @@ public final class MountainHall extends TemplateStructurePiece {
         if (level.getBlockEntity(pos) instanceof SignBlockEntity sign) {
             // Protochunk block entities lack a live level for the interactive text-update methods.
             CompoundTag data = new CompoundTag();
-            SignText text = new SignText().setMessage(1, Component.literal(label));
+            SignText text = new SignText().setMessage(1, label);
             data.store("front_text", SignText.DIRECT_CODEC, text);
             data.store("back_text", SignText.DIRECT_CODEC, text);
             data.putBoolean("is_waxed", true);

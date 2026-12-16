@@ -22,13 +22,10 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.jspecify.annotations.NonNull;
 
-import java.util.OptionalLong;
-
 public final class SectGroundPiece extends StructurePiece {
     public static final int FOUNDATION_DEPTH = 2 * SectTerrain.RETAINING_DEPTH, PIER_SPACING = 7;
     private int bottom, deck, clearance;
     private final boolean bridge, alongX;
-    private OptionalLong districtRoot = OptionalLong.empty();
 
     public SectGroundPiece(BoundingBox template, boolean bridge, Direction.Axis axis) {
         this(template, bridge, axis, SectTerrain.RETAINING_DEPTH);
@@ -62,16 +59,6 @@ public final class SectGroundPiece extends StructurePiece {
         this.clearance = tag.getIntOr("clearance", this.boundingBox.maxY());
         this.bridge = tag.getBoolean("bridge").orElseThrow();
         this.alongX = tag.getBoolean("along_x").orElseThrow();
-        this.districtRoot = tag.getLong("district_root").map(OptionalLong::of).orElseGet(OptionalLong::empty);
-    }
-
-    public OptionalLong districtRoot() {
-        return this.districtRoot;
-    }
-
-    //FIXME::?
-    public void setDistrictRoot(long root) {
-        this.districtRoot = OptionalLong.of(root);
     }
 
     int deckY() {
@@ -85,7 +72,6 @@ public final class SectGroundPiece extends StructurePiece {
         if (this.clearance != this.boundingBox.maxY()) tag.putInt("clearance", this.clearance);
         tag.putBoolean("bridge", this.bridge);
         tag.putBoolean("along_x", this.alongX);
-        this.districtRoot.ifPresent(root -> tag.putLong("district_root", root));
     }
 
     @Override

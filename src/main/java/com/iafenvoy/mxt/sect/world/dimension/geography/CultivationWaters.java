@@ -163,7 +163,8 @@ final class CultivationWaters {
         // and keeps rock on both sides while the apron stays open downstream.
         double fall = waterfall ? axial - Math.min(2.75, best.length() * .18) * (1 - smooth(distance / width)) : 0;
         int level = waterfall ? (fall < 0 ? low : high) : (int) Math.round(low + at * (high - low));
-        if (waterfall && shore >= -1.15 && shore < 5 && Math.abs(fall) < 5.5 && Math.abs(axial) < best.length() * .45) {
+        boolean b = Math.abs(axial) < best.length() * .45;
+        if (waterfall && shore >= -1.15 && shore < 5 && Math.abs(fall) < 5.5 && b) {
             double shoulder = (1 - smooth((Math.abs(fall) - 2.8) / 2.7)) * (1 - smooth(shore / 5));
             int wall = low + Math.round((float) ((high - low) * shoulder));
             if (wall >= low + 2) {
@@ -178,7 +179,7 @@ final class CultivationWaters {
             double bed = channelBed(distance, width, depth, level);
             if (waterfall && fall < 0 && fall >= -3 && shore < -1.15)
                 return new Profile(bed, 0, high, Kind.RIVER, true, true, low, 0);
-            if (waterfall && fall >= 0 && fall < 4 && Math.abs(axial) < best.length() * .45)
+            if (waterfall && fall >= 0 && fall < 4 && b)
                 return new Profile(bed, 0, high, Kind.RIVER, true, true, 0, low - 3);
             return new Profile(bed, 0, level, Kind.RIVER, true, true);
         }

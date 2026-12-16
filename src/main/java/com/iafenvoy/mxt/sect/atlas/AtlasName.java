@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
-//FIXME::
 public record AtlasName(Map<String, String> translations) {
     public static final String DEFAULT_LANGUAGE = "en_us";
     public static final int MAX_LANGUAGES = 128, MAX_LENGTH = 160;

@@ -72,10 +72,12 @@ public final class TemplateGameTests {
                     "Unexpected hall footprint or roof height: " + name);
         }
         Set<String> plazaBases = Set.of("small_plaza", "medium_plaza", "arrival");
-        helper.assertTrue(templates.size() == 54, "Unexpected template families: " + templates.keySet());
+        // 55 families before the peak sets; blade, artifact, formation, talisman, body and music add six.
+        helper.assertTrue(templates.size() == 61, "Unexpected template families: " + templates.keySet());
         templates.forEach((type, choices) -> {
             boolean valid = switch (type) {
                 case "campus_street" -> choices.equals(campusStreets.keySet());
+                case "spear" -> !choices.isEmpty();
                 default -> plazaBases.contains(type) ? choices.size() == 1 : choices.size() >= 4;
             };
             helper.assertTrue(valid, "Incorrect template count for " + type + ": " + choices);
@@ -89,7 +91,7 @@ public final class TemplateGameTests {
         for (Identifier id : templates.values().stream().flatMap(Set::stream).toList()) {
             StructureTemplate model = manager.get(id).orElseThrow();
             String path = id.getPath();
-            if (path.startsWith("sect/cultivation/") || path.startsWith("sect/training/")
+            if (path.startsWith("sect/cultivation/") || path.startsWith("sect/training/") || path.startsWith("sect/peaks/")
                     || path.startsWith("sect/facilities/lodging_") || path.startsWith("sect/facilities/campus_")) {
                 Vec3i size = model.getSize();
                 List<StructureTemplate.JigsawBlockInfo> doors = model.getJigsaws(BlockPos.ZERO, Rotation.NONE);

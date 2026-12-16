@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -24,7 +25,14 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks.
  * Phase 6: compile the reserved layers to bounded, grade-specific construction instructions.
  */
 public final class MountainRoadworks {
-    private static final int HEADROOM = 3, PIER_SPACING = 6, MAX_INFILL_GRADE = 2;
+    static final int PIER_SPACING = 6, MAX_PIER_DEPTH = 96;
+    static final int HEADROOM = 3;
+    static final int TUNNEL_HEIGHT = HEADROOM + 2;
+    static final int TUNNEL_LIGHT_SPACING = 8;
+    private static final int MAX_INFILL_GRADE = 2;
+    private static final int MAX_ROAD_FILL = 5;
+    private static final int CLIFF_DROP = 6, MAX_CLIFF_PIER_DEPTH = 24;
+    private static final int MAX_PLAZA_GRADE = 8;
     private static final Direction[] GAP_AXES = {Direction.EAST, Direction.SOUTH};
 
     private MountainRoadworks() {
@@ -34,28 +42,31 @@ public final class MountainRoadworks {
         if (!earth.complete() || !earth.network().completeSpine()) return Optional.empty();
         long left = budget - earth.roadsReserved();
         if (left < 0) return Optional.empty();
-        LongSet protectedSites = new LongOpenHashSet();
-        for (MountainEarthworks.Site site : earth.sites()) {
-            for (MountainWorks.Run run : site.runs()) protectedSites.add(ChunkPos.pack(run.x(), run.z()));
-            if (site.building() == null) continue;
-            BoundingBox box = site.building().bounds();
-            for (int z = box.minZ(); z <= box.maxZ(); z++)
-                for (int x = box.minX(); x <= box.maxX(); x++)
-                    protectedSites.add(ChunkPos.pack(x, z));
-        }
-        for (MountainWorks.Run run : earth.humps()) protectedSites.add(ChunkPos.pack(run.x(), run.z()));
+        LongSet protectedSites = protectedSites(earth);
         Set<Node> omitted = new LinkedHashSet<>(earth.omitted());
         List<Route> candidates = new ArrayList<>(earth.network().routes());
+        MountainRoadLayout layout = new MountainRoadLayout(view, earth.sites(), protectedSites);
         while (true) {
             List<Route> routes = connected(candidates, earth.network().facilities(), omitted);
             MountainRoutes.Plan network = earth.network();
             Network topology = network.facilities().topology();
             List<BlockPos> squares = new ArrayList<>();
-            List<MountainWorks.Run> operations = paving(view, routes, materials, protectedSites, left, topology.plains(), squares);
+            boolean plains = topology.plains();
+            List<Route> groundRoutes = routes;
+            if (!plains) routes = layout.align(MountainValleyBridges.promote(view, routes, protectedSites));
+            List<MountainRoadLayout.Seam> seams = plains ? List.of() : layout.seams(routes);
+            List<MountainWorks.Run> operations = paving(view, routes, materials, protectedSites, left, plains, squares, !plains, seams);
             long volume = MountainWorks.volume(operations);
             if (!squares.isEmpty() && volume > left) {
                 squares.clear();
-                operations = paving(view, routes, materials, protectedSites, left, topology.plains(), null);
+                operations = paving(view, routes, materials, protectedSites, left, plains, null, !plains, seams);
+                volume = MountainWorks.volume(operations);
+            }
+            if (volume > left && routes != groundRoutes) {
+                routes = groundRoutes;
+                seams = layout.seams(routes);
+                squares.clear();
+                operations = paving(view, routes, materials, protectedSites, left, false, null, true, seams);
                 volume = MountainWorks.volume(operations);
             }
             if (volume <= left) {
@@ -66,12 +77,27 @@ public final class MountainRoadworks {
                     if (site.node().type() == Type.POI && !served.contains(site.node())) unserved.add(site.node());
                 List<MountainWorks.Run> lit = new ArrayList<>(operations);
                 lights(view, lit, protectedSites, materials.road().value(), left - volume);
-                return Optional.of(new Plan(routes, List.copyOf(lit), Set.copyOf(unserved), MountainWorks.volume(lit), List.copyOf(squares)));
+                List<MountainEarthworks.Site> sites = plains ? earth.sites() : layout.localWalks(earth.sites(), materials);
+                return Optional.of(new Plan(routes, List.copyOf(lit), Set.copyOf(unserved), MountainWorks.volume(lit), List.copyOf(squares), protectedSites, List.copyOf(sites)));
             }
-            Route last = routes.stream().filter(r -> r.edge().grade() != Grade.MAIN).reduce((a, b) -> b).orElse(null);
+            Route last = groundRoutes.stream().filter(r -> r.edge().grade() != Grade.MAIN).reduce((a, b) -> b).orElse(null);
             if (last == null) return Optional.empty(); // A partial main spine is never emitted.
             candidates.remove(last);
         }
+    }
+
+    private static LongSet protectedSites(MountainEarthworks.Plan earth) {
+        LongSet protectedSites = new LongOpenHashSet();
+        for (MountainEarthworks.Site site : earth.sites()) {
+            for (MountainWorks.Run run : site.runs()) protectedSites.add(ChunkPos.pack(run.x(), run.z()));
+            if (site.building() == null) continue;
+            BoundingBox box = site.building().bounds();
+            for (int z = box.minZ(); z <= box.maxZ(); z++)
+                for (int x = box.minX(); x <= box.maxX(); x++)
+                    protectedSites.add(ChunkPos.pack(x, z));
+        }
+        for (MountainWorks.Run run : earth.humps()) protectedSites.add(ChunkPos.pack(run.x(), run.z()));
+        return protectedSites;
     }
 
     private static List<Route> connected(List<Route> candidates, MountainFacilities.Plan facilities, Set<Node> omitted) {
@@ -121,24 +147,30 @@ public final class MountainRoadworks {
      * Compile with explicit site reservations and a ceiling for optional infill.
      */
     public static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials, LongSet protectedSites, long budget) {
-        return paving(view, routes, materials, protectedSites, budget, false, new ArrayList<>());
+        return paving(view, routes, materials, protectedSites, budget, false, new ArrayList<>(), true, List.of());
     }
 
-    private static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials, LongSet protectedSites, long budget, boolean plains, List<BlockPos> squares) {
+    private static List<MountainWorks.Run> paving(TerrainView view, List<Route> routes, MountainRoadMaterials materials, LongSet protectedSites, long budget, boolean plains, List<BlockPos> squares, boolean cliffFinish, List<MountainRoadLayout.Seam> seams) {
         Long2ObjectMap<List<Lane>> columns = new Long2ObjectLinkedOpenHashMap<>();
-        for (Route route : routes)
+        for (Route route : routes) {
+            Map<Integer, Ramp> ramps = ramps(route.path(), protectedSites);
             for (int i = 0; i < route.path().size(); i++) {
                 Point point = route.path().get(i);
                 BlockPos p = point.pos();
                 int r = point.grade().width / 2;
                 int step = i;
-                treadColumns(route.path(), i, (x, z, distance) -> add(columns, view, x, z, new Lane(route, point, step, distance)));
+                Ramp ramp = ramps.get(i);
+                treadColumns(route.path(), i, (x, z, distance) -> {
+                    Point tread = ramp == null || protectedSites.contains(ChunkPos.pack(x, z)) ? point : ramp.row(point, z);
+                    add(columns, view, x, z, new Lane(route, tread, step, distance));
+                });
                 if (point.layer() == Layer.TUNNEL) {
                     Direction side = heading(route.path(), i).getClockWise();
                     BlockPos edge = p.relative(side, r + 1);
                     add(columns, view, edge.getX(), edge.getZ(), new Lane(route, point, i, (r + 1) * (r + 1) + 1));
                 }
             }
+        }
         Comparator<Lane> priority = Comparator.comparingInt(Lane::offset).thenComparing(l -> l.point().grade()).thenComparingInt(Lane::y);
         Comparator<Lane> junction = Comparator.comparing((Lane l) -> l.point().grade()).thenComparing(priority);
         columns.replaceAll((key, claims) -> {
@@ -164,10 +196,17 @@ public final class MountainRoadworks {
             lanes.sort(Comparator.comparingInt(Lane::y));
             return lanes;
         });
-        if (squares != null && budget > 0 && routes.size() > 1)
+        int previousSquares = squares == null ? 0 : squares.size();
+        if (squares != null && budget > 0)
             squares.addAll(plazas(view, routes, columns, protectedSites, budget - (long) columns.size() * (HEADROOM + 2)));
+        Map<Route, Cliff[]> cliffs = new IdentityHashMap<>();
+        if (!plains) for (Route route : routes)
+            cliffs.put(route, cliffSections(view, route, protectedSites, cliffFinish));
+        Map<Route, BitSet> guardRuns = new IdentityHashMap<>();
+        for (Route route : routes) guardRuns.put(route, guardedSections(route, cliffs.get(route)));
         Long2ObjectMap<Slope> slopes = slopes(columns, routes);
         MountainWorks.Batch batch = new MountainWorks.Batch();
+        LongSet guardExtensions = new LongOpenHashSet();
         MaterialSet road = materials.road().value(), bridge = materials.bridge().value();
         BlockState rock = road.block().defaultBlockState(), trail = materials.trail(), timber = bridge.block().defaultBlockState(), pier = bridge.pillar().defaultBlockState(), rail = bridge.fence().defaultBlockState();
         // Lining outside travel volume first. Never write a wall in another layer's free volume.
@@ -180,20 +219,69 @@ public final class MountainRoadworks {
                         int x = col.x() + side.getStepX(), z = col.z() + side.getStepZ();
                         if (!view.contains(x, z) || view.sample(x, z) < y + 2) continue;
                         List<Lane> neighbor = columns.getOrDefault(ChunkPos.pack(x, z), List.of());
-                        if (neighbor.stream().noneMatch(other -> other.y() + HEADROOM >= y && other.y() <= y + HEADROOM))
-                            batch.set(x, z, y, Math.min(view.maxY(), y + HEADROOM), LINING, rock);
+                        if (neighbor.stream().noneMatch(other -> other.y() + TUNNEL_HEIGHT >= y && other.y() <= y + TUNNEL_HEIGHT))
+                            batch.set(x, z, y, Math.min(view.maxY(), y + TUNNEL_HEIGHT), LINING, rock);
                     }
                 }
         });
+        List<MountainWorks.Run> deepPiers = new ArrayList<>();
         columns.forEach((key, lanes) -> {
             ChunkPos column = ChunkPos.unpack(key);
             int x = column.x(), z = column.z(), natural = view.sample(x, z);
             for (int index = 0; index < lanes.size(); index++) {
                 Lane lane = lanes.get(index);
                 int y = lane.y();
-                int protectedBelow = index == 0 ? view.minY() : lanes.get(index - 1).y() + HEADROOM + 1;
+                Lane lower = index == 0 ? null : lanes.get(index - 1);
+                int protectedBelow = lower == null ? view.minY() : lower.y() + (lower.layer() != Layer.GROUND || cliffs.containsKey(lower.route()) && lower.step() >= 0 && cliffs.get(lower.route())[lower.step()] != null ? TUNNEL_HEIGHT : HEADROOM) + 1;
                 int roof = index + 1 >= lanes.size() ? view.maxY() + 1 : lanes.get(index + 1).y();
                 Slope slope = slopes.get(BlockPos.asLong(x, y, z));
+                if (lane.square() != null) {
+                    // A low approach meets a half step of the plaza's border material.
+                    BlockState tile = slope != null && slope.down != 0 ? Blocks.POLISHED_DEEPSLATE_SLAB.defaultBlockState() : lane.square().tile(x, z);
+                    ground(batch, view, x, y, z, protectedBelow, roof, PLAZA, tile, true);
+                    continue;
+                }
+                Cliff cliff = !plains && lane.step() >= 0 && !protectedSites.contains(key) ? cliffs.get(lane.route())[lane.step()] : null;
+                boolean stoneApproach = (lane.layer() == Layer.BRIDGE || cliff != null) && lowApproach(view, lane) && lane.layer() != Layer.TUNNEL;
+                if (index == 0 && lane.center() && (lane.layer() == Layer.BRIDGE || cliff != null)
+                        && y - natural > MAX_CLIFF_PIER_DEPTH && y - natural <= MAX_PIER_DEPTH
+                        && natural > view.minY() && !protectedSites.contains(key) && pierAt(lane)) {
+                    boolean beam = cliff == null && tread(slope, stoneApproach ? rock : timber, stoneApproach ? road : bridge).hasProperty(BlockStateProperties.SLAB_TYPE);
+                    int top = beam ? y - 2 : y - 1;
+                    deepPiers.add(new MountainWorks.Run(x, z, natural, top, PIER, pier));
+                }
+                boolean guarded = lane.step() >= 0 && guardRuns.get(lane.route()).get(lane.step());
+                if (y + 1 < roof && !protectedSites.contains(key) && (guarded || cliff != null)) {
+                    Direction lateral = heading(lane.route().path(), lane.step()).getClockWise();
+                    for (Direction side : Direction.Plane.HORIZONTAL) {
+                        boolean alongEdge = side.getAxis() == lateral.getAxis();
+                        if (!(guarded && alongEdge || cliff != null && cliff.exposed(side))) continue;
+                        int nx = x + side.getStepX(), nz = z + side.getStepZ();
+                        long outside = ChunkPos.pack(nx, nz);
+                        if (!view.contains(nx, nz) || protectedSites.contains(outside) || columns.containsKey(outside) || !guardExtensions.add(outside))
+                            continue;
+                        boolean stone = stoneApproach || cliff == null && lane.layer() == Layer.GROUND;
+                        batch.set(nx, nz, y, y, cliff != null && !cliff.bridge() ? WALKWAY : DECK, stone ? rock : timber);
+                        batch.set(nx, nz, y + 1, y + 1, RAIL, rail);
+                    }
+                }
+                if (cliff != null && lane.layer() != Layer.TUNNEL) {
+                    boolean walkway = !cliff.bridge();
+                    if (walkway && lane.layer() == Layer.GROUND && natural >= y - 2)
+                        ground(batch, view, x, y, z, protectedBelow, roof, WALKWAY, tread(slope, stoneApproach ? rock : timber, stoneApproach ? road : bridge), true);
+                    else {
+                        batch.set(x, z, y, y, walkway && lane.layer() == Layer.GROUND ? WALKWAY : DECK, tread(slope, stoneApproach ? rock : timber, stoneApproach ? road : bridge));
+                        batch.set(x, z, y + 1, Math.min(y + TUNNEL_HEIGHT, roof - 1), AIR);
+                    }
+                    if (index == 0 && !walkway && lane.center() && pierAt(lane) && y - natural <= MAX_CLIFF_PIER_DEPTH)
+                        batch.set(x, z, natural, y - 1, PIER, pier);
+                    for (Direction side : Direction.Plane.HORIZONTAL) {
+                        if (!cliff.exposed(side) || !openEdge(columns, x, z, lane, side)) continue;
+                        if (index == 0 && walkway && lane.step() % PIER_SPACING == 0 && y - natural <= MAX_CLIFF_PIER_DEPTH)
+                            batch.set(x, z, natural, y - 1, PIER, pier);
+                    }
+                    continue;
+                }
                 switch (lane.layer()) {
                     case GROUND -> {
                         boolean small = lane.point().grade() == Grade.TRAIL;
@@ -201,38 +289,65 @@ public final class MountainRoadworks {
                                 tread(slope, small ? trail : rock, road), lanes.size() == 1);
                     }
                     case BRIDGE -> {
-                        if (index == 0 && lane.center() && pierAt(lane))
+                        if (index == 0 && lane.center() && pierAt(lane) && y - natural <= MAX_CLIFF_PIER_DEPTH)
                             batch.set(x, z, Math.max(view.minY(), natural), y - 1, PIER, pier);
-                        batch.set(x, z, y, y, DECK, tread(slope, timber, bridge));
-                        batch.set(x, z, y + 1, Math.min(y + HEADROOM, roof - 1), AIR);
-                        if (!lane.center() && lane.point().grade().width >= 3 && y + 1 < roof
-                                && bridgeEdge(columns, x, z, lane)) batch.set(x, z, y + 1, y + 1, RAIL, rail);
+                        BlockState deck = tread(slope, stoneApproach ? rock : timber, stoneApproach ? road : bridge);
+                        if (deck.hasProperty(BlockStateProperties.SLAB_TYPE) && y - 1 >= protectedBelow && natural < y - 1)
+                            batch.set(x, z, y - 1, y - 1, PIER, stoneApproach ? rock : timber);
+                        batch.set(x, z, y, y, DECK, deck);
+                        batch.set(x, z, y + 1, Math.min(y + TUNNEL_HEIGHT, roof - 1), AIR);
                     }
                     case TUNNEL -> {
                         batch.set(x, z, Math.max(protectedBelow, y - 1), y - 1, LINING, rock);
                         batch.set(x, z, y, y, LINING, tread(slope, rock, road));
-                        batch.set(x, z, y + 1, Math.min(y + HEADROOM, roof - 1), AIR);
-                        if (y + HEADROOM + 1 < roof) batch.set(x, z, y + HEADROOM + 1, y + HEADROOM + 1, LINING, rock);
+                        int ceiling = y + TUNNEL_HEIGHT + 1;
+                        boolean lined = ceiling < roof && ceiling <= view.maxY();
+                        boolean light = lined && lane.center() && tunnelLight(lane);
+                        batch.set(x, z, y + 1, Math.min(ceiling - (light ? 2 : 1), roof - 1), AIR);
+                        if (lined) batch.set(x, z, ceiling, ceiling, LINING, rock);
+                        if (light)
+                            batch.set(x, z, ceiling - 1, ceiling - 1, LANTERN, Blocks.LANTERN.defaultBlockState().setValue(BlockStateProperties.HANGING, true));
                     }
                 }
             }
         });
-        List<MountainWorks.Run> runs = new ArrayList<>(clamp(view, batch.runs()));
-        connectRails(runs);
-        long remaining = budget - MountainWorks.volume(runs);
-        // Shape from the original footprint only. Never let a previous fill extend the next one.
-        if (remaining <= 0) return List.copyOf(runs);
-        for (Point gap : gaps(view, columns, protectedSites)) {
-            if (remaining <= 0) break;
-            MountainWorks.Batch fill = new MountainWorks.Batch();
-            ground(fill, view, gap.pos().getX(), gap.pos().getY(), gap.pos().getZ(), view.minY(), view.maxY() + 1, INFILL, gap.grade() == Grade.TRAIL ? trail : rock, true);
-            List<MountainWorks.Run> addition = clamp(view, fill.runs());
-            long volume = MountainWorks.volume(addition);
-            if (volume <= remaining) {
-                runs.addAll(addition);
-                remaining -= volume;
+        for (MountainRoadLayout.Seam seam : seams) {
+            BlockPos p = seam.top();
+            long column = ChunkPos.pack(p.getX(), p.getZ());
+            if (columns.containsKey(column) || !guardExtensions.add(column)) continue;
+            ground(batch, view, p.getX(), p.getY(), p.getZ(), view.minY(), view.maxY() + 1, INFILL, rock, true);
+            if (seam.base() < p.getY()) {
+                batch.set(p.getX(), p.getZ(), seam.base(), p.getY() - 1, RETAINING_JOINT, rock);
+                batch.set(p.getX(), p.getZ(), p.getY() + 1, p.getY() + 1, RAIL, rail);
             }
         }
+        List<MountainWorks.Run> runs = new ArrayList<>(clamp(view, batch.runs()));
+        long remaining = budget - MountainWorks.volume(runs);
+        if (cliffFinish && remaining < 0) {
+            if (squares != null) squares.subList(previousSquares, squares.size()).clear();
+            return paving(view, routes, materials, protectedSites, budget, plains, squares, false, seams);
+        }
+        // Shape from the original footprint only. Never let a previous fill extend the next one.
+        if (remaining > 0)
+            for (Point gap : gaps(view, columns, protectedSites)) {
+                if (remaining <= 0) break;
+                if (guardExtensions.contains(ChunkPos.pack(gap.pos().getX(), gap.pos().getZ()))) continue;
+                MountainWorks.Batch fill = new MountainWorks.Batch();
+                ground(fill, view, gap.pos().getX(), gap.pos().getY(), gap.pos().getZ(), view.minY(), view.maxY() + 1, INFILL, gap.grade() == Grade.TRAIL ? trail : rock, true);
+                List<MountainWorks.Run> addition = clamp(view, fill.runs());
+                long volume = MountainWorks.volume(addition);
+                if (volume <= remaining) {
+                    runs.addAll(addition);
+                    remaining -= volume;
+                }
+            }
+        // A deep support is optional and must never displace a crossing or end in midair.
+        for (MountainWorks.Run support : deepPiers) {
+            if (support.volume() > remaining) continue;
+            runs.add(support);
+            remaining -= support.volume();
+        }
+        connectRails(runs);
         return List.copyOf(runs);
     }
 
@@ -314,7 +429,9 @@ public final class MountainRoadworks {
     private static void ground(MountainWorks.Batch batch, TerrainView view, int x, int y, int z, int bottom, int roof, MountainWorks.Material role, BlockState state, boolean fitSurface) {
         int natural = fitSurface ? y : view.sample(x, z);
         batch.set(x, z, Math.max(bottom, Math.min(natural, y) - 1), y - 1, fitSurface ? ROAD_FOOTING : EARTH);
-        int clear = Math.max(y + HEADROOM, Math.max(natural, view.fluid(x, z)) + 1);
+        // Bank-supported walkways need the same clearance as suspended decks.
+        int clearance = role == WALKWAY ? TUNNEL_HEIGHT : HEADROOM;
+        int clear = Math.max(y + clearance, Math.max(natural, view.fluid(x, z)) + 1);
         batch.set(x, z, y + 1, Math.min(clear, roof - 1), fitSurface ? FIT_CUT : AIR);
         batch.set(x, z, y, y, role, state);
     }
@@ -369,29 +486,26 @@ public final class MountainRoadworks {
             List<Point> points = route.path();
             for (int i = 1; i < points.size(); i++) {
                 Point a = points.get(i - 1), b = points.get(i);
-                if (a.layer() != Layer.GROUND || b.layer() != Layer.GROUND) continue;
+                if (a.layer() != Layer.GROUND || b.layer() != Layer.GROUND || !hasLane(columns, a) || !hasLane(columns, b))
+                    continue;
+                if (Math.abs(a.pos().getX() - b.pos().getX()) + Math.abs(a.pos().getZ() - b.pos().getZ()) != 1)
+                    continue;
                 Direction d = direction(a.pos(), b.pos());
                 arms.merge(a.pos(), bit(d), (x, y) -> x | y);
                 arms.merge(b.pos(), bit(d.getOpposite()), (x, y) -> x | y);
             }
         }
-        List<BlockPos> forks = arms.object2IntEntrySet().stream().filter(e -> Integer.bitCount(e.getIntValue()) >= 3).map(Map.Entry::getKey).toList(), built = new LinkedList<>();
+        List<BlockPos> forks = arms.object2IntEntrySet().stream().filter(e -> Integer.bitCount(e.getIntValue()) >= 3)
+                .map(Map.Entry::getKey).sorted(Comparator.comparingInt(p -> -Integer.bitCount(arms.getInt(p)))).toList();
+        List<BlockPos> built = new ArrayList<>();
         for (BlockPos fork : forks) {
-            BlockPos nearby = null;
-            for (BlockPos other : forks) {
-                if (other.equals(fork) || Math.abs(other.getY() - fork.getY()) > 1 || other.distSqr(fork) > 64)
-                    continue;
-                if (nearby == null || other.distSqr(fork) < nearby.distSqr(fork)) nearby = other;
-            }
-            if (nearby == null && Integer.bitCount(arms.get(fork)) < 4) continue;
-            BlockPos center = nearby == null ? fork : fork.offset(Math.floorDiv(nearby.getX() - fork.getX(), 2), 0, Math.floorDiv(nearby.getZ() - fork.getZ(), 2));
-            if (built.stream().anyMatch(p -> p.distSqr(center) <= 100)) continue;
-            for (int radius = 5; radius >= 3; radius--) {
-                if (nearby != null && (!inside(center, fork, radius) || !inside(center, nearby, radius))) continue;
-                int added = plaza(view, columns, protectedSites, center, radius, budget);
+            if (budget <= 0) break;
+            if (built.stream().anyMatch(p -> p.distSqr(fork) <= 100)) continue;
+            for (int radius = 6; radius >= 4; radius--) {
+                int added = plaza(view, columns, protectedSites, new Square(fork, radius), budget);
                 if (added < 0) continue;
                 budget -= added;
-                built.add(center);
+                built.add(fork);
                 break;
             }
         }
@@ -399,55 +513,198 @@ public final class MountainRoadworks {
     }
 
     static boolean inside(BlockPos center, BlockPos p, int radius) {
-        int x = Math.abs(center.getX() - p.getX()), z = Math.abs(center.getZ() - p.getZ());
-        return Math.max(x, z) <= radius && x + z <= radius + radius / 2;
+        return squareDistance(center, p.getX(), p.getZ(), radius) <= radius;
+    }
+
+    private static int squareDistance(BlockPos center, int x, int z, int radius) {
+        int dx = Math.abs(x - center.getX()), dz = Math.abs(z - center.getZ());
+        return Math.max(Math.max(dx, dz), dx + dz - radius / 2);
     }
 
     // Commit the octagon as a unit. Keep protected pads, abutments and other layers untouched.
-    private static int plaza(TerrainView view, Long2ObjectMap<List<Lane>> columns, LongSet protectedSites, BlockPos center, int radius, long budget) {
+    private static int plaza(TerrainView view, Long2ObjectMap<List<Lane>> columns, LongSet protectedSites, Square square, long budget) {
+        BlockPos center = square.center();
+        int radius = square.radius(), y = center.getY();
+        if (y + HEADROOM > view.maxY() || y <= view.minY()) return -1;
+        Lane owner = groundOnly(columns.get(ChunkPos.pack(center.getX(), center.getZ())));
+        if (owner == null || owner.y() != y || owner.square() != null) return -1;
         int added = 0;
-        Lane owner = null;
         List<BlockPos> cells = new ArrayList<>();
         for (int dz = -radius - 1; dz <= radius + 1; dz++)
             for (int dx = -radius - 1; dx <= radius + 1; dx++) {
                 BlockPos p = center.offset(dx, 0, dz);
                 int x = p.getX(), z = p.getZ();
+                boolean floor = square.contains(x, z);
+                if (!floor && !square.touches(x, z)) continue;
                 long key = ChunkPos.pack(x, z);
                 List<Lane> lanes = columns.get(key);
                 Lane lane = groundOnly(lanes);
-                if (lanes != null && (lane == null || Math.abs(lane.y() - center.getY()) > 1)) return -1;
-                if (lane != null && lane.y() != center.getY() && (lane.step() == 0 || lane.step() == lane.route().path().size() - 1))
+                if (lanes != null && (lane == null || lane.square() != null || Math.abs(lane.y() - y) > 1)) return -1;
+                if (!floor) continue;
+                if (protectedSites.contains(key) || !view.contains(x, z)) return -1;
+                int natural = view.sample(x, z);
+                if (view.fluid(x, z) >= Math.min(y, natural) || Math.abs(natural - y) > MAX_PLAZA_GRADE) return -1;
+                if (lane != null && lane.y() != y && (lane.step() == 0 || lane.step() == lane.route().path().size() - 1))
                     return -1;
-                if (!inside(center, p, radius)) continue;
-                if (!view.contains(x, z) || view.fluid(x, z) > view.sample(x, z)) return -1;
-                if (protectedSites.contains(key)) {
-                    if (lane == null || lane.y() != center.getY()) return -1;
-                    continue;
-                }
-                if (lane == null) added += HEADROOM + 2;
-                else owner = lane;
+                if (lane == null) added += MountainWorks.FIT_DEPTH + 3;
                 cells.add(p);
             }
-        if (owner == null || added > budget) return -1;
+        if (added > budget) return -1;
         for (BlockPos p : cells) {
-            Lane flat = new Lane(owner.route(), new Point(p, Layer.GROUND, Grade.MAIN), -1, 0);
+            Lane flat = new Lane(owner.route(), new Point(p, Layer.GROUND, Grade.MAIN), -1, 0, square);
             columns.put(ChunkPos.pack(p.getX(), p.getZ()), List.of(flat));
         }
         return added;
     }
 
-    private static boolean pierAt(Lane lane) {
-        int i = lane.step;
-        return i % PIER_SPACING == 0 || lane.route.path().get(i - 1).layer() != Layer.BRIDGE;
+    // Carry both rails across short stone landings between spans, without changing
+    // the road bed. Junctions keep their openings through the final column mask.
+    private static BitSet guardedSections(Route route, Cliff[] cliffs) {
+        List<Point> path = route.path();
+        BitSet guarded = new BitSet(path.size());
+        int previous = -1;
+        for (int i = 0; i < path.size(); i++) {
+            Point point = path.get(i);
+            if (point.layer() == Layer.TUNNEL) {
+                previous = -1;
+                continue;
+            }
+            if (point.layer() != Layer.BRIDGE && (cliffs == null || cliffs[i] == null || !cliffs[i].bridge())) continue;
+            if (previous >= 0 && i - previous <= 17 && straightSpan(path, previous, i + 1))
+                guarded.set(previous, i + 1);
+            guarded.set(i);
+            previous = i;
+        }
+        return guarded;
     }
 
-    private static boolean bridgeEdge(Long2ObjectMap<List<Lane>> columns, int x, int z, Lane lane) {
-        Direction side = heading(lane.route.path(), lane.step).getClockWise();
-        for (Direction d : new Direction[]{side, side.getOpposite()}) {
-            List<Lane> adjacent = columns.getOrDefault(ChunkPos.pack(x + d.getStepX(), z + d.getStepZ()), List.of());
-            if (adjacent.stream().noneMatch(p -> Math.abs(lane.y() - p.y()) <= 1)) return true;
+    // Use one material across the tread, including its outside rail supports.
+    // A buried deck is a tunnel, not a shallow approach.
+    private static boolean lowApproach(TerrainView view, Lane lane) {
+        BlockPos axis = lane.route().path().get(lane.step()).pos();
+        if (!view.contains(axis.getX(), axis.getZ())) return false;
+        int rise = lane.y() - view.sample(axis.getX(), axis.getZ());
+        return rise >= 0 && rise < 4;
+    }
+
+    private static boolean tunnelLight(Lane lane) {
+        List<Point> path = lane.route().path();
+        int step = lane.step();
+        // Anchor spacing to the portal, even when the approach starts in another chunk.
+        int start = step;
+        while (start > 0 && path.get(start - 1).layer() == Layer.TUNNEL) start--;
+        int distance = (step - start) % TUNNEL_LIGHT_SPACING;
+        boolean exit = step + 1 == path.size() || path.get(step + 1).layer() != Layer.TUNNEL;
+        return distance == 0 || exit && distance >= TUNNEL_LIGHT_SPACING / 2;
+    }
+
+    private static boolean pierAt(Lane lane) {
+        int i = lane.step;
+        return i % PIER_SPACING == 0 || lane.layer() == Layer.BRIDGE && lane.route.path().get(i - 1).layer() != Layer.BRIDGE;
+    }
+
+    private static boolean openEdge(Long2ObjectMap<List<Lane>> columns, int x, int z, Lane lane, Direction side) {
+        List<Lane> adjacent = columns.get(ChunkPos.pack(x + side.getStepX(), z + side.getStepZ()));
+        return adjacent == null || adjacent.stream().noneMatch(p -> Math.abs(lane.y() - p.y()) <= 1);
+    }
+
+    private static Cliff[] cliffSections(TerrainView view, Route route, LongSet protectedSites, boolean cliffFinish) {
+        List<Point> path = route.path();
+        Cliff[] samples = new Cliff[path.size()];
+        for (int i = 1; cliffFinish && i < path.size() - 1; i++) {
+            Point point = path.get(i);
+            if (point.layer() == Layer.TUNNEL || protectedSites.contains(ChunkPos.pack(point.pos().getX(), point.pos().getZ())))
+                continue;
+            Direction side = heading(path, i).getClockWise();
+            // Probe beyond the local shoulder. A narrow mesa can stay high beside
+            // the road for several blocks before dropping into the valley; probing
+            // only the road edge sees its own cut bank and misclassifies the ridge
+            // as ordinary ground, which then gets a solid road footing.
+            int reach = point.grade().width / 2 + 6;
+            int right = sideHeight(view, point.pos(), side, reach);
+            int left = sideHeight(view, point.pos(), side.getOpposite(), reach);
+            int y = point.pos().getY();
+            if (right <= y - CLIFF_DROP && left <= y - CLIFF_DROP) samples[i] = new Cliff(side, true);
+            else if (right <= y - CLIFF_DROP && left >= y - 2) samples[i] = new Cliff(side, false);
+            else if (left <= y - CLIFF_DROP && right >= y - 2) samples[i] = new Cliff(side.getOpposite(), false);
         }
-        return false;
+        Cliff[] sections = new Cliff[samples.length];
+        for (int start = 1; start < samples.length - 1; start++) {
+            Cliff here = samples[start];
+            if (here == null) continue;
+            int end = start + 1;
+            while (end < samples.length && here.matches(samples[end])) end++;
+            // Ignore isolated samples. Only upgrade to a bridge when the accepted alignment is already straight.
+            if (end - start >= 2 && (!here.bridge() || straightSpan(path, start, end)))
+                System.arraycopy(samples, start, sections, start, end - start);
+            start = end - 1;
+        }
+        // Split high runs at changes of bearing so one bend cannot veto both straight spans.
+        for (int start = 0; start < path.size(); ) {
+            if (!highAboveGround(view, path.get(start), protectedSites)) {
+                start++;
+                continue;
+            }
+            int end = start + 1;
+            while (end < path.size() && highAboveGround(view, path.get(end), protectedSites)
+                    && straightSpan(path, start, end + 1)) end++;
+            Arrays.fill(sections, start, end, Cliff.VIADUCT);
+            start = end;
+        }
+        return sections;
+    }
+
+    private static boolean highAboveGround(TerrainView view, Point point, LongSet protectedSites) {
+        BlockPos p = point.pos();
+        return point.layer() == Layer.GROUND && view.contains(p.getX(), p.getZ())
+                && !protectedSites.contains(ChunkPos.pack(p.getX(), p.getZ()))
+                && p.getY() - view.sample(p.getX(), p.getZ()) > MAX_ROAD_FILL;
+    }
+
+    private static int sideHeight(TerrainView view, BlockPos center, Direction side, int reach) {
+        int dx = side.getStepX(), dz = side.getStepZ();
+        int x = center.getX() + dx * reach, z = center.getZ() + dz * reach;
+        int outerX = x + dx * 2, outerZ = z + dz * 2;
+        if (!view.contains(x, z) || !view.contains(outerX, outerZ)) return center.getY() - 3;
+        return Math.max(view.sample(x, z), view.sample(outerX, outerZ));
+    }
+
+    // A 1:1 raster alternates X/Z steps. Project all shoulder cells onto a common row
+    // so the staircase has a single uphill direction even where the corridor cannot move.
+    private record Ramp(BlockPos start, BlockPos end) {
+        Point row(Point point, int z) {
+            int length = Math.abs(this.end.getZ() - this.start.getZ());
+            int progress = Math.clamp((long) (z - this.start.getZ()) * Integer.signum(this.end.getZ() - this.start.getZ()), 0, length);
+            int rise = this.end.getY() - this.start.getY();
+            int y = this.start.getY() + Integer.signum(rise) * ((Math.abs(rise) * progress + length / 2) / length);
+            return new Point(point.pos().atY(y), point.layer(), point.grade());
+        }
+    }
+
+    private static Map<Integer, Ramp> ramps(List<Point> path, LongSet protectedSites) {
+        Map<Integer, Ramp> result = new HashMap<>();
+        for (int i = 0; i + 8 < path.size(); i++) {
+            if (path.get(i).layer() != Layer.GROUND) continue;
+            Direction first = heading(path, i), second = heading(path, i + 1);
+            if (first.getAxis() == second.getAxis()) continue;
+            int end = i;
+            while (end + 1 < path.size() && path.get(end + 1).layer() == Layer.GROUND
+                    && heading(path, end) == ((end - i) % 2 == 0 ? first : second)) {
+                BlockPos p = path.get(end + 1).pos();
+                if (protectedSites.contains(ChunkPos.pack(p.getX(), p.getZ()))) break;
+                end++;
+            }
+            if (end - i < 8) continue;
+            Ramp ramp = new Ramp(path.get(i).pos(), path.get(end).pos());
+            boolean fits = Math.abs(ramp.end.getY() - ramp.start.getY()) <= Math.abs(ramp.end.getZ() - ramp.start.getZ());
+            for (int j = i; fits && j <= end; j++) {
+                Point p = path.get(j);
+                fits = Math.abs(ramp.row(p, p.pos().getZ()).pos().getY() - p.pos().getY()) <= 1;
+            }
+            if (fits) for (int j = i; j <= end; j++) result.put(j, ramp);
+            i = end - 1;
+        }
+        return result;
     }
 
     private static Long2ObjectMap<Slope> slopes(Long2ObjectMap<List<Lane>> columns, List<Route> routes) {
@@ -461,7 +718,7 @@ public final class MountainRoadworks {
                     for (Lane low : columns.getOrDefault(ChunkPos.pack(x, z), List.of())) {
                         if (high.layer() != low.layer() || high.y() != low.y() + 1) continue;
                         if (high.route() == low.route() && high.step() >= 0 && low.step() >= 0) {
-                            if (Math.abs(high.step() - low.step()) != 1) continue;
+                            if (Math.abs(high.step() - low.step()) > 2 * high.point().grade().width) continue;
                         } else if (high.layer() != Layer.GROUND || lanes.size() != 1) continue;
                         markSlope(slopes, new BlockPos(p.x(), high.y(), p.z()), new BlockPos(x, low.y(), z), d, false);
                     }
@@ -520,10 +777,14 @@ public final class MountainRoadworks {
     }
 
     public record Plan(List<Route> routes, List<MountainWorks.Run> runs, Set<Node> unserved, long volume,
-                       List<BlockPos> plazas) {
+                       List<BlockPos> plazas, LongSet protectedSites, List<MountainEarthworks.Site> sites) {
     }
 
-    private record Lane(Route route, Point point, int step, int offset) {
+    private record Lane(Route route, Point point, int step, int offset, Square square) {
+        Lane(Route route, Point point, int step, int offset) {
+            this(route, point, step, offset, null);
+        }
+
         int y() {
             return this.point.pos().getY();
         }
@@ -534,6 +795,41 @@ public final class MountainRoadworks {
 
         boolean center() {
             return this.offset == 0;
+        }
+    }
+
+    private record Square(BlockPos center, int radius) {
+        boolean touches(int x, int z) {
+            for (Direction side : Direction.Plane.HORIZONTAL)
+                if (this.contains(x + side.getStepX(), z + side.getStepZ())) return true;
+            return false;
+        }
+
+        boolean contains(int x, int z) {
+            return squareDistance(this.center, x, z, this.radius) <= this.radius;
+        }
+
+        BlockState tile(int x, int z) {
+            int dx = Math.abs(x - this.center.getX()), dz = Math.abs(z - this.center.getZ());
+            int edge = squareDistance(this.center, x, z, this.radius);
+            if (edge == this.radius) return Blocks.POLISHED_DEEPSLATE.defaultBlockState();
+            if (edge == this.radius - 1) return Blocks.POLISHED_DIORITE.defaultBlockState();
+            if (dx + dz <= 1) return Blocks.SMOOTH_STONE.defaultBlockState();
+            if (dx == 0 || dz == 0) return Blocks.POLISHED_GRANITE.defaultBlockState();
+            return Blocks.POLISHED_ANDESITE.defaultBlockState();
+        }
+    }
+
+    private record Cliff(Direction lowSide, boolean bridge) {
+        // Every open edge can be lateral on a rasterized diagonal.
+        static final Cliff VIADUCT = new Cliff(null, true);
+
+        boolean exposed(Direction side) {
+            return this == VIADUCT || side == this.lowSide || this.bridge && side == this.lowSide.getOpposite();
+        }
+
+        boolean matches(Cliff other) {
+            return other != null && this.bridge == other.bridge && (this.bridge || this.lowSide == other.lowSide);
         }
     }
 

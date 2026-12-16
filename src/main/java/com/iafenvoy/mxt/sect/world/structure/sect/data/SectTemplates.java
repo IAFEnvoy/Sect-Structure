@@ -1,14 +1,20 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.data;
 
+import com.iafenvoy.mxt.sect.Sect;
+import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.levelgen.structure.pools.SinglePoolElement;
+import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import org.jspecify.annotations.Nullable;
 
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 
 /**
  * Data-driven references to direct-placement structure templates.
@@ -23,31 +29,30 @@ public final class SectTemplates {
     public static final List<Integer> MAIN_HALL_VARIANTS = List.of(1, 2, 4);
     public static final List<Integer> SINGLE_VARIANT = List.of(1);
 
-    //FIXME
     private static final Map<String, TemplateSet> DEFAULTS = Map.ofEntries(
-            entry("alchemy", "sect:sect/cultivation/alchemy_", STANDARD_VARIANTS),
-            entry("herb_garden", "sect:sect/cultivation/herb_garden_", STANDARD_VARIANTS),
-            entry("scripture", "sect:sect/cultivation/scripture_", STANDARD_VARIANTS),
-            entry("pavilion", "sect:sect/cultivation/pavilion_", STANDARD_VARIANTS),
-            entry("sword", "sect:sect/training/sword_", STANDARD_VARIANTS),
-            entry("training_yard", "sect:sect/training/training_yard_", STANDARD_VARIANTS),
-            entry("lodging", "sect:sect/facilities/lodging_", STANDARD_VARIANTS),
-            entry("steward_office", "sect:sect/facilities/campus_steward_office_", STANDARD_VARIANTS),
-            entry("dining_hall", "sect:sect/facilities/campus_dining_hall_", STANDARD_VARIANTS),
-            entry("gate", "sect:sect/gates/campus_gate_", STANDARD_VARIANTS),
-            entry("great_hall", "sect:sect/main_court/great_hall_", MAIN_HALL_VARIANTS),
-            entry("side_hall", "sect:sect/main_court/side_hall_", SINGLE_VARIANT),
-            entry("ancestral_hall", "sect:sect/main_court/ancestral_hall_", STANDARD_VARIANTS),
-            entry("rear_garden", "sect:sect/main_court/rear_garden_", STANDARD_VARIANTS),
-            entry("tea_shelter", "sect:sect/roadside/tea_shelter_", STANDARD_VARIANTS),
-            entry("stone_shrine", "sect:sect/roadside/stone_shrine_", STANDARD_VARIANTS),
-            entry("wayside_pavilion", "sect:sect/roadside/wayside_pavilion_", STANDARD_VARIANTS)
+            entry("alchemy", Sect.id("sect/cultivation/alchemy_"), STANDARD_VARIANTS),
+            entry("herb_garden", Sect.id("sect/cultivation/herb_garden_"), STANDARD_VARIANTS),
+            entry("scripture", Sect.id("sect/cultivation/scripture_"), STANDARD_VARIANTS),
+            entry("pavilion", Sect.id("sect/cultivation/pavilion_"), STANDARD_VARIANTS),
+            entry("sword", Sect.id("sect/training/sword_"), STANDARD_VARIANTS),
+            entry("training_yard", Sect.id("sect/training/training_yard_"), STANDARD_VARIANTS),
+            entry("lodging", Sect.id("sect/facilities/lodging_"), STANDARD_VARIANTS),
+            entry("steward_office", Sect.id("sect/facilities/campus_steward_office_"), STANDARD_VARIANTS),
+            entry("dining_hall", Sect.id("sect/facilities/campus_dining_hall_"), STANDARD_VARIANTS),
+            entry("gate", Sect.id("sect/gates/campus_gate_"), STANDARD_VARIANTS),
+            entry("great_hall", Sect.id("sect/main_court/great_hall_"), MAIN_HALL_VARIANTS),
+            entry("side_hall", Sect.id("sect/main_court/side_hall_"), SINGLE_VARIANT),
+            entry("ancestral_hall", Sect.id("sect/main_court/ancestral_hall_"), STANDARD_VARIANTS),
+            entry("rear_garden", Sect.id("sect/main_court/rear_garden_"), STANDARD_VARIANTS),
+            entry("tea_shelter", Sect.id("sect/roadside/tea_shelter_"), STANDARD_VARIANTS),
+            entry("stone_shrine", Sect.id("sect/roadside/stone_shrine_"), STANDARD_VARIANTS),
+            entry("wayside_pavilion", Sect.id("sect/roadside/wayside_pavilion_"), STANDARD_VARIANTS)
     );
 
     private SectTemplates() {
     }
 
-    private static Map.Entry<String, TemplateSet> entry(String family, String prefix, List<Integer> variants) {
+    private static Map.Entry<String, TemplateSet> entry(String family, Identifier prefix, List<Integer> variants) {
         return Map.entry(family, TemplateSet.fromPrefix(prefix, variants));
     }
 
@@ -61,12 +66,38 @@ public final class SectTemplates {
     }
 
     /**
-     * Converts a built-in family name or a data-pack template set to one API type.
+     * Converts a built-in family name or an existing template set to one API type.
      */
     public static TemplateSet asSet(Object source) {
         if (source instanceof TemplateSet set) return set;
         if (source instanceof String family) return set(family);
         throw new IllegalArgumentException("Unsupported sect template source: " + source);
+    }
+
+    /**
+     * Resolves a data-pack template-pool reference at the server-side generation boundary.
+     * The identifier is deliberately stored in synced sect data instead of the pool holder:
+     * clients do not load Minecraft's worldgen/template_pool registry for this data sync.
+     */
+    public static TemplateSet resolve(Registry<StructureTemplatePool> pools, Identifier id) {
+        ResourceKey<StructureTemplatePool> key = ResourceKey.create(Registries.TEMPLATE_POOL, id);
+        StructureTemplatePool pool = pools.get(key)
+                .orElseThrow(() -> new IllegalArgumentException("Missing sect template pool " + id))
+                .value();
+        return fromPool(pool);
+    }
+
+    /**
+     * Flattens a template pool into direct-placement candidates while preserving pool weights.
+     */
+    private static TemplateSet fromPool(StructureTemplatePool pool) {
+        ArrayList<Identifier> templates = new ArrayList<>();
+        for (Pair<StructurePoolElement, Integer> entry : pool.getTemplates()) {
+            if (!(entry.getFirst() instanceof SinglePoolElement single))
+                throw new IllegalArgumentException("Peak template pools may contain only single-template elements: " + entry.getFirst());
+            templates.addAll(Collections.nCopies(entry.getSecond(), single.getTemplateLocation()));
+        }
+        return TemplateSet.explicit(templates);
     }
 
     public static List<Integer> variants(String family) {
@@ -138,16 +169,15 @@ public final class SectTemplates {
             return new TemplateSet(templates, null, List.of());
         }
 
-        public static TemplateSet fromPrefix(String prefix, List<Integer> variants) {
-            Identifier id = Identifier.parse(prefix);
-            return new TemplateSet(List.of(), id, variants);
+        public static TemplateSet fromPrefix(Identifier prefix, List<Integer> variants) {
+            return new TemplateSet(List.of(), prefix, variants);
         }
 
         /**
          * Returns all deterministic candidates without touching the world.
          */
         public List<Identifier> resolved() {
-            if (!this.templates.isEmpty()) return this.templates;
+            if (!this.templates.isEmpty() || this.prefix == null) return this.templates;
             return this.variants.stream().map(number -> Identifier.fromNamespaceAndPath(this.prefix.getNamespace(), this.prefix.getPath() + number)).toList();
         }
 

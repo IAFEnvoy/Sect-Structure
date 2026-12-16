@@ -1,0 +1,9 @@
+{
+  "weight": 1,
+  "map_icon": { "id": "minecraft:iron_chestplate" },
+  "primary_template": "sect:sect/peaks/body",
+  "auxiliary_template": "sect:sect/spirit_pavilion",
+  "name_pool": {
+    "roots": ["sect:body"]
+  }
+}

@@ -15,7 +15,7 @@ public final class NetworkManager {
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar("4");
         registrar.playToClient(PlateMapS2CPayload.TYPE, PlateMapS2CPayload.STREAM_CODEC);
-        registrar.playToClient(SectMapS2CPayload.TYPE, SectMapS2CPayload.STREAM_CODEC);
+        event.registrar("5").playToClient(SectMapS2CPayload.TYPE, SectMapS2CPayload.STREAM_CODEC);
         registrar.playToClient(AtlasSheetS2CPayload.TYPE, AtlasSheetS2CPayload.STREAM_CODEC);
         registrar.playToClient(AtlasMarksS2CPayload.TYPE, AtlasMarksS2CPayload.STREAM_CODEC);
         registrar.playToClient(AtlasSurveyS2CPayload.TYPE, AtlasSurveyS2CPayload.STREAM_CODEC);

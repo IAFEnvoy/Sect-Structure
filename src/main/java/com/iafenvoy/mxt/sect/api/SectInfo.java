@@ -4,6 +4,7 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.StringRepresentable;
@@ -25,6 +26,11 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
     }
 
     public record Id(Identifier structure, ChunkPos startChunk) implements Comparable<Id> {
+        public static final Codec<Id> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Identifier.CODEC.fieldOf("structure").forGetter(Id::structure),
+                ChunkPos.CODEC.fieldOf("chunk").forGetter(Id::startChunk)
+        ).apply(i, Id::new));
+
         @Override
         public int compareTo(Id other) {
             int order = this.structure.compareTo(other.structure);

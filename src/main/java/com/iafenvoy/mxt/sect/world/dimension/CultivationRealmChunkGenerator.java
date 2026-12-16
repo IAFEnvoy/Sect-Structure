@@ -10,6 +10,7 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectLocate;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSurfaceRoad;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.SectHeightMap;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.Codec;
@@ -292,7 +293,17 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
 
     @Override
     public @NonNull CompletableFuture<ChunkAccess> fillFromNoise(@NonNull Blender blender, @NonNull RandomState random, @NonNull StructureManager structures, @NonNull ChunkAccess chunk) {
-        return this.generatingAsync(chunk, () -> super.fillFromNoise(blender, random, structures, chunk));
+        return this.generatingAsync(chunk, () -> {
+            SectHeightMap field = SharedConstants.DEBUG_DISABLE_FLUID_GENERATION ? null : SectHeightMap.collect(chunk, structures);
+            CompletableFuture<ChunkAccess> noise = super.fillFromNoise(blender, random, structures, chunk);
+            if (field == null) return noise;
+            CultivationRealmPlan terrain = CultivationRealmTerrain.plan(random.sampler());
+            BlockState ground = this.generatorSettings().value().defaultBlock();
+            return noise.thenApply(filled -> {
+                field.grade(filled, terrain, ground);
+                return filled;
+            });
+        });
     }
 
     @Override
@@ -316,6 +327,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     public void applyBiomeDecoration(@NonNull WorldGenLevel level, @NonNull ChunkAccess chunk, @NonNull StructureManager structures) {
         try (WorldgenPriority.Work ignored = this.priority.generating(chunk.getPos())) {
             super.applyBiomeDecoration(level, chunk, structures);
+            MountainSurfaceRoad.finish(level, chunk, structures);
         }
     }
 
@@ -323,7 +335,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     protected @NonNull NoiseChunk createNoiseChunk(@NonNull ChunkAccess chunk, @NonNull StructureManager structures, @NonNull Blender blender, @NonNull RandomState random) {
         NoiseSettings noise = this.generatorSettings().value().noiseSettings().clampToHeightAccessor(chunk);
         ChunkPos pos = chunk.getPos();
-        return new CultivationNoiseChunk(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise, Beardifier.forStructuresInChunk(structures, pos), this.generatorSettings().value(), this.globalFluidPicker.get(), blender, SectHeightMap.collect(chunk, structures));
+        return this.terrainSampler(16 / noise.getCellWidth(), random, pos.getMinBlockX(), pos.getMinBlockZ(), noise, Beardifier.forStructuresInChunk(structures, pos), blender);
     }
 
     public NoiseChunk terrainSampler(int cells, RandomState random, int x, int z, NoiseSettings noise, DensityFunctions.BeardifierOrMarker beardifier, Blender blender) {

@@ -10,5 +10,6 @@ public final class CommandManager {
     public static void register(RegisterCommandsEvent event) {
         SectSearchCommand.register(event);
         SectTeleportCommand.register(event);
+        SectTestCommand.register(event);
     }
 }

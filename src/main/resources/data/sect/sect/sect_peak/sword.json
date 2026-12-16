@@ -1,15 +1,9 @@
 {
-  "weight": 10,
+  "weight": 5,
   "matched_weight": 1000,
   "map_icon": { "id": "minecraft:iron_sword" },
-  "primary_template": {
-    "prefix": "sect:sect/training/sword_",
-    "variants": [1, 2, 3, 4]
-  },
-  "auxiliary_template": {
-    "prefix": "sect:sect/training/training_yard_",
-    "variants": [1, 2, 3, 4]
-  },
+  "primary_template": "sect:sect/peaks/sword",
+  "auxiliary_template": "sect:sect/peaks/training_yard",
   "name_pool": {
     "roots": ["sect:sword"]
   },

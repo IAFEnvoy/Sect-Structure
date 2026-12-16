@@ -171,17 +171,21 @@ public final class MountainFacilities {
                 break;
             }
         }
-        // Separate districts can share a scenic branch in addition to their primary access.
+        // Join nearby foothill buildings along the terrain-aware coarse guide. Similar pad
+        // heights keep these links close to a contour; steep switchbacks are shaped later.
         List<Edge> links = new LinkedList<>();
         for (int i = 0; i < facilities.size(); i++)
             for (int j = 0; j < i; j++) {
                 Facility a = facilities.get(j), b = facilities.get(i);
                 if (a.kind.grade != Grade.BRANCH || b.kind.grade != Grade.BRANCH || a.kind == Kind.GROTTO || b.kind == Kind.GROTTO)
                     continue;
-                if (!a.hilltop && !b.hilltop && a.host.equals(b.host) && a.junction.pos().distManhattan(b.junction.pos()) < 32)
-                    continue;
+                boolean foothillPair = !a.hilltop && !b.hilltop;
+                int elevationDelta = Math.abs(a.node.pos().getY() - b.node.pos().getY());
+                boolean contourPair = foothillPair && elevationDelta <= 8;
                 double length = MountainPeaks.planarDistance(a.node.pos(), b.node.pos());
                 if (length < 29 || length > 125) continue;
+                boolean sameShoulder = foothillPair && a.host.equals(b.host) && a.junction.pos().distManhattan(b.junction.pos()) < 32;
+                if (sameShoulder && (!contourPair || length > 72)) continue;
                 links.add(new Edge(a.node, b.node, Grade.BRANCH, MountainPeaks.coarse(view, a.node.pos(), b.node.pos(), true)));
             }
         links.sort(Comparator.comparingDouble(e -> e.guide().cost()));
@@ -192,7 +196,7 @@ public final class MountainFacilities {
             edges.add(link);
             branchDegree.merge(link.a(), 1, Integer::sum);
             branchDegree.merge(link.b(), 1, Integer::sum);
-            if (++branches >= 9) break;
+            if (++branches >= 13) break;
         }
         List<Edge> accessEdges = new LinkedList<>(network.edges());
         satelliteList.forEach(satellite -> accessEdges.add(satellite.feeder()));

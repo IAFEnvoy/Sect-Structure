@@ -264,7 +264,6 @@ public final class SectStreetLayout {
 
     private static boolean isSideLot(PoolElementStructurePiece piece) {
         String name = templateName(piece);
-        //fixme::?
         return name.startsWith("library_") || name.startsWith("alchemy_house_")
                 || name.startsWith("training_yard_") || name.startsWith("herb_garden_")
                 || name.startsWith("lodging_") || name.startsWith("terminator_");
@@ -616,7 +615,6 @@ public final class SectStreetLayout {
             Identifier pool = this.socket.pool().identifier();
             if (!pool.getNamespace().equals(Sect.MOD_ID)) return false;
             return switch (pool.getPath()) {
-                //FIXME::?
                 case "roads/streets", "roads/garden_walk", "roads/wing_walk", "sect/wing", "roads/district_streets",
                      "sect/district_wing",
                      "roads/campus_streets", "roads/campus_street_end", "sect/steward_office", "sect/dining_hall",

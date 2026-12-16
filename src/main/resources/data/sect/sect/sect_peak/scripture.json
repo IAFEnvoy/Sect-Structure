@@ -1,15 +1,9 @@
 {
-  "weight": 10,
+  "weight": 1,
   "matched_weight": 1000,
   "map_icon": { "id": "minecraft:enchanted_book" },
-  "primary_template": {
-    "prefix": "sect:sect/cultivation/scripture_",
-    "variants": [1, 2, 3, 4]
-  },
-  "auxiliary_template": {
-    "prefix": "sect:sect/cultivation/pavilion_",
-    "variants": [1, 2, 3, 4]
-  },
+  "primary_template": "sect:sect/peaks/scripture",
+  "auxiliary_template": "sect:sect/peaks/pavilion",
   "name_pool": {
     "roots": ["sect:sutra"]
   },

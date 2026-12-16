@@ -15,8 +15,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.*;
 
 public final class MountainSect {
-    //FIXME::More peaks
-    public static final int SECTOR_CHUNKS = 12, MAX_PEAKS = 10;
+    public static final int SECTOR_CHUNKS = 12;
     static final int MAX_ROAD_FILL = 3;
 
     private MountainSect() {
@@ -30,10 +29,9 @@ public final class MountainSect {
         pool = List.copyOf(new LinkedHashSet<>(pool));
         if (pool.isEmpty()) pool = allSchools(definitions);
         if (pool.isEmpty()) return List.of();
-        int count = Math.max(1, maxPeaks - 1 + random.nextInt(2));
-        List<Identifier> result = new ArrayList<>(count), remaining = new LinkedList<>();
+        int count = (int) Math.min(pool.size(), Math.max(1L, (long) maxPeaks - 1 + random.nextInt(2)));
+        List<Identifier> result = new ArrayList<>(count), remaining = new ArrayList<>(pool);
         while (result.size() < count) {
-            if (remaining.isEmpty()) remaining.addAll(pool);
             int total = 0;
             for (Identifier peak : remaining) total += peakWeight(peak, definitions, sectName);
             int roll = random.nextInt(Math.max(1, total));

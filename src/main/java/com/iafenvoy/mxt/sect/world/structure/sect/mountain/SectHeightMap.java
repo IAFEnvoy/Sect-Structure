@@ -1,10 +1,15 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
@@ -17,12 +22,14 @@ import java.util.Map;
  * A chunk-local raster of accepted, saved construction surfaces. No lookups into neighboring terrain.
  */
 public final class SectHeightMap {
-    static final int HALO = 32, NEAR = 14;
-    private static final int STEP = 4, WIDTH = 16 + HALO * 2;
+    static final int HALO = 48, NEAR = 14;
+    private static final int SHOULDER_STEP = 8, WIDTH = 16 + HALO * 2;
+    private static final double SHOULDER_SAMPLE_MASS = 4; // One sample per 8x8, normalized to the 4x4 apron density.
     private static final int COURT = 1, ROAD = 2, ROADSIDE_RADIUS_SQUARED = 2;
     private static final int MAX_ROADSIDE_DROP = 3;
+    private static final int SURFACE_BACKING = 5;
     private final int minX, minZ;
-    private final int[] surface = new int[WIDTH * WIDTH], ceiling = new int[256], cover = new int[256];
+    private final int[] surface = new int[WIDTH * WIDTH], cover = new int[256];
     private final byte[] rank = new byte[WIDTH * WIDTH], radius = new byte[WIDTH * WIDTH];
     private final boolean[] layered = new boolean[WIDTH * WIDTH];
     private boolean active;
@@ -30,7 +37,6 @@ public final class SectHeightMap {
     public SectHeightMap(ChunkPos pos) {
         this.minX = pos.getMinBlockX();
         this.minZ = pos.getMinBlockZ();
-        Arrays.fill(this.ceiling, Integer.MAX_VALUE);
         Arrays.fill(this.cover, Integer.MIN_VALUE);
     }
 
@@ -62,7 +68,7 @@ public final class SectHeightMap {
             int i = x + HALO + (z + HALO) * WIDTH;
             int priority = switch (run.material()) {
                 case PLINTH, COURTYARD, COURTYARD_CAP, TERRACE -> COURT;
-                case PAVING, PATH, INFILL -> ROAD;
+                case PAVING, PATH, INFILL, PLAZA -> ROAD;
                 default -> 0;
             };
             if (priority > 0 && (priority > this.rank[i] || priority == this.rank[i] && run.high() < this.surface[i])) {
@@ -71,20 +77,16 @@ public final class SectHeightMap {
                 this.active = true;
             }
             // Keep every coarse sample's entire kernel inside the saved reference envelope.
-            if (priority == COURT && ((run.x() | run.z()) & (STEP - 1)) == 0) {
+            if (priority == COURT && ((run.x() | run.z()) & (SHOULDER_STEP - 1)) == 0) {
                 int radius = bounds == null ? HALO : Math.min(HALO, Math.min(
                         Math.min(run.x() - bounds.minX(), bounds.maxX() - run.x()),
                         Math.min(run.z() - bounds.minZ(), bounds.maxZ() - run.z())));
                 this.radius[i] = (byte) Math.max(this.radius[i], radius);
             }
-            if (run.material() == MountainWorks.Material.DECK || run.material() == MountainWorks.Material.LINING)
-                this.layered[i] = true;
+            // Elevated treads do not affect the terrain, including the shoulder beneath them.
+            if (run.material() == MountainWorks.Material.LINING) this.layered[i] = true;
             if ((x | z) < 0 || x >= 16 || z >= 16) continue;
             int j = x + z * 16;
-            if (run.material() == MountainWorks.Material.DECK) {
-                this.ceiling[j] = Math.min(this.ceiling[j], run.low() - 4);
-                this.active = true;
-            }
             if (run.material() == MountainWorks.Material.LINING) {
                 this.cover[j] = Math.max(this.cover[j], run.high() + 1);
                 this.active = true;
@@ -96,6 +98,30 @@ public final class SectHeightMap {
         return this.rank[x - this.minX + HALO + (z - this.minZ + HALO) * WIDTH] != 0;
     }
 
+    /**
+     * Applies construction grades before surface rules, using the existing noise-fill heightmap.
+     */
+    public void grade(ChunkAccess chunk, CultivationRealmPlan terrain, BlockState ground) {
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        for (int dz = 0; dz < 16; dz++)
+            for (int dx = 0; dx < 16; dx++) {
+                int x = this.minX + dx, z = this.minZ + dz;
+                int natural = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, dx, dz);
+                if (natural < chunk.getMinY() || !chunk.getFluidState(cursor.set(x, natural, z)).isEmpty()
+                        || terrain.sample(x, z).waterLevel() > 0) continue;
+                // The density surface can sit far above the modeled floor. Even a one-block
+                // adjustment must fade against the actual surface to avoid razor-thin ridges.
+                int target = Math.clamp(this.height(x, z, natural), chunk.getMinY(), chunk.getMaxY());
+                if (target == natural && !this.locked(x, z)) continue;
+                int bottom = Math.max(chunk.getMinY(), Math.min(natural, target) - SURFACE_BACKING);
+                for (int y = bottom; y <= target; y++)
+                    if (!chunk.getBlockState(cursor.set(x, y, z)).isSolid()) chunk.setBlockState(cursor, ground, 0);
+                for (int y = natural; y > target; y--)
+                    chunk.setBlockState(cursor.set(x, y, z), air, 0);
+            }
+    }
+
     public int height(int x, int z, int natural) {
         int dx = x - this.minX, dz = z - this.minZ, column = dx + dz * 16;
         int center = dx + HALO + (dz + HALO) * WIDTH;
@@ -103,14 +129,14 @@ public final class SectHeightMap {
         // Sample a world-aligned grid, not a ring at constant distance from the closest wall.
         // A group of courts shares a broad shoulder; thin roads never create a ridge.
         double mass = 0, elevation = 0;
-        for (int b = -HALO + Math.floorMod(-z, STEP); b <= HALO; b += STEP)
-            for (int a = -HALO + Math.floorMod(-x, STEP); a <= HALO; a += STEP) {
+        for (int b = -HALO + Math.floorMod(-z, SHOULDER_STEP); b <= HALO; b += SHOULDER_STEP)
+            for (int a = -HALO + Math.floorMod(-x, SHOULDER_STEP); a <= HALO; a += SHOULDER_STEP) {
                 int i = center + a + b * WIDTH;
                 int radius = this.radius[i];
                 if (radius == 0 || this.rank[i] != COURT) continue;
                 double t = 1 - (a * a + b * b) / (double) (radius * radius);
                 if (t <= 0) continue;
-                double w = t * t * t;
+                double w = t * t * t * SHOULDER_SAMPLE_MASS;
                 elevation += this.surface[i] * w;
                 mass += w;
             }
@@ -141,6 +167,6 @@ public final class SectHeightMap {
         // Do not extend paving or build a ledge over a genuine drop.
         if (roadDistance <= ROADSIDE_RADIUS_SQUARED && !this.layered[center] && Math.min(natural, target) >= roadY - MAX_ROADSIDE_DROP)
             target = Math.max(target, roadY - 1);
-        return Math.min(this.ceiling[column], Math.max(this.cover[column], target));
+        return Math.max(this.cover[column], target);
     }
 }

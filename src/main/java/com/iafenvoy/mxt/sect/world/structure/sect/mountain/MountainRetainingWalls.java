@@ -1,11 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2IntMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.ChunkPos;
@@ -76,7 +71,7 @@ public final class MountainRetainingWalls {
                     } else if (ground <= y - 2) {
                         // Support the projecting coping at the sculpted lip.
                         keep(joints, next, x, z, y - 2, y - 1, RETAINING_JOINT);
-                    } else if (ground >= y + 2) {
+                    } else if (ground >= y + 1) {
                         keep(faces, next, x, z, y, Math.min(ground, y + MAX_FACE - 1), RETAINING_FACING);
                     }
                 }

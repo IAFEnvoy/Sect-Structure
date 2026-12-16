@@ -100,7 +100,6 @@ public final class AtlasSettlementPlan extends SavedData {
         this.setDirty();
     }
 
-    //FIXME::
     private record County(long root, BlockPos center) {
         private static final Codec<County> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.LONG.fieldOf("root").forGetter(County::root),
@@ -112,8 +111,7 @@ public final class AtlasSettlementPlan extends SavedData {
                        int sectPlacementVersion) {
         private static final Codec<Plan> CODEC = RecordCodecBuilder.create(i -> i.group(
                 SECT.listOf().fieldOf("sects").forGetter(Plan::sects),
-                County.CODEC.listOf().fieldOf("counties").forGetter(p -> p.infrastructure.counties().entrySet().stream()
-                        .map(entry -> new County(entry.getKey(), entry.getValue())).toList()),
+                County.CODEC.listOf().fieldOf("counties").forGetter(p -> p.infrastructure.counties().entrySet().stream().map(entry -> new County(entry.getKey(), entry.getValue())).toList()),
                 ROAD.listOf().fieldOf("roads").forGetter(p -> List.copyOf(p.infrastructure.roads().values())),
                 Codec.INT.fieldOf("road_version").forGetter(Plan::roadVersion),
                 Codec.INT.fieldOf("sect_placement_version").forGetter(Plan::sectPlacementVersion)

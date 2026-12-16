@@ -1,14 +1,13 @@
 package com.iafenvoy.mxt.sect.world.terrain;
 
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacement;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.QuartPos;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -37,13 +36,8 @@ public final class SectTerrain {
     private SectTerrain() {
     }
 
-    //FIXME::
     public static boolean isNaturalTerrain(BlockState state) {
-        return !state.hasBlockEntity() && state.getFluidState().isEmpty()
-                && (state.is(BlockTags.OVERWORLD_CARVER_REPLACEABLES) || state.is(Blocks.SNOW_BLOCK)
-                || state.is(BlockTags.COAL_ORES) || state.is(BlockTags.IRON_ORES) || state.is(BlockTags.COPPER_ORES)
-                || state.is(BlockTags.GOLD_ORES) || state.is(BlockTags.REDSTONE_ORES) || state.is(BlockTags.LAPIS_ORES)
-                || state.is(BlockTags.DIAMOND_ORES) || state.is(BlockTags.EMERALD_ORES));
+        return !state.hasBlockEntity() && state.getFluidState().isEmpty() && state.is(SectBlockTags.NATURAL_TERRAIN);
     }
 
     public static @Nullable BlockPos core(Structure.GenerationContext context, ChunkPos root, Ground ground, Predicate<BlockPos> allowedBiome) {

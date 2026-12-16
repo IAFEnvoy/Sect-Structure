@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.world.terrain;
 
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
 import net.minecraft.core.BlockPos;
@@ -252,8 +253,7 @@ public final class SectTerraceEdge extends StructurePiece implements Comparable<
         return CultivationRealmPlan.smooth(fraction);
     }
 
-    //FIXME::
     private static boolean isGroundCover(BlockState state) {
-        return state.isAir() || state.getFluidState().isEmpty() && (state.is(Blocks.GLOW_LICHEN) || state.is(BlockTags.REPLACEABLE_BY_TREES) && !state.is(BlockTags.LEAVES));
+        return state.isAir() || state.getFluidState().isEmpty() && state.is(SectBlockTags.GROUND_COVER);
     }
 }

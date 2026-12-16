@@ -8,6 +8,7 @@ import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.registry.SectStructureTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
@@ -18,7 +19,7 @@ import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectPlacementLinks.Link;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainCampus;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainRoadMaterials;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSurfaceRoad;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTerraceRailings;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.serialization.Codec;
@@ -55,12 +56,12 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 public final class LargeSectStructure extends Structure {
-    private static final Codec<Integer> MAX_PEAKS = Codec.intRange(1, MountainSect.MAX_PEAKS);
+    private static final Codec<Integer> PEAK_COUNT = Codec.intRange(1, Integer.MAX_VALUE);
     private static final MapCodec<LayoutSettings> LAYOUT = RecordCodecBuilder.mapCodec(i -> i.group(
             Codec.doubleRange(0.25, 4.0).fieldOf("scale").forGetter(LayoutSettings::scale),
             Codec.intRange(16, 4096).fieldOf("reach").forGetter(LayoutSettings::reach),
             Codec.intRange(1, 32).fieldOf("halls_per_peak").forGetter(LayoutSettings::hallsPerPeak),
-            MAX_PEAKS.optionalFieldOf("max_peaks", 4).forGetter(LayoutSettings::maxPeaks)
+            PEAK_COUNT.optionalFieldOf("max_peaks", 4).forGetter(LayoutSettings::maxPeaks)
     ).apply(i, LayoutSettings::new));
     public static final MapCodec<LargeSectStructure> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             settingsCodec(i),
@@ -126,6 +127,8 @@ public final class LargeSectStructure extends Structure {
 
     @Override
     public void afterPlace(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull PiecesContainer pieces) {
+        if (!(generator instanceof CultivationRealmChunkGenerator))
+            MountainSurfaceRoad.finish(level, bounds, chunk, pieces);
         MountainTerraceRailings.finish(level, bounds, pieces);
     }
 
@@ -350,7 +353,6 @@ public final class LargeSectStructure extends Structure {
         pieces.addPiece(new PoolElementStructurePiece(context.structureTemplateManager(), element, origin, element.getGroundLevelDelta(), rotation, box, JigsawStructure.DEFAULT_LIQUID_SETTINGS));
     }
 
-    //FIXME::
     static Rotation rotation(Direction direction) {
         return switch (direction) {
             case NORTH -> Rotation.NONE;

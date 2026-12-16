@@ -2,7 +2,6 @@ package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
-import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.material.MapColor;
 
@@ -14,7 +13,7 @@ final class SectMapRoads {
     private static final byte STONE = MapColor.STONE.getPackedId(MapColor.Brightness.NORMAL);
     private static final byte WOOD = MapColor.WOOD.getPackedId(MapColor.Brightness.NORMAL);
 
-    static Layers trace(SectMapS2CPayload chart) {
+    static Layers trace(SectMapChart chart) {
         byte[] pixels = chart.pixels();
         byte[] background = pixels.clone();
         boolean[] mask = new boolean[pixels.length];
@@ -41,7 +40,7 @@ final class SectMapRoads {
         return new Layers(background, List.copyOf(lines), strokes(lines, chart));
     }
 
-    private static List<Stroke> strokes(List<Line> lines, SectMapS2CPayload chart) {
+    private static List<Stroke> strokes(List<Line> lines, SectMapChart chart) {
         Map<Integer, List<Integer>> junctions = new HashMap<>();
         for (int i = 0; i < lines.size(); i++) {
             Line line = lines.get(i);
@@ -88,7 +87,7 @@ final class SectMapRoads {
         return p.toward(next, Math.min(3.2, shortSide * .47) / length);
     }
 
-    private static boolean[] mainRoutes(List<Line> lines, Map<Integer, List<Integer>> junctions, SectMapS2CPayload chart) {
+    private static boolean[] mainRoutes(List<Line> lines, Map<Integer, List<Integer>> junctions, SectMapChart chart) {
         boolean[] main = new boolean[lines.size()];
         if (junctions.isEmpty()) return main;
         Optional<SectMapMarker> gate = chart.markers().stream().filter(marker -> marker.kind() == SectMapMarker.Kind.GATE).findFirst();
@@ -116,7 +115,7 @@ final class SectMapRoads {
         }
         for (SectMapMarker marker : chart.markers()) {
             boolean destination = switch (marker.kind()) {
-                case HALL, ANCESTRAL, ALCHEMY, SWORD, SCRIPTURE, MEDITATION, HERBALISM -> true;
+                case HALL, ANCESTRAL, PEAK -> true;
                 default -> false;
             };
             if (!destination) continue;
@@ -130,12 +129,10 @@ final class SectMapRoads {
         return main;
     }
 
-    private static int nearest(SectMapMarker marker, SectMapS2CPayload chart, Map<Integer, List<Integer>> junctions) {
+    private static int nearest(SectMapMarker marker, SectMapChart chart, Map<Integer, List<Integer>> junctions) {
         BlockPos pos = marker.position();
-        Point target = new Point(SIDE / 2.0 - .5 + (pos.getX() - chart.centerX() + .5) / chart.unitsPerPixel(),
-                SIDE / 2.0 - .5 + (pos.getZ() - chart.centerZ() + .5) / chart.unitsPerPixel());
-        return junctions.keySet().stream().min(Comparator.<Integer>comparingDouble(node -> point(node).distance(target))
-                .thenComparingInt(Integer::intValue)).orElseThrow();
+        Point target = new Point(SIDE / 2.0 - .5 + (pos.getX() - chart.centerX() + .5) / chart.unitsPerPixel(), SIDE / 2.0 - .5 + (pos.getZ() - chart.centerZ() + .5) / chart.unitsPerPixel());
+        return junctions.keySet().stream().min(Comparator.<Integer>comparingDouble(node -> point(node).distance(target)).thenComparingInt(Integer::intValue)).orElseThrow();
     }
 
     private static int opposite(Line line, int node) {

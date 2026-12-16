@@ -2,8 +2,8 @@ package com.iafenvoy.mxt.sect.registry.tag;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
-import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.MaterialSet;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import org.jspecify.annotations.Nullable;

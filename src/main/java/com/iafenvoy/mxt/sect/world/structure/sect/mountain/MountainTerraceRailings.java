@@ -7,6 +7,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
@@ -24,6 +26,8 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks.
  * Budgeted perimeter candidates, finished only after the structure pieces have been placed.
  */
 public final class MountainTerraceRailings {
+    private static final int MIN_DROP = 3;
+
     private MountainTerraceRailings() {
     }
 
@@ -156,23 +160,23 @@ public final class MountainTerraceRailings {
     public static void finish(WorldGenLevel level, BoundingBox bounds, PiecesContainer pieces) {
         Map<BlockPos, BlockState> candidates = new LinkedHashMap<>();
         for (StructurePiece piece : pieces.pieces())
-            if (piece instanceof MountainWorksPiece works && works.getBoundingBox().intersects(bounds))
+            if (piece instanceof MountainWorksPiece works && works.getBoundingBox().intersects(bounds.inflatedBy(1, 0, 1)))
                 for (MountainWorks.Run run : works.railingCandidates()) {
                     BlockPos pos = new BlockPos(run.x(), run.low(), run.z());
-                    if (bounds.isInside(pos) && !level.isOutsideBuildHeight(pos)) candidates.put(pos, run.state());
+                    if (!level.isOutsideBuildHeight(pos)) candidates.put(pos, run.state());
                 }
         if (candidates.isEmpty()) return;
         // Snapshot-clearance pass before changing blocks, so the iteration order can't affect connections.
         Set<BlockPos> clear = new HashSet<>();
         candidates.forEach((pos, state) -> {
-            if (canPlace(level, bounds, candidates, pos, state)) clear.add(pos);
+            if (bounds.isInside(pos) && canPlace(level, bounds, candidates, pos, state)) clear.add(pos);
         });
         candidates.forEach((pos, state) -> {
             if (!clear.contains(pos)) return;
-            boolean north = connects(clear, bounds, pos.north(), state.getValue(BlockStateProperties.NORTH));
-            boolean south = connects(clear, bounds, pos.south(), state.getValue(BlockStateProperties.SOUTH));
-            boolean west = connects(clear, bounds, pos.west(), state.getValue(BlockStateProperties.WEST));
-            boolean east = connects(clear, bounds, pos.east(), state.getValue(BlockStateProperties.EAST));
+            boolean north = connects(level, candidates, clear, bounds, pos.north(), state.getValue(BlockStateProperties.NORTH));
+            boolean south = connects(level, candidates, clear, bounds, pos.south(), state.getValue(BlockStateProperties.SOUTH));
+            boolean west = connects(level, candidates, clear, bounds, pos.west(), state.getValue(BlockStateProperties.WEST));
+            boolean east = connects(level, candidates, clear, bounds, pos.east(), state.getValue(BlockStateProperties.EAST));
             BlockState finished = state.setValue(BlockStateProperties.NORTH, north).setValue(BlockStateProperties.SOUTH, south).setValue(BlockStateProperties.WEST, west).setValue(BlockStateProperties.EAST, east);
             if (finished.getBlock() instanceof RailingBlock) {
                 boolean straight = (west && east && !north && !south) || (north && south && !west && !east);
@@ -188,21 +192,47 @@ public final class MountainTerraceRailings {
         BlockState current = level.getBlockState(pos);
         if (!current.is(state.getBlock()) && (!current.canBeReplaced() || !current.getFluidState().isEmpty()))
             return false;
+        boolean exposed = false;
         for (Direction side : Direction.Plane.HORIZONTAL) {
             BlockPos neighbor = pos.relative(side);
-            if (!bounds.isInside(neighbor)) continue; // Adjacent chunks use the deterministic template exclusion above.
+            if (!readable(level, bounds, neighbor)) continue;
             BlockState adjacent = level.getBlockState(neighbor);
             BlockState candidate = candidates.get(neighbor);
             if (candidate != null && adjacent.is(candidate.getBlock()))
                 continue; // Already finished by a prior invocation.
             if (!adjacent.getCollisionShape(level, neighbor).isEmpty()) return false;
+            if (candidate == null && !exposed) {
+                boolean drop = true;
+                for (int depth = 1; depth <= MIN_DROP; depth++) {
+                    BlockPos step = neighbor.below(depth);
+                    if (level.isOutsideBuildHeight(step)) {
+                        drop = false;
+                        break;
+                    }
+                    BlockState block = level.getBlockState(step);
+                    if (!block.getFluidState().isEmpty() || !block.getCollisionShape(level, step).isEmpty()) {
+                        drop = false;
+                        break;
+                    }
+                }
+                exposed = drop;
+            }
         }
-        return true;
+        return exposed;
     }
 
-    private static boolean connects(Set<BlockPos> clear, BoundingBox bounds, BlockPos neighbor, boolean planned) {
-        // Across the current chunk boundary, the other chunk may not yet be finished.
-        return planned && (!bounds.isInside(neighbor) || clear.contains(neighbor));
+    private static boolean readable(WorldGenLevel level, BoundingBox bounds, BlockPos pos) {
+        if (bounds.isInside(pos)) return true;
+        ChunkPos chunk = ChunkPos.containing(pos);
+        if (level instanceof WorldGenRegion region) return region.hasChunk(chunk.x(), chunk.z());
+        return level instanceof ServerLevel server && server.getChunkSource().getChunkNow(chunk.x(), chunk.z()) != null;
+    }
+
+    private static boolean connects(WorldGenLevel level, Map<BlockPos, BlockState> candidates, Set<BlockPos> clear, BoundingBox bounds, BlockPos neighbor, boolean planned) {
+        if (!planned) return false;
+        if (bounds.isInside(neighbor)) return clear.contains(neighbor);
+        BlockState state = candidates.get(neighbor);
+        return state != null && readable(level, bounds, neighbor) && canPlace(level, bounds, candidates, neighbor, state);
     }
 
     private record Edge(int minX, int maxX, int minZ, int maxZ) {

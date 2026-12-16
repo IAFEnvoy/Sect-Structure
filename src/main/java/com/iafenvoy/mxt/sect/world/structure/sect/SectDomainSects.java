@@ -33,7 +33,6 @@ final class SectDomainSects {
         this.grids = grids.stream().filter(link -> tier(link.primaryKey().identifier()) != null).toList();
     }
 
-    //FIXME
     static @Nullable Tier tier(Identifier id) {
         if (id.equals(Tier.LARGE.structure())) return Tier.LARGE;
         if (id.equals(Tier.ENORMOUS.structure())) return Tier.ENORMOUS;

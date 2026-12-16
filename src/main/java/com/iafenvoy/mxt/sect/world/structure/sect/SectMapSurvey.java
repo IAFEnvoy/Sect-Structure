@@ -2,7 +2,6 @@ package com.iafenvoy.mxt.sect.world.structure.sect;
 
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
-import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import net.minecraft.core.BlockPos;
@@ -47,7 +46,6 @@ public final class SectMapSurvey {
                 OptionalLong owner = here.stream().map(piece -> switch (piece) {
                     case MountainLandform land -> land.campusRoot();
                     case MountainWorksPiece works -> works.campusRoot();
-                    case SectGroundPiece ground -> ground.districtRoot();
                     default -> OptionalLong.empty();
                 }).flatMapToLong(OptionalLong::stream).findFirst();
                 if (owner.isEmpty())
@@ -104,8 +102,6 @@ public final class SectMapSurvey {
                 return land.campusRoot().getAsLong() == root.pack();
             if (piece instanceof MountainWorksPiece works && works.campusRoot().isPresent())
                 return works.campusRoot().getAsLong() == root.pack();
-            if (piece instanceof SectGroundPiece ground && ground.districtRoot().isPresent())
-                return ground.districtRoot().getAsLong() == root.pack();
         }
         return true;
     }

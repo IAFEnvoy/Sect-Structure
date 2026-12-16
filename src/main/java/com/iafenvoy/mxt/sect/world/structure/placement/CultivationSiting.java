@@ -1,6 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.placement;
 
-import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.tag.SectBiomeTags;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -11,8 +11,6 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.Holder;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Climate;
@@ -23,7 +21,6 @@ import org.jspecify.annotations.Nullable;
  * Primary-start density across a domain, with distances in equivalent domain radii.
  */
 public record CultivationSiting(double centerChance, double edgeChance, double innerRadius, double outerRadius) {
-    private static final TagKey<Biome> CULTIVATION_ONLY = TagKey.create(Registries.BIOME, Sect.id("has_structure/cultivation_primary_only"));
     private static final CultivationSiting UNRESTRICTED = new CultivationSiting(1, 1, 0, 1);
     public static final MapCodec<CultivationSiting> FIELD = RecordCodecBuilder.<CultivationSiting>create(i -> i.group(
                     Codec.doubleRange(0, 1).fieldOf("center_chance").forGetter(CultivationSiting::centerChance),
@@ -35,7 +32,7 @@ public record CultivationSiting(double centerChance, double edgeChance, double i
             .optionalFieldOf("cultivation_siting", UNRESTRICTED);
 
     public static boolean permitsPrimaryBiome(Structure.GenerationContext context, Holder<Biome> biome) {
-        return context.biomeSource() instanceof CultivationRealmBiomeSource || !biome.is(CULTIVATION_ONLY);
+        return context.biomeSource() instanceof CultivationRealmBiomeSource || !biome.is(SectBiomeTags.CULTIVATION_PRIMARY_ONLY);
     }
 
     public boolean allows(Structure.GenerationContext context, ChunkPos root) {

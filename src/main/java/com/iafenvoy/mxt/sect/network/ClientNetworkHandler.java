@@ -24,8 +24,8 @@ final class ClientNetworkHandler {
     }
 
     static void handleSectMap(SectMapS2CPayload payload, IPayloadContext context) {
-        if (payload.pixels().length == SectMapChart.SIDE * SectMapChart.SIDE && payload.unitsPerPixel() > 0)
-            Minecraft.getInstance().setScreen(new SectMapScreen(payload));
+        if (payload.chart().pixels().length == SectMapChart.SIDE * SectMapChart.SIDE && payload.chart().unitsPerPixel() > 0)
+            Minecraft.getInstance().setScreen(new SectMapScreen(payload.chart(), payload.name()));
     }
 
     static void handleAtlasSheet(AtlasSheetS2CPayload payload, IPayloadContext context) {

@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.command;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
@@ -20,7 +21,6 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -173,9 +173,7 @@ public final class SectTeleportCommand {
     }
 
     private static boolean unsafe(ServerPlayer player, BlockState state) {
-        //FIXME::Tag
-        return !state.getFluidState().isEmpty() || player.getType().isBlockDangerous(state) || state.is(Blocks.MAGMA_BLOCK)
-                || state.is(Blocks.NETHER_PORTAL) || state.is(Blocks.END_PORTAL) || state.is(Blocks.END_GATEWAY);
+        return !state.getFluidState().isEmpty() || player.getType().isBlockDangerous(state) || state.is(SectBlockTags.UNSAFE);
     }
 
     private static Component text(String key, Object... arguments) {

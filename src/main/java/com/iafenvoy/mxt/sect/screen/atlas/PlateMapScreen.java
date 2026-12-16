@@ -51,6 +51,10 @@ public final class PlateMapScreen extends Screen {
         }).bounds(mid - 46, buttons, 92, 20).build());
         this.addRenderableWidget(Button.builder(Component.literal("+"), _ -> this.zoomAt(.5, .5, 1.5)).bounds(mid + 50, buttons, 20, 20).tooltip(Tooltip.create(Component.translatable("plate_map.sect.zoom_in"))).build());
         if (this.uploaded) return;
+        this.uploadMapTexture();
+    }
+
+    private void uploadMapTexture() {
         int size = PlateCartography.SIZE;
         NativeImage image = new NativeImage(size, size, false);
         for (int z = 0; z < size; z++)

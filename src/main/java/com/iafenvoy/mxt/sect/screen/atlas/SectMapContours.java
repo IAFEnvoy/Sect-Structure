@@ -4,6 +4,7 @@ import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.screen.atlas.SectMapRoads.Point;
 
 import java.nio.ByteBuffer;
+import java.nio.ShortBuffer;
 import java.util.LinkedList;
 import java.util.List;
 
@@ -13,13 +14,12 @@ final class SectMapContours {
 
     static List<Line> trace(byte[] data) {
         if (data.length != SectMapChart.ELEVATION_BYTES) return List.of();
-        short[] height = new short[SIZE * SIZE];
-        ByteBuffer.wrap(data).asShortBuffer().get(height);
+        ShortBuffer height = ByteBuffer.wrap(data).asShortBuffer();
         List<Line> result = new LinkedList<>();
         for (int z = 0; z < SIZE - 1; z++)
             for (int x = 0; x < SIZE - 1; x++) {
                 int i = z * SIZE + x;
-                int nw = height[i], ne = height[i + 1], se = height[i + SIZE + 1], sw = height[i + SIZE];
+                int nw = height.get(i), ne = height.get(i + 1), se = height.get(i + SIZE + 1), sw = height.get(i + SIZE);
                 int min = Math.min(Math.min(nw, ne), Math.min(se, sw));
                 int max = Math.max(Math.max(nw, ne), Math.max(se, sw));
                 for (int level = (Math.floorDiv(min, INTERVAL) + 1) * INTERVAL; level <= max; level += INTERVAL) {

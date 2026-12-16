@@ -30,22 +30,11 @@ import org.jspecify.annotations.NonNull;
 import java.util.*;
 
 public final class MountainLandform extends StructurePiece {
-    private static final int BELOW = 64;
-    static final int ABOVE = 154;
     private final BlockPos origin;
     private final BlockPos locator;
     private final OptionalLong campusRoot;
     private final MountainShape shape;
     private final List<MountainPlanting> plantings;
-
-    MountainLandform(BlockPos origin, BlockPos locator, long campusRoot, BoundingBox area, MountainShape shape, List<MountainPlanting> plantings) {
-        super(SectStructurePieceTypes.MOUNTAIN_LANDFORM.get(), 0, new BoundingBox(area.minX() + origin.getX(), origin.getY() - BELOW, area.minZ() + origin.getZ(), area.maxX() + origin.getX(), origin.getY() + ABOVE, area.maxZ() + origin.getZ()));
-        this.origin = origin;
-        this.locator = locator;
-        this.campusRoot = OptionalLong.of(campusRoot);
-        this.shape = shape;
-        this.plantings = List.copyOf(plantings);
-    }
 
     public MountainLandform(CompoundTag tag) {
         super(SectStructurePieceTypes.MOUNTAIN_LANDFORM.get(), tag);
@@ -179,8 +168,7 @@ public final class MountainLandform extends StructurePiece {
     public List<SectMapMarker> mapInterests() {
         return this.shape.plazas().stream().filter(plaza -> plaza.paving().lowInterest() || plaza.paving() == MountainShape.Paving.OUTER_COURT)
                 .map(plaza -> new SectMapMarker(this.origin.offset(plaza.center()), plaza.paving() == MountainShape.Paving.ARENA
-                        //FIXME::
-                        ? SectMapMarker.Kind.ARENA : SectMapMarker.Kind.COURT, plaza.paving() == MountainShape.Paving.OUTER_COURT ? "外门广场" : ""))
+                        ? SectMapMarker.Kind.ARENA : SectMapMarker.Kind.COURT, plaza.paving() == MountainShape.Paving.OUTER_COURT ? "sect_map.sect.marker.outer_court" : ""))
                 .filter(marker -> this.boundingBox.isInside(marker.position())).toList();
     }
 

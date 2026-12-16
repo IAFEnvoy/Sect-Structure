@@ -1,22 +1,27 @@
 package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
-import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import com.mojang.blaze3d.platform.NativeImage;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.material.MapColor;
@@ -29,40 +34,41 @@ public final class SectMapScreen extends Screen {
     private static final Identifier PAPER = Sect.id("textures/gui/atlas_paper.png");
     private static final Identifier MAP = Sect.id("dynamic/sect_map");
     private static final int INK = 0xff493b2b, BORDER = 0xff766c58, PLAYER = 0xff177b70;
-    private final SectMapS2CPayload chart;
+    private static final Object2IntMap<MapColor> COLOR_OVERRIDE = Util.make(new Object2IntOpenHashMap<>(), map -> {
+        map.put(MapColor.TERRACOTTA_GREEN, 0xa1a47c);
+        map.put(MapColor.TERRACOTTA_LIGHT_GREEN, 0xbaae97);
+        map.put(MapColor.TERRACOTTA_LIGHT_GRAY, 0xbaae97);
+        map.put(MapColor.TERRACOTTA_WHITE, 0xd6c9b3);
+        map.put(MapColor.SNOW, 0xe7e4d8);
+        map.put(MapColor.WATER, 0x809f9e);
+        map.put(MapColor.TERRACOTTA_CYAN, 0x596a69);
+        map.put(MapColor.TERRACOTTA_RED, 0x8e5041);
+    });
+    private final SectMapChart chart;
     private final List<SectMapMarker> markers;
     private final SectMapRoads.Layers roads;
     private final List<SectMapContours.Line> contours;
     private final double overviewZoom;
     private final EnumMap<Kind, ItemStack> icons = new EnumMap<>(Kind.class);
-    private final Map<Identifier, ItemStack> peakIcons = new HashMap<>();
+    private final Map<ResourceKey<SectPeak>, ItemStack> peakIcons = new HashMap<>();
     private double u = .5, v = .5, zoom;
     private int left, top, side;
     private boolean uploaded, dragging;
 
-    public SectMapScreen(SectMapS2CPayload chart) {
-        super(chart.name().<Component>map(name -> Component.translatable("sect_map.sect.named", name.displayName())).orElseGet(() -> Component.translatable("item.sect.sect_map")));
+    public SectMapScreen(SectMapChart chart, Optional<AtlasName> name) {
+        super(name.<Component>map(n -> Component.translatable("sect_map.sect.named", n.displayName())).orElseGet(() -> Component.translatable("item.sect.sect_map")));
         this.chart = chart;
         // Previously drawn charts can still contain generic landmarks.
         this.markers = chart.markers().stream().filter(marker -> marker.kind() != Kind.LANDMARK).toList();
         this.roads = SectMapRoads.trace(chart);
         this.contours = SectMapContours.trace(chart.elevations());
-        int radius = 0, middle = SectMapChart.SIDE / 2;
-        for (SectMapRoads.Line road : this.roads.lines()) {
-            for (int point : new int[]{road.from(), road.to()})
-                radius = Math.max(radius, Math.max(Math.abs(point % SectMapChart.SIDE - middle), Math.abs(point / SectMapChart.SIDE - middle)));
-        }
-        for (SectMapMarker marker : this.markers) {
-            BlockPos pos = marker.position();
-            int distance = Math.max(Math.abs(pos.getX() - chart.centerX()), Math.abs(pos.getZ() - chart.centerZ()));
-            radius = Math.max(radius, Math.ceilDiv(distance, chart.unitsPerPixel()));
-        }
+        int radius = this.overviewRadius();
         this.overviewZoom = radius == 0 ? 1 : Math.clamp(54.0 / radius, 1, 2);
         this.zoom = this.overviewZoom;
-        //FIXME::
         for (SectMapMarker marker : this.markers)
             this.icons.computeIfAbsent(marker.kind(), kind -> new ItemStack(switch (kind) {
-                case ALCHEMY, SWORD, SCRIPTURE, MEDITATION, HERBALISM, LANDMARK -> Items.AIR;
+                case LANDMARK -> Items.BARRIER;
+                case PEAK -> Items.FILLED_MAP;
                 case GATE -> Items.SPRUCE_DOOR;
                 case HALL -> Items.BELL;
                 case ANCESTRAL -> Items.SOUL_LANTERN;
@@ -74,20 +80,32 @@ public final class SectMapScreen extends Screen {
             }));
     }
 
+    private int overviewRadius() {
+        int radius = 0, middle = SectMapChart.SIDE / 2;
+        for (SectMapRoads.Line road : this.roads.lines()) {
+            for (int point : new int[]{road.from(), road.to()})
+                radius = Math.max(radius, Math.max(Math.abs(point % SectMapChart.SIDE - middle), Math.abs(point / SectMapChart.SIDE - middle)));
+        }
+        for (SectMapMarker marker : this.markers) {
+            BlockPos pos = marker.position();
+            int distance = Math.max(Math.abs(pos.getX() - this.chart.centerX()), Math.abs(pos.getZ() - this.chart.centerZ()));
+            radius = Math.max(radius, Math.ceilDiv(distance, this.chart.unitsPerPixel()));
+        }
+        return radius;
+    }
+
     @Override
     protected void init() {
         this.side = Math.max(1, Math.min(this.width - 36, this.height - 76));
         this.left = (this.width - this.side) / 2;
         this.top = (this.height - this.side) / 2 - 10;
         int buttons = this.top + this.side + 10, center = this.width / 2;
-        this.addRenderableWidget(Button.builder(Component.literal("−"), b -> this.zoomAt(.5, .5, 1 / 1.5))
-                .bounds(center - 66, buttons, 20, 20).build());
-        this.addRenderableWidget(Button.builder(Component.translatable("plate_map.sect.overview"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("−"), b -> this.zoomAt(.5, .5, 1 / 1.5)).bounds(center - 66, buttons, 20, 20).build());
+        this.addRenderableWidget(Button.builder(Component.translatable("plate_map.sect.overview"), _ -> {
             this.zoom = this.overviewZoom;
             this.u = this.v = .5;
         }).bounds(center - 42, buttons, 84, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> this.zoomAt(.5, .5, 1.5))
-                .bounds(center + 46, buttons, 20, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> this.zoomAt(.5, .5, 1.5)).bounds(center + 46, buttons, 20, 20).build());
         if (this.uploaded) return;
         int size = SectMapChart.SIDE;
         NativeImage image = new NativeImage(size, size, false);
@@ -101,15 +119,7 @@ public final class SectMapScreen extends Screen {
     private static int chartColor(byte pixel) {
         MapColor material = MapColor.byId((pixel & 0xff) >> 2);
         int color;
-        //FIXME::
-        if (material == MapColor.TERRACOTTA_GREEN) color = 0xa1a47c;
-        else if (material == MapColor.TERRACOTTA_LIGHT_GREEN) color = 0xaeb589;
-        else if (material == MapColor.TERRACOTTA_LIGHT_GRAY) color = 0xbaae97;
-        else if (material == MapColor.TERRACOTTA_WHITE) color = 0xd6c9b3;
-        else if (material == MapColor.SNOW) color = 0xe7e4d8;
-        else if (material == MapColor.WATER) color = 0x809f9e;
-        else if (material == MapColor.TERRACOTTA_CYAN) color = 0x596a69;
-        else if (material == MapColor.TERRACOTTA_RED) color = 0x8e5041;
+        if (COLOR_OVERRIDE.containsKey(material)) color = COLOR_OVERRIDE.getInt(material);
         else return MapColor.getColorFromPackedId(pixel);
         double shade = switch (pixel & 3) {
             case 0 -> .86;
@@ -140,7 +150,6 @@ public final class SectMapScreen extends Screen {
         for (SectMapMarker marker : this.markers) {
             int x = this.mapX(marker.position().getX()), y = this.mapZ(marker.position().getZ());
             if (!this.inside(x, y)) continue;
-            //FIXME::
             boolean minor = switch (marker.kind()) {
                 case GARDEN, STEWARD, DINING, COURT, ARENA -> this.zoom < this.overviewZoom * 1.35;
                 default -> false;
@@ -177,12 +186,16 @@ public final class SectMapScreen extends Screen {
     }
 
     private ItemStack icon(SectMapMarker marker) {
-        return marker.peakId().map(id -> this.peakIcons.computeIfAbsent(id, this::peakIcon)).orElseGet(() -> this.icons.getOrDefault(marker.kind(), ItemStack.EMPTY));
+        return marker.peak().map(key -> this.peakIcons.computeIfAbsent(key, this::peakIcon))
+                .orElseGet(() -> this.icons.get(marker.kind()));
     }
 
-    private ItemStack peakIcon(Identifier id) {
-        if (this.minecraft.level == null) return ItemStack.EMPTY;
-        return this.minecraft.level.registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK).get(SectPeak.key(id)).map(holder -> holder.value().mapIcon().create()).orElse(ItemStack.EMPTY);
+    private ItemStack peakIcon(ResourceKey<SectPeak> key) {
+        if (this.minecraft.level == null) return this.icons.get(Kind.PEAK);
+        return this.minecraft.level.registryAccess().lookup(SectResourceKeys.SECT_PEAK)
+                .flatMap(registry -> registry.get(key))
+                .map(holder -> holder.value().mapIcon().create())
+                .orElseGet(() -> this.icons.get(Kind.PEAK));
     }
 
     private void drawLines(GuiGraphicsExtractor graphics) {
@@ -216,11 +229,14 @@ public final class SectMapScreen extends Screen {
     }
 
     private static Component label(SectMapMarker marker) {
-        return marker.name().isEmpty() ? kindName(marker.kind()) : Component.literal(marker.name());
-    }
-
-    private static Component kindName(Kind kind) {
-        return Component.translatable("sect_map.sect.marker." + kind.getSerializedName());
+        if (!marker.name().isEmpty())
+            return I18n.exists(marker.name()) ? Component.translatable(marker.name()) : Component.literal(marker.name());
+        String kindKey = "sect_map.sect.marker." + marker.kind().getSerializedName();
+        if (marker.peak().isPresent()) {
+            String peakKey = marker.peak().get().identifier().toLanguageKey(kindKey);
+            if (I18n.exists(peakKey)) return Component.translatable(peakKey);
+        }
+        return Component.translatable(kindKey);
     }
 
     private int mapX(int x) {

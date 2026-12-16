@@ -4,21 +4,33 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.atlas.SectMapDrawing;
+import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
+import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.gametest.GameTestSupport;
+import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
-import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
-import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
 import com.iafenvoy.mxt.sect.world.MaterialSet;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
+import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.*;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
+import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.*;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.Lifecycle;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.longs.Long2IntFunction;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.*;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -50,12 +62,14 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.NonNull;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -127,11 +141,20 @@ public final class MountainPhaseGameTests {
 
     public static void peakData(GameTestHelper helper) {
         Registry<SectPeak> peaks = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
+        Registry<StructureTemplatePool> templatePools = helper.getLevel().registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
         Identifier alchemyId = Sect.id("alchemy");
         SectPeak alchemy = peaks.get(SectPeak.key(alchemyId)).orElseThrow().value();
-        helper.assertTrue(alchemy.primaryTemplate().contains(Sect.id("sect/cultivation/alchemy_1"))
-                        && alchemy.auxiliaryTemplate().contains(Sect.id("sect/cultivation/herb_garden_1")),
+        helper.assertTrue(SectTemplates.resolve(templatePools, alchemy.primaryTemplate()).contains(Sect.id("sect/peaks/alchemy_1"))
+                        && SectTemplates.resolve(templatePools, alchemy.auxiliaryTemplate()).contains(Sect.id("sect/cultivation/herb_garden_1")),
                 "Peak template paths must come from sect_peak data");
+        Map<String, Integer> expectedWeights = Map.ofEntries(
+                Map.entry("sword", 5), Map.entry("blade", 5), Map.entry("spear", 5),
+                Map.entry("artifact", 3), Map.entry("formation", 3), Map.entry("talisman", 3), Map.entry("alchemy", 3),
+                Map.entry("scripture", 1), Map.entry("body", 1), Map.entry("music", 1));
+        helper.assertTrue(MountainSect.allSchools(peaks).size() == expectedWeights.size(), "Unexpected peak registry size");
+        expectedWeights.forEach((id, weight) -> helper.assertTrue(
+                peaks.get(SectPeak.key(Sect.id(id))).map(holder -> holder.value().weight() == weight).orElse(false),
+                "Missing peak or incorrect weight for " + id));
         Name special = new Name(Sect.id("torch"), Sect.id("cinnabar_dan"), Sect.id("sect"), "");
         Name prefixOnly = new Name(Sect.id("torch"), Sect.id("cloud"), Sect.id("sect"), "");
         Name rootOnly = new Name(Sect.id("azure_qing"), Sect.id("cinnabar_dan"), Sect.id("sect"), "");
@@ -143,9 +166,10 @@ public final class MountainPhaseGameTests {
         helper.assertTrue(alchemy.effectiveWeight(rootOnly) > alchemy.effectiveWeight(ordinary),
                 "A matching root alone must raise the configured peak weight");
 
-        List<Identifier> drawn = MountainSect.drawSchools(5, MountainSect.allSchools(peaks), peaks,
+        List<Identifier> drawn = MountainSect.drawSchools(11, MountainSect.allSchools(peaks), peaks,
                 special, RandomSource.create(17L));
-        helper.assertTrue(drawn.size() >= 4 && drawn.size() <= 5, "Weighted peak draw returned an invalid roster");
+        helper.assertTrue(drawn.size() == expectedWeights.size() && new HashSet<>(drawn).size() == drawn.size(),
+                "Peak draw must be capped to the available unique types");
 
         Registry<Pool> vocabulary = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.ATLAS_NAME_POOL);
         Pool pool = alchemy.mergedNamePool(AtlasNaming.readPoolEntry(vocabulary, "peaks"));
@@ -153,6 +177,59 @@ public final class MountainPhaseGameTests {
         Name rootFirst = pool.drawPeak(23L, true);
         helper.assertTrue(prefixFirst.prefix().equals(rootFirst.root()) && prefixFirst.root().equals(rootFirst.prefix()),
                 "A campus-wide peak name order must swap the two terms as one unit");
+        helper.succeed();
+    }
+
+    public static void peakMapMarker(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        StructureTemplateManager templates = level.getStructureManager();
+        StructurePieceSerializationContext context = StructurePieceSerializationContext.fromLevel(level);
+        Identifier custom = Identifier.fromNamespaceAndPath("probe", "formation");
+        MountainHall peak = MountainHall.onPlatform(templates, Sect.id("sect/cultivation/alchemy_1"),
+                new BlockPos(32, 80, 0), Rotation.NONE, null, custom);
+        CompoundTag peakTag = peak.createTag(context);
+        peakTag.putString("peak_name", "Formation Peak");
+        MountainHall gate = MountainHall.onPlatform(templates, Sect.id("sect/gates/campus_gate_1"),
+                new BlockPos(0, 80, 0), Rotation.NONE, null, null);
+        SectMapChart chart = SectMapDrawing.draw(level, List.of(new MountainHall(templates, peakTag), gate));
+        List<SectMapMarker> markers = chart.markers();
+        helper.assertTrue(markers.size() == 2
+                        && markers.stream().anyMatch(m -> m.kind() == SectMapMarker.Kind.PEAK
+                        && m.peak().equals(Optional.of(SectPeak.key(custom))) && m.name().equals("Formation Peak"))
+                        && markers.stream().anyMatch(m -> m.kind() == SectMapMarker.Kind.GATE && m.peak().isEmpty()),
+                "The chart must include a custom peak and an ordinary gate: " + markers);
+
+        byte[] elevations = new byte[SectMapChart.ELEVATION_BYTES];
+        ByteBuffer.wrap(elevations).putShort(0, (short) -64).putShort(elevations.length - Short.BYTES, (short) 320);
+        byte[] pixels = chart.pixels();
+        SectMapChart chartWithElevations = new SectMapChart(chart.dimension(), chart.centerX(), chart.centerZ(),
+                chart.unitsPerPixel(), pixels, markers, elevations);
+        CompoundTag savedChart = new CompoundTag();
+        savedChart.store("chart", SectMapChart.CODEC, chartWithElevations);
+        SectMapChart restored = savedChart.read("chart", SectMapChart.CODEC).orElseThrow();
+        helper.assertTrue(restored.equals(chartWithElevations) && restored.hashCode() == chartWithElevations.hashCode(),
+                "Saving the chart must preserve its markers, pixels, and signed elevations");
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            SectMapS2CPayload.STREAM_CODEC.encode(buffer, new SectMapS2CPayload(chartWithElevations, Optional.empty()));
+            SectMapS2CPayload payload = SectMapS2CPayload.STREAM_CODEC.decode(buffer);
+            helper.assertTrue(payload.chart().markers().equals(markers) && Arrays.equals(payload.chart().pixels(), pixels)
+                            && Arrays.equals(payload.chart().elevations(), elevations),
+                    "Sending the chart must preserve its markers, pixels, and signed elevations");
+        } finally {
+            buffer.release();
+        }
+
+        JsonElement peakWithoutKey = JsonParser.parseString("""
+                [{"pos":[32,80,0],"kind":"peak"}]
+                """);
+        JsonElement gateWithKey = JsonParser.parseString("""
+                [{"pos":[0,80,0],"kind":"gate","peak_id":"probe:formation"}]
+                """);
+        helper.assertTrue(SectMapMarker.LIST_CODEC.parse(JsonOps.INSTANCE, peakWithoutKey).error().isPresent(),
+                "A peak marker must declare its peak key");
+        helper.assertTrue(SectMapMarker.LIST_CODEC.parse(JsonOps.INSTANCE, gateWithKey).error().isPresent(),
+                "An ordinary marker must not declare a peak key");
         helper.succeed();
     }
 
@@ -332,7 +409,8 @@ public final class MountainPhaseGameTests {
         MountainRoutes.Plan network = MountainRoutes.route(view, facilities);
         ServerLevel level = helper.getLevel();
         Registry<SectPeak> peakDefinitions = level.registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
-        MountainEarthworks.Plan plan = MountainEarthworks.prepare(view, chosen, network, level.getStructureManager(), MountainSect.allSchools(peakDefinitions),
+        Registry<StructureTemplatePool> templatePools = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
+        MountainEarthworks.Plan plan = MountainEarthworks.prepare(view, chosen, network, level.getStructureManager(), templatePools, MountainSect.allSchools(peakDefinitions),
                 peakDefinitions, SEED, 8, phaseMaterials(helper));
         EnumSet<MountainFacilities.Kind> kinds = EnumSet.noneOf(MountainFacilities.Kind.class);
         MountainEarthworks.Site entry = plan.sites().getFirst();
@@ -487,6 +565,9 @@ public final class MountainPhaseGameTests {
             level.setBlock(p.north(), Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(p.south(), Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(p.below(), Blocks.AIR.defaultBlockState(), 2);
+            for (Direction side : List.of(Direction.NORTH, Direction.SOUTH))
+                for (int depth = 1; depth <= 3; depth++)
+                    level.setBlock(p.relative(side).below(depth), Blocks.AIR.defaultBlockState(), 2);
             if (x != 5) runs.add(new MountainWorks.Run(p.getX(), p.getZ(), p.getY() - 1, p.getY() - 1,
                     MountainWorks.Material.COURTYARD, Blocks.STONE_BRICKS.defaultBlockState()));
             if (x != 7)
@@ -498,12 +579,24 @@ public final class MountainPhaseGameTests {
         level.setBlock(corner.south(), Blocks.AIR.defaultBlockState(), 2);
         level.setBlock(corner.west(), Blocks.AIR.defaultBlockState(), 2);
         level.setBlock(anchor.west(), Blocks.AIR.defaultBlockState(), 2);
+        for (Direction side : List.of(Direction.SOUTH, Direction.WEST))
+            for (int depth = 1; depth <= 3; depth++)
+                level.setBlock(corner.relative(side).below(depth), Blocks.AIR.defaultBlockState(), 2);
         level.setBlock(corner.below(), Blocks.STONE_BRICKS.defaultBlockState(), 2);
         runs.add(new MountainWorks.Run(corner.getX(), corner.getZ(), corner.getY(), corner.getY(), MountainWorks.Material.COURTYARD_RAIL,
                 marble.defaultBlockState().setValue(north, true).setValue(south, false).setValue(west, false).setValue(east, false)));
+        BlockPos flat = anchor.north(4);
+        level.setBlock(flat.below(), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlock(flat.relative(side), Blocks.AIR.defaultBlockState(), 2);
+            for (int depth = 1; depth <= 3; depth++)
+                level.setBlock(flat.relative(side).below(depth), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+        }
+        runs.add(new MountainWorks.Run(flat.getX(), flat.getZ(), flat.getY(), flat.getY(), MountainWorks.Material.COURTYARD_RAIL,
+                marble.defaultBlockState().setValue(north, false).setValue(south, false).setValue(west, false).setValue(east, false)));
         StructurePieceSerializationContext context = StructurePieceSerializationContext.fromLevel(level);
         MountainWorksPiece piece = new MountainWorksPiece(new MountainWorksPiece(runs).createTag(context));
-        BoundingBox bounds = BoundingBox.fromCorners(anchor.offset(-1, -1, -1), anchor.offset(9, 1, 2));
+        BoundingBox bounds = BoundingBox.fromCorners(anchor.offset(-1, -4, -6), anchor.offset(9, 1, 2));
         ChunkGenerator generator = level.getChunkSource().getGenerator();
         ChunkPos chunk = ChunkPos.containing(anchor);
         piece.postProcess(level, level.structureManager(), generator, level.getRandom(), bounds, chunk, anchor);
@@ -531,6 +624,39 @@ public final class MountainPhaseGameTests {
         helper.assertTrue(level.getBlockState(anchor.east(5)).isAir() && level.getBlockState(anchor.east(7)).isAir()
                         && level.getBlockState(anchor.east(6)).is(marble) && level.getBlockState(anchor.east(8)).is(marble),
                 "Unsupported edge or open entrance did not remain clear");
+        helper.assertTrue(level.isEmptyBlock(flat), "A railing was placed along flat ground without a drop");
+
+        BlockPos clippedFlat = anchor.east(5).south(5);
+        level.setBlock(clippedFlat, Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(clippedFlat.below(), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlock(clippedFlat.relative(side), Blocks.AIR.defaultBlockState(), 2);
+            for (int depth = 1; depth <= 3; depth++)
+                level.setBlock(clippedFlat.relative(side).below(depth), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+        }
+        BlockState isolatedRail = marble.defaultBlockState().setValue(north, false).setValue(south, false)
+                .setValue(west, false).setValue(east, false).setValue(up, false);
+        BoundingBox clippedBounds = BoundingBox.fromCorners(clippedFlat.below(), clippedFlat);
+        MountainTerraceRailings.finish(level, clippedBounds, new PiecesContainer(List.of(new MountainWorksPiece(List.of(
+                new MountainWorks.Run(clippedFlat.getX(), clippedFlat.getZ(), clippedFlat.getY(), clippedFlat.getY(),
+                        MountainWorks.Material.COURTYARD_RAIL, isolatedRail))))));
+        helper.assertTrue(level.isEmptyBlock(clippedFlat), "The generation clip edge was mistaken for a cliff");
+
+        BlockPos clippedCliff = clippedFlat.east(5);
+        level.setBlock(clippedCliff, Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(clippedCliff.below(), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlock(clippedCliff.relative(side), Blocks.AIR.defaultBlockState(), 2);
+            for (int depth = 1; depth <= 3; depth++)
+                level.setBlock(clippedCliff.relative(side).below(depth), Blocks.STONE_BRICKS.defaultBlockState(), 2);
+        }
+        for (int depth = 1; depth <= 3; depth++)
+            level.setBlock(clippedCliff.north().below(depth), Blocks.AIR.defaultBlockState(), 2);
+        BoundingBox cliffBounds = BoundingBox.fromCorners(clippedCliff.below(), clippedCliff);
+        MountainTerraceRailings.finish(level, cliffBounds, new PiecesContainer(List.of(new MountainWorksPiece(List.of(
+                new MountainWorks.Run(clippedCliff.getX(), clippedCliff.getZ(), clippedCliff.getY(), clippedCliff.getY(),
+                        MountainWorks.Material.COURTYARD_RAIL, isolatedRail))))));
+        helper.assertTrue(level.getBlockState(clippedCliff).is(marble), "A real cliff at the generation clip edge lost its railing");
         helper.succeed();
     }
 
@@ -555,6 +681,10 @@ public final class MountainPhaseGameTests {
         List<MountainWorks.Run> works = MountainRetainingWalls.plan(view, sites, sealed, 12);
         MountainWorks.Material joint = MountainWorks.Material.RETAINING_JOINT;
         MountainWorks.Material facing = MountainWorks.Material.RETAINING_FACING;
+        BlockState badlands = Blocks.ORANGE_TERRACOTTA.defaultBlockState();
+        helper.assertTrue(badlands.is(SectBlockTags.NATURAL_TERRAIN)
+                        && badlands.is(SectBlockTags.RETAINING_FACING_REPLACEABLE),
+                "Badlands terracotta must count as natural, replaceable terrain at retaining faces");
         helper.assertTrue(works.contains(new MountainWorks.Run(x + 1, z, low, low + 2, joint)),
                 "Direct joint did not tie the lower floor to the underside of the upper shelf");
         helper.assertTrue(works.contains(new MountainWorks.Run(x + 1, z + 6, low, low + 3, joint)),
@@ -564,6 +694,29 @@ public final class MountainPhaseGameTests {
                 "Cut face was missing or wall intruded on reserved approaches");
         helper.assertTrue(MountainRetainingWalls.plan(view, sites, sealed, 6).stream().mapToInt(MountainWorks.Run::volume).sum() <= 6,
                 "Wall construction exceeded the hard budget");
+
+        BlockPos seam = null, seamNeighbor = null;
+        for (int sx = view.originX() + 8; sx <= view.maxX() - 8 && seam == null; sx += 4)
+            for (int sz = view.originZ() + 8; sz <= view.maxZ() - 8 && seam == null; sz += 4)
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    int neighborX = sx + side.getStepX(), neighborZ = sz + side.getStepZ();
+                    if (view.sample(neighborX, neighborZ) == view.sample(sx, sz) + 1) {
+                        seam = new BlockPos(sx, view.sample(sx, sz), sz);
+                        seamNeighbor = new BlockPos(neighborX, seam.getY(), neighborZ);
+                        break;
+                    }
+                }
+        if (seam == null) throw new AssertionError("No one-block natural shelf seam in the deterministic terrain view");
+        MountainTopology.Node seamNode = new MountainTopology.Node(1, MountainTopology.Type.PEAK, seam, 1);
+        MountainEarthworks.Site seamSite = new MountainEarthworks.Site(seamNode, null, null,
+                List.of(new MountainWorks.Run(seam.getX(), seam.getZ(), seam.getY(), seam.getY(), floor)), List.of());
+        HashSet<Long> seamReserved = new HashSet<>();
+        for (Direction side : Direction.Plane.HORIZONTAL)
+            if (seam.relative(side).getX() != seamNeighbor.getX() || seam.relative(side).getZ() != seamNeighbor.getZ())
+                seamReserved.add(ChunkPos.pack(seam.getX() + side.getStepX(), seam.getZ() + side.getStepZ()));
+        List<MountainWorks.Run> seamWorks = MountainRetainingWalls.plan(view, List.of(seamSite), seamReserved, 2);
+        helper.assertTrue(seamWorks.contains(new MountainWorks.Run(seamNeighbor.getX(), seamNeighbor.getZ(), seam.getY(), seam.getY() + 1, facing)),
+                "One-block uphill shelf seam was left open");
 
         ServerLevel level = helper.getLevel();
         BlockPos anchor = helper.absolutePos(new BlockPos(3, 3, 2));
@@ -624,19 +777,843 @@ public final class MountainPhaseGameTests {
             helper.assertTrue(!field.locked(x, z), "Road shoulder should not become a paved column");
             helper.assertTrue(field.height(x, z - 1, 80) == 83 && field.height(x, z + 1, 80) == 79,
                     "Road shoulder moved a locked surface");
-            helper.assertTrue(x == 1 ? y <= 80 : y == 82,
+            helper.assertTrue(y == 82,
                     "Unexpected road shoulder at (" + x + ", " + z + "): " + y);
         }
         SectHeightMap valley = new SectHeightMap(new ChunkPos(0, 0));
         valley.include(List.of(new MountainWorks.Run(8, 8, 92, 92, MountainWorks.Material.PAVING),
                 new MountainWorks.Run(8, 10, 89, 89, MountainWorks.Material.COURTYARD)));
         helper.assertTrue(valley.height(8, 9, 70) == 90, "Road shoulder should not lift deep natural ground");
-        SectHeightMap crossing = new SectHeightMap(new ChunkPos(0, 0));
-        crossing.include(List.of(new MountainWorks.Run(8, 8, 83, 83, MountainWorks.Material.PAVING),
-                new MountainWorks.Run(8, 8, 91, 91, MountainWorks.Material.DECK),
-                new MountainWorks.Run(8, 10, 79, 79, MountainWorks.Material.COURTYARD)));
-        helper.assertTrue(crossing.height(8, 9, 80) < 82, "Layered road should not contribute a road shoulder");
+        List<MountainWorks.Run> raisedShoulder = List.of(
+                new MountainWorks.Run(15, 7, 191, 191, MountainWorks.Material.PAVING),
+                new MountainWorks.Run(16, 9, 191, 191, MountainWorks.Material.COURTYARD));
+        for (int cx = 0; cx <= 1; cx++) {
+            SectHeightMap shoulder = new SectHeightMap(new ChunkPos(cx, 0));
+            SectHeightMap crossing = new SectHeightMap(new ChunkPos(cx, 0));
+            shoulder.include(raisedShoulder);
+            crossing.include(raisedShoulder);
+            crossing.include(List.of(
+                    new MountainWorks.Run(15, 8, 157, 157, MountainWorks.Material.DECK),
+                    new MountainWorks.Run(16, 8, 157, 157, MountainWorks.Material.WALKWAY)));
+            int x = 15 + cx;
+            int expected = shoulder.height(x, 8, 154);
+            helper.assertTrue(expected >= 185 && crossing.height(x, 8, 154) == expected,
+                    "A low bridge or walkway carved a trench through the raised shoulder at x=" + x);
+        }
 
+    }
+
+    public static void stairFlights(GameTestHelper helper) {
+        BlockPos start = new BlockPos(12, 95, -3);
+        List<BlockPos> fold = List.of(start, start.east(12), start.east(12).south(7), start.south(7).below(12));
+        for (MountainTopology.Grade grade : MountainTopology.Grade.values())
+            for (List<BlockPos> corners : List.of(fold, fold.reversed())) {
+                List<MountainRoutes.Point> path = MountainRoadLayout.flights(corners, grade);
+                helper.assertTrue(path != null && path.size() == 32 && path.getFirst().pos().equals(corners.getFirst())
+                        && path.getLast().pos().equals(corners.getLast()), "Flight lost an endpoint");
+                int direction = Integer.signum(corners.getLast().getY() - corners.getFirst().getY());
+                for (int i = 1; i < path.size(); i++) {
+                    BlockPos a = path.get(i - 1).pos(), b = path.get(i).pos();
+                    int rise = (b.getY() - a.getY()) * direction;
+                    helper.assertTrue(rise >= 0 && rise <= 1 && Math.abs(a.getX() - b.getX()) + Math.abs(a.getZ() - b.getZ()) == 1,
+                            "Broken or reversed stair flight at " + b);
+                    int radius = grade.width / 2;
+                    for (int turn : new int[]{12, 19})
+                        if (i > turn - radius && i <= turn + radius)
+                            helper.assertTrue(rise == 0, "Sloping return at " + b);
+                }
+            }
+        helper.assertTrue(MountainRoadLayout.flights(List.of(start, start.east(6).below(5)), MountainTopology.Grade.MAIN) == null,
+                "An impossible flight consumed the landing");
+        helper.succeed();
+    }
+
+    public static void surfaceSwitchback(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos west = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        ChunkPos east = new ChunkPos(west.x() + 1, west.z());
+        int x0 = west.getMinBlockX(), z0 = west.getMinBlockZ(), y0 = level.getMaxY() - 40;
+        Map<BlockPos, Integer> original = new HashMap<>();
+        for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 24; x++) {
+                int hill = z <= 4 || z < 10 && x < 8 ? 9 : z >= 10 ? 0 : Math.max(0, 17 - (z - 4) - x);
+                int height = y0 + hill;
+                BlockPos surface = new BlockPos(x0 + x, height, z0 + z);
+                original.put(surface.atY(0), height);
+                for (int y = y0 - 2; y <= y0 + 13; y++)
+                    level.setBlock(surface.atY(y), (y <= height ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+            }
+        BlockPos top = new BlockPos(x0 + 2, y0 + 9, z0 + 3);
+        BlockPos foot = new BlockPos(x0 + 2, y0, z0 + 12);
+        BlockPos last = new BlockPos(x0 + 22, y0, z0 + 12);
+        MountainTopology.Grade grade = MountainTopology.Grade.TRAIL;
+        MountainSurfaceRoad.Guide slope = new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 9)
+                .mapToObj(i -> top.south(i).below(i)).toList(), grade, true, true);
+        MountainSurfaceRoad.Guide westFlat = new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 14)
+                .mapToObj(foot::east).toList(), grade, true, false);
+        MountainSurfaceRoad.Guide eastFlat = new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 7)
+                .mapToObj(foot.east(13)::east).toList(), grade, false, true);
+        BoundingBox westBox = new BoundingBox(x0, y0 - 2, z0, x0 + 15, y0 + 13, z0 + 15);
+        BoundingBox eastBox = new BoundingBox(x0 + 16, y0 - 2, z0, x0 + 31, y0 + 13, z0 + 15);
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        StructurePieceSerializationContext codec = StructurePieceSerializationContext.fromLevel(level);
+        MountainSurfaceRoad westPiece = new MountainSurfaceRoad(new MountainSurfaceRoad(west, westBox, List.of(slope, westFlat), 512, materials).createTag(codec));
+        MountainSurfaceRoad eastPiece = new MountainSurfaceRoad(east, eastBox, List.of(eastFlat), 256, materials);
+        PiecesContainer pieces = new PiecesContainer(List.of(westPiece, eastPiece));
+        MountainSurfaceRoad.finish(level, eastBox, east, pieces);
+        MountainSurfaceRoad.finish(level, westBox, west, pieces);
+
+        Set<BlockPos> road = new HashSet<>();
+        original.forEach((column, y) -> {
+            for (int test = y; test <= y0 + 9; test++) {
+                BlockPos pos = column.atY(test);
+                BlockState state = level.getBlockState(pos);
+                if ((state.is(materials.bridge().value().block()) || state.is(materials.bridge().value().slab())
+                        || state.is(materials.road().value().slab()) || state.is(materials.road().value().block())
+                        || state.is(Blocks.COBBLESTONE)) && level.isEmptyBlock(pos.above())) road.add(pos);
+            }
+            for (int by = y0 - 2; by < y; by++)
+                helper.assertTrue(level.getBlockState(column.atY(by)).is(Blocks.ORANGE_TERRACOTTA), "Road cut into the hillside");
+            helper.assertTrue(!level.isEmptyBlock(column.atY(y)), "Road removed the original hillside surface");
+        });
+        MountainDebugData.surfaceRoad(DEBUG, "surface-switchback", level.getSeed(), original,
+                Stream.of(slope, westFlat, eastFlat).flatMap(guide -> guide.points().stream()).distinct().toList(), road);
+        Set<BlockPos> connected = reachableTreads(road, top);
+        helper.assertTrue(connected.contains(foot) && connected.contains(last) && connected.stream().anyMatch(p -> p.getX() >= x0 + 8 && p.getY() > y0),
+                "The road must bend around the cliff and reach the flat path across the chunk boundary. Paved " + road.size()
+                        + ", connected " + connected.size() + ", foot=" + connected.contains(foot) + ", east=" + connected.contains(last));
+        helper.succeed();
+    }
+
+    public static void surfaceBoardwalk(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos west = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        ChunkPos east = new ChunkPos(west.x() + 1, west.z());
+        int x0 = west.getMinBlockX(), z0 = west.getMinBlockZ(), y0 = level.getMaxY() - 40;
+        Map<BlockPos, Integer> original = new LinkedHashMap<>();
+        for (int z = 0; z < 16; z++)
+            for (int x = 0; x < 32; x++)
+                original.put(new BlockPos(x0 + x, 0, z0 + z), y0 + (x < 2 ? 8 : x < 16 ? 0 : -6));
+        BlockPos start = new BlockPos(x0 + 1, y0 + 8, z0 + 8);
+        BlockPos foot = new BlockPos(x0 + 3, y0, z0 + 10);
+        BlockPos end = new BlockPos(x0 + 26, y0 - 6, z0 + 10);
+        MountainTopology.Grade grade = MountainTopology.Grade.TRAIL;
+        MountainSurfaceRoad.Guide descent = new MountainSurfaceRoad.Guide(List.of(start, start.east(), foot), grade, true, true);
+        MountainSurfaceRoad.Guide westFlat = new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 13)
+                .mapToObj(foot::east).toList(), grade, true, false);
+        MountainSurfaceRoad.Guide eastDescent = new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 11)
+                .mapToObj(i -> foot.east(12 + i).below(i == 0 ? 0 : 6)).toList(), grade, false, true);
+        BoundingBox westBox = new BoundingBox(x0, y0 - 10, z0, x0 + 15, y0 + 13, z0 + 15);
+        BoundingBox eastBox = new BoundingBox(x0 + 16, y0 - 10, z0, x0 + 31, y0 + 13, z0 + 15);
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MountainSurfaceRoad westPiece = new MountainSurfaceRoad(west, westBox, List.of(descent, westFlat), 450, materials);
+        MountainSurfaceRoad eastPiece = new MountainSurfaceRoad(east, eastBox, List.of(eastDescent), 300, materials);
+        PiecesContainer pieces = new PiecesContainer(List.of(westPiece, eastPiece));
+        for (boolean eastFirst : List.of(true, false)) {
+            original.forEach((column, height) -> {
+                for (int y = y0 - 10; y <= y0 + 13; y++)
+                    level.setBlock(column.atY(y), (y <= height ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+            });
+            if (eastFirst) MountainSurfaceRoad.finish(level, eastBox, east, pieces);
+            MountainSurfaceRoad.finish(level, westBox, west, pieces);
+            if (!eastFirst) MountainSurfaceRoad.finish(level, eastBox, east, pieces);
+            Set<BlockPos> roads = new HashSet<>(), suspended = new HashSet<>();
+            original.forEach((column, height) -> {
+                for (int y = height - 1; y <= y0 + 10; y++) {
+                    BlockPos pos = column.atY(y);
+                    BlockState state = level.getBlockState(pos);
+                    MaterialSet bridge = materials.bridge().value();
+                    boolean wood = state.is(bridge.block()) || state.is(bridge.slab()) || state.is(bridge.stairs());
+                    if ((wood || state.is(materials.road().value().block()) || state.is(materials.road().value().slab())
+                            || state.is(materials.road().value().stairs()) || state.is(Blocks.MOSSY_STONE_BRICKS)
+                            || state.is(Blocks.CRACKED_STONE_BRICKS) || state.is(Blocks.COBBLESTONE))
+                            && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()) {
+                        roads.add(pos);
+                        if (wood && y >= height + 3 && level.isEmptyBlock(pos.below()) && level.isEmptyBlock(pos.below(2)))
+                            suspended.add(pos);
+                    }
+                }
+            });
+            MountainDebugData.surfaceRoad(DEBUG, "surface-boardwalk", level.getSeed(), original,
+                    Stream.of(descent, westFlat, eastDescent).flatMap(guide -> guide.points().stream()).distinct().toList(), roads);
+            Set<BlockPos> connected = reachableTreads(roads, start);
+            helper.assertTrue(connected.contains(foot) && connected.contains(end),
+                    "Boardwalk disconnected. eastFirst=" + eastFirst + ", paved=" + roads.size() + ", connected=" + connected.size()
+                            + ", start=" + roads.contains(start) + ", foot=" + connected.contains(foot) + ", end=" + connected.contains(end));
+            helper.assertTrue(suspended.stream().anyMatch(p -> connected.contains(p) && p.getX() < x0 + 10)
+                            && suspended.stream().anyMatch(p -> connected.contains(p) && p.getX() == x0 + 16),
+                    "The cliff and the chunk seam both need an open wooden deck");
+            helper.assertTrue(suspended.stream().anyMatch(p -> p.getX() < x0 + 12 && connected.contains(p)
+                            && connected.contains(p.east()) && connected.contains(p.south()) && connected.contains(p.east().south())),
+                    "The outer bend needs a level platform with room to turn");
+        }
+        helper.succeed();
+    }
+
+    public static void surfaceCorner(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos northwest = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        int x = northwest.getMaxBlockX(), z = northwest.getMaxBlockZ(), y = level.getMaxY() - 40;
+        BlockPos corner = new BlockPos(x, y, z);
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MountainTopology.Grade grade = MountainTopology.Grade.TRAIL;
+        BlockPos east = corner.east(), south = corner.south(), start = east.east(5), end = south.south(5);
+        List<BlockPos> sockets = List.of(start, corner, end);
+        List<MountainSurfaceRoad.Guide> guides = List.of(
+                new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 6).mapToObj(start::west).toList(), grade, true, false),
+                new MountainSurfaceRoad.Guide(List.of(east, corner, south), grade, false, false),
+                new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 6).mapToObj(corner::south).toList(), grade, false, true));
+        List<MountainSurfaceRoad> roads = new ArrayList<>();
+        for (int i = 0; i < sockets.size(); i++) {
+            ChunkPos chunk = ChunkPos.containing(sockets.get(i));
+            BoundingBox bounds = new BoundingBox(chunk.getMinBlockX(), y - 8, chunk.getMinBlockZ(), chunk.getMaxBlockX(), y + 5, chunk.getMaxBlockZ());
+            roads.add(new MountainSurfaceRoad(chunk, bounds, List.of(guides.get(i)), 192, materials));
+        }
+        PiecesContainer pieces = new PiecesContainer(new ArrayList<>(roads));
+        for (List<MountainSurfaceRoad> order : List.of(roads, roads.reversed())) {
+            for (int dx = -15; dx <= 16; dx++)
+                for (int dz = -15; dz <= 16; dz++) {
+                    int height = dx <= 0 && dz <= 0 ? y - 4 : y;
+                    for (int by = y - 8; by <= y + 5; by++)
+                        level.setBlock(corner.offset(dx, by - y, dz), (by <= height ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+                }
+            for (MountainSurfaceRoad road : order)
+                MountainSurfaceRoad.finish(level, road.getBoundingBox(), ChunkPos.containing(road.getBoundingBox().getCenter()), pieces);
+            helper.assertTrue(level.getBlockState(corner).is(materials.bridge().value().block())
+                            && Stream.of(corner, corner.west(), corner.north(), corner.west().north()).anyMatch(p -> level.isEmptyBlock(p.below(2))),
+                    "A one-cell corner guide must pave its suspended tread and leave open space under it: "
+                            + level.getBlockState(corner));
+            Set<BlockPos> treads = new HashSet<>();
+            for (int n = 0; n <= 6; n++)
+                for (BlockPos pos : List.of(corner.east(n), corner.south(n)))
+                    if (!level.isEmptyBlock(pos) && !level.getBlockState(pos).is(Blocks.ORANGE_TERRACOTTA))
+                        treads.add(pos);
+            helper.assertTrue(reachableTreads(treads, start).contains(end), "Perpendicular seams must reach the same corner tread");
+        }
+        helper.succeed();
+    }
+
+    public static void valleyBridge(GameTestHelper helper) {
+        // A valley across two chunk seams. All grades keep their direct bridge over the dip.
+        for (MountainTopology.Grade grade : MountainTopology.Grade.values()) {
+            List<MountainRoutes.Point> path = new ArrayList<>();
+            for (int x = 0; x <= 40; x++) {
+                int y = 100 - Math.min(10, Math.min(x, 40 - x));
+                path.add(new MountainRoutes.Point(new BlockPos(x, y + 1, 0), MountainRoutes.Layer.GROUND, grade));
+            }
+            MountainTopology.Edge edge = new MountainTopology.Edge(null, null, grade, null);
+            MountainRoutes.Route route = new MountainRoutes.Route(edge, path, 0);
+            Long2IntFunction ground = column -> {
+                int x = ChunkPos.unpack(column).x();
+                return 100 - Math.max(0, Math.min(10, Math.min(x, 40 - x)));
+            };
+            LongOpenHashSet empty = new LongOpenHashSet();
+            MountainRoutes.Route bridged = MountainValleyBridges.promote(List.of(route), empty, ground).getFirst();
+            helper.assertTrue(bridged.path().getFirst().equals(path.getFirst()) && bridged.path().getLast().equals(path.getLast())
+                    && MountainRoutes.straightBridges(bridged.path()), "A valley bridge must stay straight and keep both approaches");
+            helper.assertTrue(bridged.path().stream().anyMatch(p -> p.pos().getX() == 20 && p.pos().getY() >= 99
+                    && p.layer() == MountainRoutes.Layer.BRIDGE), "A " + grade + " route must bridge the valley, not descend and climb back");
+            MountainRoutes.Route levelGuide = new MountainRoutes.Route(edge, path.stream().map(p -> new MountainRoutes.Point(
+                    p.pos().atY(101), MountainRoutes.Layer.GROUND, grade)).toList(), 0);
+            MountainRoutes.Route crossing = MountainValleyBridges.promote(List.of(levelGuide), empty, ground).getFirst();
+            helper.assertTrue(crossing.path().get(20).layer() == MountainRoutes.Layer.BRIDGE,
+                    "A level " + grade + " guide must still span the valley in the underlying terrain");
+            helper.assertTrue(MountainValleyBridges.promote(List.of(levelGuide), empty, _ -> 100).getFirst() == levelGuide,
+                    "A level guide over solid ground must remain on the ground");
+            empty.add(ChunkPos.pack(20, 0));
+            helper.assertTrue(MountainValleyBridges.promote(List.of(route), empty, ground).getFirst() == route,
+                    "A bridge must not be compiled across a reserved building footprint");
+        }
+        diagonalValleyCrossing(helper);
+        deepValleyCrossing(helper);
+        helper.succeed();
+    }
+
+    private static void diagonalValleyCrossing(GameTestHelper helper) {
+        MountainTopology.Grade grade = MountainTopology.Grade.MAIN;
+        MountainTopology.Edge edge = new MountainTopology.Edge(null, null, grade, null);
+        List<MountainRoutes.Point> path = new ArrayList<>();
+        for (int i = 0; i <= 120; i++) {
+            BlockPos pos = new BlockPos(Math.min(i, 80), 181, Math.max(0, i - 80));
+            MountainRoutes.Layer layer = i >= 45 && i <= 55 ? MountainRoutes.Layer.BRIDGE : MountainRoutes.Layer.GROUND;
+            path.add(new MountainRoutes.Point(pos, layer, grade));
+        }
+        MountainRoutes.Route route = new MountainRoutes.Route(edge, path, 0);
+        Long2IntFunction terrain = key -> {
+            int x = ChunkPos.unpack(key).x();
+            return x <= 0 || x >= 80 ? 180 : 84;
+        };
+        MountainRoutes.Route result = MountainValleyBridges.promote(List.of(route), new LongOpenHashSet(), terrain).getFirst();
+        helper.assertTrue(result.path().size() == 121 && result.path().getFirst().equals(path.getFirst())
+                        && result.path().getLast().equals(path.getLast()) && MountainRoutes.straightBridges(result.path())
+                        && result.path().subList(1, 120).stream().allMatch(p -> p.layer() == MountainRoutes.Layer.BRIDGE)
+                        && result.path().get(60).pos().equals(new BlockPos(40, 181, 20)),
+                "A deep diagonal crossing must replace the jog and short deck with one bank-to-bank span");
+        ArrayList<MountainRoutes.Point> sloping = new ArrayList<>();
+        for (int i = 0; i <= 120; i++) {
+            MountainRoutes.Point p = path.get(i);
+            sloping.add(new MountainRoutes.Point(p.pos().atY(181 - i / 4), p.layer(), grade));
+        }
+        MountainRoutes.Route bent = new MountainRoutes.Route(edge, sloping, 0);
+        List<MountainRoutes.Point> straight = MountainValleyBridges.promote(List.of(bent), new LongOpenHashSet(), key -> {
+            int x = ChunkPos.unpack(key).x();
+            if (x <= 0) return 180;
+            if (x >= 80) return 150;
+            return x < 7 ? 179 - x / 2 : 84;
+        }).getFirst().path();
+        for (int i = 1; i < 120; i++) {
+            MountainRoutes.Point p = straight.get(i);
+            helper.assertTrue(p.layer() == MountainRoutes.Layer.BRIDGE && Math.abs(p.pos().getX() - 2 * p.pos().getZ()) <= 1
+                            && p.pos().getY() == 181 - (i + 1) / 4,
+                    "Bridge changed axis or grade between banks at " + p.pos());
+        }
+    }
+
+    private static void deepValleyCrossing(GameTestHelper helper) {
+        helper.assertTrue(deepValleyCrossing(helper, true).equals(deepValleyCrossing(helper, false)),
+                "Bridge deck, supports or rails depend on chunk order");
+        diagonalSpanRails(helper, 5, 1);
+        diagonalSpanRails(helper, 29, 2);
+    }
+
+    public static void surfaceDeepGap(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos middle = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        int y = level.getMaxY() - 25;
+        BlockPos west = new BlockPos(middle.getMinBlockX(), y, middle.getMinBlockZ() + 4);
+        BlockPos east = west.offset(15, 4, 7);
+        MountainTopology.Grade grade = MountainTopology.Grade.BRANCH;
+        MountainSurfaceRoad.Span span = new MountainSurfaceRoad.Span(west, east);
+        List<BlockPos> line = span.points();
+        List<BlockPos> through = new ArrayList<>(line);
+        through.addFirst(west.west());
+        through.addLast(east.east());
+        List<MountainSurfaceRoad.Guide> guides = List.of(
+                new MountainSurfaceRoad.Guide(List.of(west.west(4), west.west(3), west.west(2), west.west(), west), grade, true, false),
+                new MountainSurfaceRoad.Guide(through, grade, false, false),
+                new MountainSurfaceRoad.Guide(List.of(east, east.east(), east.east(2), east.east(3), east.east(4)), grade, false, true));
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        List<MountainSurfaceRoad> roads = new ArrayList<>();
+        for (int i = 0; i < guides.size(); i++) {
+            ChunkPos chunk = new ChunkPos(middle.x() + i - 1, middle.z());
+            BoundingBox bounds = new BoundingBox(chunk.getMinBlockX(), y - 49, chunk.getMinBlockZ(),
+                    chunk.getMaxBlockX(), y + 9, chunk.getMaxBlockZ());
+            roads.add(new MountainSurfaceRoad(chunk, bounds, List.of(guides.get(i)), 300, materials));
+        }
+        PiecesContainer pieces = new PiecesContainer(new ArrayList<>(roads));
+        for (List<MountainSurfaceRoad> order : List.of(roads, roads.reversed())) {
+            for (int dx = -16; dx < 32; dx++)
+                for (int dz = -4; dz < 12; dz++) {
+                    int floor = dx <= 0 ? y : dx >= 15 ? y + 4 : y - 43;
+                    for (int by = y - 44; by <= y + 8; by++)
+                        level.setBlock(west.offset(dx, by - y, dz), (by <= floor ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+                }
+            for (MountainSurfaceRoad road : order)
+                MountainSurfaceRoad.finish(level, road.getBoundingBox(), ChunkPos.containing(road.getBoundingBox().getCenter()), pieces);
+            int openBelow = 0;
+            for (BlockPos tread : line.subList(1, line.size() - 1)) {
+                BlockState state = level.getBlockState(tread);
+                helper.assertTrue(state.is(materials.bridge().value().block()) || state.is(materials.bridge().value().slab()),
+                        "Deep valley is missing its straight bridge tread at " + tread + ": " + state);
+                for (int dy = 1; dy <= 3; dy++)
+                    helper.assertTrue(level.isEmptyBlock(tread.above(dy)), "Bridge clearance at " + tread);
+                if (level.isEmptyBlock(tread.below(3))) openBelow++;
+            }
+            helper.assertTrue(openBelow > 3 * line.size() / 4, "Only the bridge piers should occupy the valley beneath the deck");
+            for (BlockPos bank : List.of(west.west(), west, east, east.east())) {
+                helper.assertTrue(level.getBlockState(bank).is(materials.road().value().block())
+                        || level.getBlockState(bank).is(materials.bridge().value().block()), "Disconnected seam at " + bank);
+                helper.assertTrue(level.isEmptyBlock(bank.above()), "Blocked seam at " + bank);
+            }
+        }
+        helper.succeed();
+    }
+
+    public static void surfaceBridgeJunction(GameTestHelper helper) {
+        for (boolean obstructed : List.of(false, true))
+            helper.assertTrue(bridgeJunction(helper, false, obstructed).equals(bridgeJunction(helper, true, obstructed)),
+                    "The bridge junction changed with chunk order");
+        helper.succeed();
+    }
+
+    private static List<BlockState> bridgeJunction(GameTestHelper helper, boolean reverse, boolean obstructed) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos west = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        ChunkPos east = new ChunkPos(west.x() + 1, west.z());
+        int x = west.getMinBlockX(), z = west.getMinBlockZ(), y = level.getMaxY() - 16;
+        for (int dx = 1; dx < 25; dx++)
+            for (int dz = 0; dz < 14; dz++)
+                for (int dy = -8; dy <= 5; dy++)
+                    level.setBlock(new BlockPos(x + dx, y + dy, z + dz),
+                            (dy == -8 ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MaterialSet bridge = materials.bridge().value();
+        MountainTopology.Grade grade = MountainTopology.Grade.BRANCH;
+        BlockPos westBank = new BlockPos(x + 15, y, z + 8), turn = westBank.east();
+        MountainSurfaceRoad.Span straight = new MountainSurfaceRoad.Span(westBank.west(11), westBank);
+        MountainSurfaceRoad.Span north = new MountainSurfaceRoad.Span(turn, turn.north(6));
+        MountainSurfaceRoad.Guide spur = new MountainSurfaceRoad.Guide(IntStream.rangeClosed(0, 5).mapToObj(turn::east).toList(),
+                MountainTopology.Grade.TRAIL, true, true);
+        BlockPos far = turn.east(5), corner = turn.south(), lower = corner.below(4);
+        BlockState stone = materials.road().value().block().defaultBlockState();
+        level.setBlock(far, stone, 2);
+        level.setBlock(westBank, stone, 2);
+        level.setBlock(turn, stone, 2);
+        if (obstructed) level.setBlock(corner.above(2), Blocks.ORANGE_TERRACOTTA.defaultBlockState(), 2);
+        level.setBlock(lower, stone, 2);
+        StructurePieceSerializationContext codec = StructurePieceSerializationContext.fromLevel(level);
+        List<MountainWorks.Run> fixedRuns = Stream.of(westBank, turn, lower).map(p -> new MountainWorks.Run(p.getX(), p.getZ(),
+                p.getY(), p.getY(), MountainWorks.Material.PAVING, stone)).toList();
+        CompoundTag fixedRoad = new MountainWorksPiece(fixedRuns).createTag(codec);
+        fixedRoad.putBoolean("road", true);
+        List<StructurePiece> pieces = new ArrayList<>();
+        pieces.add(new MountainWorksPiece(fixedRoad));
+        List<MountainSurfaceRoad> roads = new ArrayList<>();
+        for (ChunkPos chunk : List.of(west, east)) {
+            List<MountainSurfaceRoad.Guide> guides = new ArrayList<>();
+            for (MountainSurfaceRoad.Span span : List.of(straight, north)) {
+                MountainSurfaceRoad.Guide slice = span.slices(grade).get(chunk);
+                if (slice != null) guides.add(slice);
+            }
+            if (chunk.equals(east)) guides.add(spur);
+            BoundingBox bounds = new BoundingBox(chunk.getMinBlockX(), y - 8, z, chunk.getMaxBlockX(), y + 5, z + 15);
+            roads.add(new MountainSurfaceRoad(new MountainSurfaceRoad(chunk, bounds, guides, 256, materials).createTag(codec)));
+        }
+        pieces.addAll(roads);
+        PiecesContainer container = new PiecesContainer(pieces);
+        for (MountainSurfaceRoad road : reverse ? roads.reversed() : roads)
+            MountainSurfaceRoad.finish(level, road.getBoundingBox(), ChunkPos.containing(road.getBoundingBox().getCenter()), container);
+
+        List<BlockPos> landing = new ArrayList<>(List.of(westBank, westBank.south(), turn, corner.east(), turn.north(), turn.north().east()));
+        if (!obstructed) landing.add(corner);
+        for (BlockPos p : landing)
+            helper.assertTrue(level.getBlockState(p).is(bridge.block())
+                            && IntStream.rangeClosed(1, 3).allMatch(dy -> level.isEmptyBlock(p.above(dy))),
+                    "Missing flat, open bridge junction tread at " + p + ": " + level.getBlockState(p));
+        if (obstructed)
+            helper.assertTrue(level.getBlockState(corner.above(2)).is(Blocks.ORANGE_TERRACOTTA) && level.isEmptyBlock(corner),
+                    "The bridge apron must leave the obstructing rock intact");
+        for (int i = 1; i < 5; i++) {
+            BlockPos p = turn.east(i);
+            helper.assertTrue(level.getBlockState(p).is(bridge.block()) && level.isEmptyBlock(p.above()),
+                    "Side path could not start at the newly paved bridge socket at " + p);
+        }
+        if (!obstructed)
+            for (BlockPos p : List.of(westBank.south(2), turn.south(2)))
+                helper.assertTrue(level.getBlockState(p.above()).is(bridge.fence()), "Open cliff edge at the junction: " + p);
+        helper.assertTrue(level.getBlockState(lower).equals(stone)
+                        && IntStream.rangeClosed(1, 3).allMatch(dy -> level.isEmptyBlock(lower.above(dy))),
+                "The bridge junction took clearance from the lower crossing");
+
+        List<BlockState> snapshot = new ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(westBank.offset(-3, -7, -3), turn.offset(5, 3, 3)))
+            snapshot.add(level.getBlockState(p));
+        return snapshot;
+    }
+
+    private static void diagonalSpanRails(GameTestHelper helper, int dz, int radius) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos corner = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        int x = corner.getMinBlockX(), z = corner.getMinBlockZ(), y = level.getMaxY() - 24;
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MaterialSet bridge = materials.bridge().value();
+        MountainSurfaceRoad.Span span = new MountainSurfaceRoad.Span(new BlockPos(x + 1, y, z + 16), new BlockPos(x + 30, y + 4, z + 16 + dz));
+        Map<ChunkPos, MountainSurfaceRoad.Guide> slices = span.slices(MountainTopology.Grade.BRANCH);
+        helper.assertTrue(span.halfWidth(MountainTopology.Grade.MAIN) == radius + 1,
+                "A diagonal main span must widen its dominant-axis raster to preserve five-block clear width");
+        helper.assertTrue(slices.containsKey(corner) && span.points().stream().noneMatch(p -> ChunkPos.containing(p).equals(corner)),
+                "The north-west chunk should contain the edge but not the center of the bridge");
+        helper.assertTrue(slices.values().stream().noneMatch(guide -> guide.points().isEmpty()),
+                "Every chunk touched by the deck, rails, or bank landing must receive a non-empty slice");
+        Map<ChunkPos, MountainSurfaceRoad.Guide> mainSlices = span.slices(MountainTopology.Grade.MAIN);
+        int railOffset = span.halfWidth(MountainTopology.Grade.MAIN) + 1;
+        helper.assertTrue(railOffset == radius + 2 && span.points().subList(1, span.points().size() - 1).stream()
+                        .allMatch(center -> mainSlices.containsKey(ChunkPos.containing(center.relative(Direction.SOUTH, railOffset)))),
+                "Diagonal main span slices must include chunks touched only by the corrected outer rail");
+        List<MountainSurfaceRoad> pieces = new ArrayList<>();
+        StructurePieceSerializationContext codec = StructurePieceSerializationContext.fromLevel(level);
+        slices.forEach((chunk, guide) -> {
+            BoundingBox bounds = new BoundingBox(chunk.getMinBlockX(), y - 10, chunk.getMinBlockZ(),
+                    chunk.getMaxBlockX(), y + 10, chunk.getMaxBlockZ());
+            for (BlockPos p : BlockPos.betweenClosed(bounds.minX(), y - 10, bounds.minZ(), bounds.maxX(), y + 10, bounds.maxZ()))
+                level.setBlock(p, (p.getY() == y - 10 ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+            pieces.add(new MountainSurfaceRoad(new MountainSurfaceRoad(chunk, bounds, List.of(guide), 384, materials).createTag(codec)));
+        });
+        PiecesContainer container = new PiecesContainer(new ArrayList<>(pieces));
+        for (MountainSurfaceRoad piece : pieces.reversed())
+            MountainSurfaceRoad.finish(level, piece.getBoundingBox(), ChunkPos.containing(piece.getBoundingBox().getCenter()), container);
+        List<BlockPos> line = span.points();
+        for (int i = 1; i + 1 < line.size(); i++) {
+            BlockPos center = line.get(i);
+            BlockState tread = level.getBlockState(center);
+            helper.assertTrue((tread.is(bridge.block()) || tread.is(bridge.slab())) && level.isEmptyBlock(center.above()),
+                    "Diagonal span lost its walking lane at " + center);
+            for (int sign : new int[]{-1, 1}) {
+                BlockPos edge = center.offset(0, 0, sign * radius);
+                // A diagonal can visit the same x twice. The outermost tread owns the railing.
+                for (BlockPos other : line)
+                    if (other.getX() == center.getX() && (other.getZ() - center.getZ()) * sign > 0)
+                        edge = other.offset(0, 0, sign * radius);
+                BlockState shoulder = level.getBlockState(edge);
+                helper.assertTrue((shoulder.is(bridge.block()) || shoulder.is(bridge.slab())) && level.isEmptyBlock(edge.above()),
+                        "Diagonal span lost its outer walking lane at " + edge);
+                BlockPos rail = edge.offset(0, 1, sign);
+                if (edge.getX() == line.getFirst().getX() || edge.getX() == line.getLast().getX()) continue;
+                BlockState state = level.getBlockState(rail);
+                helper.assertTrue(state.is(bridge.fence()) && level.getBlockState(rail.below()).is(bridge.block()),
+                        "Diagonal span lost its rail or footing at " + rail + ": " + state);
+                for (Direction side : Direction.Plane.HORIZONTAL)
+                    if (level.getBlockState(rail.relative(side)).is(bridge.fence()))
+                        helper.assertTrue(state.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side)), "Disconnected rail at " + rail);
+            }
+        }
+    }
+
+    private static List<BlockState> deepValleyCrossing(GameTestHelper helper, boolean reverse) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos west = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        ChunkPos east = new ChunkPos(west.x() + 1, west.z());
+        int x = west.getMinBlockX(), z = west.getMinBlockZ(), y = level.getMaxY() - 12;
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MaterialSet bridge = materials.bridge().value();
+        for (int dx = 0; dx < 32; dx++)
+            for (int dz = 0; dz < 16; dz++) {
+                int ground = dx <= 1 ? y : dx >= 30 ? y - 4 : y - 54;
+                // A shallow shelf beside the bridge should not make one chunk drop its rail.
+                if (dx >= 8 && dx <= 24 && dz == 10) ground = y - 4;
+                for (int by = y - 55; by <= y + 5; by++)
+                    level.setBlock(new BlockPos(x + dx, by, z + dz), (by <= ground ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+            }
+        MountainSurfaceRoad.Span span = MountainSurfaceRoad.Span.plan(List.of(new BlockPos(x + 1, y, z + 8), new BlockPos(x + 30, y - 4, z + 8)), _ -> y - 54);
+        helper.assertTrue(span != null, "Missing bank-to-bank plan");
+        StructurePieceSerializationContext codec = StructurePieceSerializationContext.fromLevel(level);
+        BlockPos landing = span.points().get(10), nose = landing.north(3).below(2);
+        MountainSurfaceRoad.Guide approach = new MountainSurfaceRoad.Guide(List.of(nose, nose.south().above(), landing.north(), landing),
+                MountainTopology.Grade.TRAIL, true, true);
+        List<MountainSurfaceRoad> pieces = new ArrayList<>();
+        for (ChunkPos chunk : List.of(west, east)) {
+            BoundingBox bounds = new BoundingBox(chunk.getMinBlockX(), y - 55, z, chunk.getMaxBlockX(), y + 5, z + 15);
+            List<BlockPos> points = span.points().subList(chunk.equals(west) ? 0 : 14, chunk.equals(west) ? 16 : 30);
+            MountainSurfaceRoad.Guide guide = new MountainSurfaceRoad.Guide(points, MountainTopology.Grade.BRANCH, chunk.equals(west), chunk.equals(east), span);
+            pieces.add(new MountainSurfaceRoad(new MountainSurfaceRoad(chunk, bounds,
+                    chunk.equals(west) ? List.of(guide, approach) : List.of(guide), 256, materials).createTag(codec)));
+        }
+        // The bridge's south shoulder passes the top of a separate stone staircase.
+        BlockPos stair = new BlockPos(x + 15, y - 3, z + 9);
+        BlockState stairState = Blocks.STONE_BRICK_STAIRS.defaultBlockState().setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH);
+        level.setBlock(stair, stairState, 2);
+        BlockState approachStair = stairState.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.SOUTH);
+        List<MountainWorks.Run> stairRuns = new ArrayList<>();
+        stairRuns.add(new MountainWorks.Run(stair.getX(), stair.getZ(), stair.getY(), stair.getY(), MountainWorks.Material.PATH, stairState));
+        for (BlockPos p : List.of(nose, nose.east())) {
+            level.setBlock(p, approachStair, 2);
+            stairRuns.add(new MountainWorks.Run(p.getX(), p.getZ(), p.getY(), p.getY(), MountainWorks.Material.PATH, approachStair));
+        }
+        CompoundTag stairs = new MountainWorksPiece(stairRuns).createTag(codec);
+        stairs.putBoolean("road", true);
+        List<StructurePiece> withStairs = new ArrayList<>(pieces);
+        withStairs.add(new MountainWorksPiece(stairs));
+        PiecesContainer container = new PiecesContainer(withStairs);
+        for (MountainSurfaceRoad piece : reverse ? pieces.reversed() : pieces)
+            MountainSurfaceRoad.finish(level, piece.getBoundingBox(), ChunkPos.containing(piece.getBoundingBox().getCenter()), container);
+        helper.assertTrue(level.getBlockState(stair).equals(stairState)
+                        && IntStream.rangeClosed(1, 3).allMatch(dy -> level.isEmptyBlock(stair.above(dy))),
+                "Bridge shoulder or support blocked a fixed stair at " + stair);
+        for (BlockPos p : List.of(nose.south().above(), landing.north()))
+            for (BlockPos tread : List.of(p, p.east()))
+                helper.assertTrue(level.getBlockState(tread).equals(approachStair)
+                                && IntStream.rangeClosed(1, 3).allMatch(dy -> level.isEmptyBlock(tread.above(dy))),
+                        "Fixed stair must meet the bridge with an open two-block-wide landing at " + tread);
+        for (int seamX : new int[]{x + 15, x + 16}) {
+            int deckY = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, seamX, z + 8) - 1;
+            Direction towardSeam = seamX == x + 15 ? Direction.EAST : Direction.WEST;
+            for (int offset : new int[]{-2, 2}) {
+                BlockPos rail = new BlockPos(seamX, deckY + 1, z + 8 + offset);
+                BlockState state = level.getBlockState(rail);
+                helper.assertTrue(state.is(bridge.fence())
+                                && state.getValue(PipeBlock.PROPERTY_BY_DIRECTION.get(towardSeam)),
+                        "A shared span rail must continue across the chunk seam at " + rail + ": " + state);
+            }
+        }
+        int previous = 2 * (y + 1);
+        int piers = 0;
+        for (int i = 1; i <= 30; i++) {
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + i, z + 8) - 1;
+            BlockPos pos = new BlockPos(x + i, top, z + 8);
+            BlockState state = level.getBlockState(pos);
+            int height = 2 * (top + 1) - (state.is(bridge.slab()) || state.is(materials.road().value().slab()) ? 1 : 0);
+            helper.assertTrue(Math.abs(previous - height) <= 1 && level.isEmptyBlock(pos.above()) && level.isEmptyBlock(pos.above(2)),
+                    "A deep crossing must stay walkable across the chunk boundary at " + pos + ": " + state);
+            if (i > 1 && i < 30) {
+                helper.assertTrue(state.is(bridge.block()) || state.is(bridge.slab()), "Missing deck at " + pos);
+                for (BlockPos edge : List.of(pos.north(2), pos.south(2))) {
+                    if (edge.getZ() == z + 6 && (i == 11 || i == 12)) continue; // Stair landing is open.
+                    helper.assertTrue(level.getBlockState(edge).is(bridge.block()) && level.getBlockState(edge.above()).is(bridge.fence()),
+                            "Missing outer rail or its footing at " + edge);
+                }
+                if (level.getBlockState(pos.below()).is(bridge.pillar())) {
+                    piers++;
+                    for (int by = top - 1; by > y - 54; by--)
+                        helper.assertTrue(level.getBlockState(pos.atY(by)).is(bridge.pillar()), "Incomplete pier at " + pos.atY(by));
+                } else helper.assertTrue(level.isEmptyBlock(pos.below(3)), "Filled embankment at " + pos);
+            }
+            previous = height;
+        }
+        helper.assertTrue(piers >= 2 && piers <= 6, "Expected spaced, grounded supports, got " + piers);
+        return BlockPos.betweenClosedStream(new BlockPos(x + 1, y - 54, z + 6), new BlockPos(x + 30, y + 2, z + 10))
+                .map(level::getBlockState).toList();
+    }
+
+    public static void surfaceHalfGrade(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        int x = chunk.getMinBlockX(), z = chunk.getMinBlockZ(), y = level.getMaxY() - 40;
+        BoundingBox bounds = new BoundingBox(x, y - 3, z, x + 15, y + 14, z + 15);
+        for (int dx = 0; dx < 16; dx++)
+            for (int dz = 0; dz < 16; dz++) {
+                int height = y + (dx <= 3 ? 8 : 0);
+                for (int by = y - 3; by <= y + 14; by++)
+                    level.setBlock(new BlockPos(x + dx, by, z + dz), (by <= height ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+            }
+        BlockPos upper = new BlockPos(x + 3, y + 8, z + 7), lower = new BlockPos(x + 8, y, z + 7);
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MountainSurfaceRoad.Guide guide = new MountainSurfaceRoad.Guide(List.of(upper, upper.east(), lower), MountainTopology.Grade.TRAIL, true, true);
+        MountainSurfaceRoad road = new MountainSurfaceRoad(chunk, bounds, List.of(guide), 420, materials);
+        MountainSurfaceRoad.finish(level, bounds, chunk, new PiecesContainer(List.of(road)));
+        Map<BlockPos, Integer> painted = new HashMap<>(), original = new HashMap<>();
+        for (int dx = 0; dx < 16; dx++)
+            for (int dz = 0; dz < 16; dz++) {
+                original.put(new BlockPos(x + dx, 0, z + dz), y + (dx <= 3 ? 8 : 0));
+                for (int by = y - 1; by <= y + 9; by++) {
+                    BlockPos pos = new BlockPos(x + dx, by, z + dz);
+                    BlockState state = level.getBlockState(pos);
+                    if (!state.is(materials.road().value().block()) && !state.is(Blocks.COBBLESTONE)
+                            && !state.is(materials.road().value().slab()) && !state.is(materials.bridge().value().block())
+                            && !state.is(materials.bridge().value().slab())) continue;
+                    if (!level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()) continue;
+                    painted.put(pos, by * 2 + (state.hasProperty(BlockStateProperties.SLAB_TYPE) ? 1 : 2));
+                }
+            }
+        MountainDebugData.surfaceRoad(DEBUG, "surface-half-grade", level.getSeed(), original, guide.points(), painted.keySet());
+        Set<BlockPos> visited = new HashSet<>();
+        ArrayDeque<BlockPos> open = new ArrayDeque<>();
+        if (painted.containsKey(upper)) open.add(upper);
+        while (!open.isEmpty()) {
+            BlockPos pos = open.removeFirst();
+            if (!visited.add(pos)) continue;
+            for (Direction side : Direction.Plane.HORIZONTAL)
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos next = pos.relative(side).above(dy);
+                    Integer nextHeight = painted.get(next);
+                    if (nextHeight != null && Math.abs(nextHeight - painted.get(pos)) <= 1 && !visited.contains(next))
+                        open.add(next);
+                }
+        }
+        helper.assertTrue(visited.contains(lower), "The narrow cliff road must connect on real half steps (grade at most 1:2), paved="
+                + painted.size() + ", connected=" + visited.size());
+        helper.assertTrue(visited.stream().anyMatch(p -> Math.abs(p.getZ() - upper.getZ()) >= 4),
+                "The narrow cliff road must traverse sideways rather than climb straight up the face");
+        helper.succeed();
+    }
+
+    public static void surfaceFoldLandings(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        int x = chunk.getMinBlockX(), z = chunk.getMinBlockZ(), y = level.getMaxY() - 40;
+        BoundingBox bounds = new BoundingBox(x, y - 3, z, x + 15, y + 14, z + 15);
+        BlockPos upper = new BlockPos(x + 7, y + 9, z + 4), lower = new BlockPos(x + 7, y, z + 12);
+        for (int dx = 0; dx < 16; dx++)
+            for (int dz = 0; dz < 16; dz++) {
+                int height = y + (dz <= 3 || dx == 7 && dz == 4 ? 9 : 0);
+                for (int by = y - 3; by <= y + 14; by++)
+                    level.setBlock(new BlockPos(x + dx, by, z + dz), (by <= height ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+            }
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MaterialSet bridge = materials.bridge().value();
+        MountainSurfaceRoad.Guide guide = new MountainSurfaceRoad.Guide(List.of(upper, upper.south().atY(y), lower), MountainTopology.Grade.TRAIL, true, true);
+        MountainSurfaceRoad road = new MountainSurfaceRoad(chunk, bounds, List.of(guide), 420, materials);
+        MountainSurfaceRoad.finish(level, bounds, chunk, new PiecesContainer(List.of(road)));
+
+        Map<BlockPos, Integer> deck = new HashMap<>();
+        Map<BlockPos, Integer> deckColumns = new HashMap<>();
+        for (BlockPos pos : BlockPos.betweenClosed(new BlockPos(x, y, z + 4), new BlockPos(x + 15, y + 9, z + 12))) {
+            BlockState state = level.getBlockState(pos);
+            helper.assertTrue(!state.is(bridge.stairs()) && !state.is(materials.road().value().stairs()), "Cliff walk uses stairs at " + pos);
+            if (!(state.is(bridge.block()) || state.is(bridge.slab()))) continue;
+            int height = 2 * pos.getY() + (state.is(bridge.slab()) ? 1 : 2);
+            deckColumns.put(pos.atY(0), height);
+            if (level.isEmptyBlock(pos.above())) deck.put(pos.immutable(), height);
+        }
+        boolean flatLanding = false;
+        for (Map.Entry<BlockPos, Integer> cell : deckColumns.entrySet()) {
+            BlockPos origin = cell.getKey();
+            for (int backX = 0; backX < 3 && !flatLanding; backX++)
+                for (int backZ = 0; backZ < 3 && !flatLanding; backZ++) {
+                    int startX = origin.getX() - backX, startZ = origin.getZ() - backZ;
+                    int height = cell.getValue();
+                    flatLanding = true;
+                    for (int dx = 0; dx < 3 && flatLanding; dx++)
+                        for (int dz = 0; dz < 3; dz++)
+                            if (!Objects.equals(deckColumns.get(new BlockPos(startX + dx, 0, startZ + dz)), height)) {
+                                flatLanding = false;
+                                break;
+                            }
+                }
+            if (flatLanding) break;
+        }
+        helper.assertTrue(flatLanding, "Every switchback needs a 3x3 landing at one level");
+        // Every traversable descent step must move along the face (X). Only level
+        // steps may advance downhill (Z). Test the actual treads and rail clearance.
+        Map<BlockPos, BlockPos> previous = new HashMap<>();
+        List<BlockPos> open = new ArrayList<>();
+        helper.assertTrue(deck.containsKey(upper) && deck.containsKey(lower), "The wooden deck must meet both sockets");
+        open.add(upper);
+        previous.put(upper, upper);
+        for (int i = 0; i < open.size() && !previous.containsKey(lower); i++) {
+            BlockPos pos = open.get(i);
+            for (Direction side : Direction.Plane.HORIZONTAL)
+                for (int dy = -1; dy <= 0; dy++) {
+                    BlockPos next = pos.relative(side).above(dy);
+                    Integer height = deck.get(next);
+                    if (height == null || previous.containsKey(next)) continue;
+                    int drop = deck.get(pos) - height;
+                    if (drop < 0 || drop > 1 || side.getAxis() == Direction.Axis.Z && drop != 0) continue;
+                    previous.put(next, pos);
+                    open.add(next);
+                }
+        }
+        helper.assertTrue(previous.containsKey(lower), "The upper road must reach the foot via half steps and level returns");
+        boolean left = false, right = false, leftGuard = false, rightGuard = false;
+        for (BlockPos at = lower; !at.equals(upper); at = previous.get(at)) {
+            BlockPos from = previous.get(at);
+            if (at.getZ() == from.getZ() || at.getX() == x + 7) continue;
+            int outward = Integer.signum(at.getX() - upper.getX());
+            if (Objects.equals(deck.get(at), deck.get(at.offset(outward, 0, 0)))) {
+                left |= outward < 0;
+                right |= outward > 0;
+                for (int offset = 2; offset <= 4; offset++) {
+                    BlockPos edge = at.offset(outward * offset, 0, 0);
+                    if (level.getBlockState(edge).is(bridge.block()) && level.getBlockState(edge.above()).is(bridge.fence())) {
+                        leftGuard |= outward < 0;
+                        rightGuard |= outward > 0;
+                    }
+                }
+            }
+        }
+        helper.assertTrue(left && right, "Both sides of the hill must have an outward, level turn platform");
+        helper.assertTrue(leftGuard && rightGuard, "The outer edge of each return platform must have a fence on the deck");
+        helper.assertTrue(level.isEmptyBlock(upper.above()) && level.isEmptyBlock(lower.above()),
+                "The platforms must keep both road openings clear");
+        helper.succeed();
+    }
+
+    public static void surfaceFallbackLanding(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        int y = level.getMaxY() - 40;
+        BlockPos origin = new BlockPos(chunk.getMinBlockX(), y, chunk.getMinBlockZ());
+        BoundingBox bounds = BoundingBox.fromCorners(origin.below(4), origin.offset(15, 14, 15));
+        BlockPos upper = origin.offset(3, 6, 6), lower = origin.offset(4, 0, 7);
+        for (BlockPos block : BlockPos.betweenClosed(origin.below(4), origin.offset(15, 14, 15))) {
+            int z = block.getZ() - origin.getZ();
+            int x = block.getX() - origin.getX();
+            int top = z < 6 || z > 7 && (z != 8 || x < 9) ? y + 8 : block.getX() == upper.getX() && z == 6 ? upper.getY() : y;
+            level.setBlock(block, (block.getY() <= top ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+        }
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MaterialSet bridge = materials.bridge().value();
+        MountainSurfaceRoad.Guide guide = new MountainSurfaceRoad.Guide(List.of(upper, upper.south().atY(y), lower), MountainTopology.Grade.TRAIL, true, true);
+        MountainSurfaceRoad road = new MountainSurfaceRoad(chunk, bounds, List.of(guide), 240, materials);
+        MountainSurfaceRoad.finish(level, bounds, chunk, new PiecesContainer(List.of(road)));
+
+        Map<BlockPos, Integer> treads = new HashMap<>();
+        for (BlockPos block : BlockPos.betweenClosed(origin.offset(0, 0, 6), origin.offset(15, 6, 8))) {
+            BlockState state = level.getBlockState(block);
+            if (state.is(bridge.block()) || state.is(bridge.slab()) || state.is(Blocks.COBBLESTONE)
+                    || state.is(materials.road().value().slab())) {
+                if (IntStream.rangeClosed(1, 3).allMatch(dy -> level.isEmptyBlock(block.above(dy)))) {
+                    boolean half = state.hasProperty(BlockStateProperties.SLAB_TYPE)
+                            && state.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.BOTTOM;
+                    treads.put(block.immutable(), 2 * block.getY() + (half ? 1 : 2));
+                }
+            }
+        }
+        // The two sockets are diagonally adjacent, so the analytic fold cannot fit.
+        // Traverse one row, turn on four level treads behind the guard, and return on the other.
+        boolean platform = false;
+        for (Map.Entry<BlockPos, Integer> entry : treads.entrySet()) {
+            BlockPos at = entry.getKey();
+            int height = entry.getValue();
+            if (!Objects.equals(treads.get(at.south()), height) || !Objects.equals(treads.get(at.east()), height)
+                    || !Objects.equals(treads.get(at.east().south()), height)) continue;
+            for (Direction outward : List.of(Direction.EAST, Direction.SOUTH)) {
+                Direction across = outward == Direction.EAST ? Direction.SOUTH : Direction.EAST;
+                BlockPos edge = at.relative(outward, 2);
+                while (Objects.equals(treads.get(edge), height) && Objects.equals(treads.get(edge.relative(across)), height))
+                    edge = edge.relative(outward);
+                platform |= level.getBlockState(edge.above()).is(bridge.fence())
+                        && level.getBlockState(edge.above().relative(across)).is(bridge.fence());
+            }
+        }
+        helper.assertTrue(platform, "The fallback turn needs a two-by-two, level landing and a guard beyond its walking width");
+        Set<BlockPos> reachable = new HashSet<>();
+        ArrayDeque<BlockPos> open = new ArrayDeque<>();
+        helper.assertTrue(treads.containsKey(upper), "The landing must connect to the upper socket");
+        open.add(upper);
+        while (!open.isEmpty()) {
+            BlockPos at = open.removeFirst();
+            if (!reachable.add(at)) continue;
+            for (Direction side : Direction.Plane.HORIZONTAL)
+                for (int dy = -1; dy <= 0; dy++) {
+                    BlockPos next = at.relative(side).above(dy);
+                    Integer height = treads.get(next);
+                    if (height != null && treads.get(at) - height >= 0 && treads.get(at) - height <= 1) open.add(next);
+                }
+        }
+        helper.assertTrue(reachable.contains(lower), "Both sockets must be connected by half-steps through the landing");
+        helper.succeed();
+    }
+
+    public static void surfaceGradeDip(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ChunkPos chunk = ChunkPos.containing(helper.absolutePos(BlockPos.ZERO));
+        BlockPos origin = new BlockPos(chunk.getMinBlockX(), level.getMaxY() - 40, chunk.getMinBlockZ());
+        BoundingBox bounds = BoundingBox.fromCorners(origin.below(4), origin.offset(15, 14, 15));
+        int[] height = {4, 3, 2, 0, 1, 1, 0};
+        List<BlockPos> guide = new ArrayList<>();
+        for (int i = 0; i < height.length; i++) guide.add(origin.offset(4 + i, height[i], 7));
+        for (BlockPos block : BlockPos.betweenClosed(origin.below(4), origin.offset(15, 14, 15))) {
+            int x = block.getX() - origin.getX() - 4, z = block.getZ() - origin.getZ();
+            int top = x >= 0 && x < height.length && z >= 5 && z <= 9 ? height[x] : 10;
+            level.setBlock(block, (block.getY() <= origin.getY() + top ? Blocks.ORANGE_TERRACOTTA : Blocks.AIR).defaultBlockState(), 2);
+        }
+        MountainRoadMaterials materials = MountainRoadMaterials.defaults(level.registryAccess());
+        MountainSurfaceRoad.Guide route = new MountainSurfaceRoad.Guide(guide, MountainTopology.Grade.MAIN, true, true);
+        MountainSurfaceRoad road = new MountainSurfaceRoad(chunk, bounds, List.of(route), 192, materials);
+        MountainSurfaceRoad.finish(level, bounds, chunk, new PiecesContainer(List.of(road)));
+        BlockPos dip = guide.get(3);
+        helper.assertTrue(level.getBlockState(dip).is(Blocks.ORANGE_TERRACOTTA), "The bottom of the dip must stay natural");
+        helper.assertTrue(level.getBlockState(dip.above()).is(materials.bridge().value().block())
+                        && level.isEmptyBlock(dip.above(2)) && level.isEmptyBlock(dip.above(3)),
+                "The lane must bridge the dip at the next tread's level and leave walking clearance");
+        helper.succeed();
+    }
+
+    private static Set<BlockPos> reachableTreads(Set<BlockPos> road, BlockPos start) {
+        Set<BlockPos> connected = new HashSet<>();
+        ArrayDeque<BlockPos> open = new ArrayDeque<>();
+        if (road.contains(start)) open.add(start);
+        while (!open.isEmpty()) {
+            BlockPos pos = open.removeFirst();
+            if (!connected.add(pos)) continue;
+            for (Direction side : Direction.Plane.HORIZONTAL)
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos next = pos.relative(side).above(dy);
+                    if (road.contains(next) && !connected.contains(next)) open.add(next);
+                }
+        }
+        return connected;
     }
 
     public static void phase6(GameTestHelper helper) {
@@ -647,7 +1624,8 @@ public final class MountainPhaseGameTests {
         MountainRoutes.Plan network = MountainRoutes.route(view, facilities);
         MountainRoadMaterials palette = phaseMaterials(helper);
         Registry<SectPeak> peakDefinitions = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
-        MountainEarthworks.Plan earth = MountainEarthworks.prepare(view, chosen, network, helper.getLevel().getStructureManager(), MountainSect.allSchools(peakDefinitions),
+        Registry<StructureTemplatePool> templatePools = helper.getLevel().registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
+        MountainEarthworks.Plan earth = MountainEarthworks.prepare(view, chosen, network, helper.getLevel().getStructureManager(), templatePools, MountainSect.allSchools(peakDefinitions),
                 peakDefinitions, SEED, 8, palette);
         MountainRoadworks.Plan compiled = MountainRoadworks.compile(view, earth, chosen.roadBudget(), palette).orElseThrow();
         MountainWorks.Run lip = new MountainWorks.Run(-1, 0, 102, 102, MountainWorks.Material.PLINTH);
@@ -658,26 +1636,31 @@ public final class MountainPhaseGameTests {
         east.include(List.of(testDeck, lip));
         helper.assertTrue(west.height(-1, 0, 70) == 102 && east.height(0, 0, 70) >= 101
                 && east.height(10, 0, 70) > 70 && east.height(15, 0, 70) == 70, "Broken district shoulder");
-        helper.assertTrue(east.height(3, 0, 70) <= 88, "Filled under a bridge deck");
+        SectHeightMap withoutDeck = new SectHeightMap(new ChunkPos(0, 0));
+        withoutDeck.include(List.of(lip));
+        helper.assertTrue(east.height(3, 0, 70) == withoutDeck.height(3, 0, 70), "Bridge interrupted the district shoulder");
         east.include(List.of(new MountainWorks.Run(3, 0, 77, 77, MountainWorks.Material.PATH)));
         helper.assertTrue(east.height(3, 0, 70) == 77, "Lost the lower road at a crossing");
         ArrayList<MountainWorks.Run> pad = new ArrayList<>();
         for (int x = -23; x <= -4; x++)
             for (int z = -12; z <= 12; z++)
                 pad.add(new MountainWorks.Run(x, z, 102, 102, MountainWorks.Material.COURTYARD));
-        SectHeightMap shoulder = new SectHeightMap(new ChunkPos(0, 0));
-        SectHeightMap fringe = new SectHeightMap(new ChunkPos(1, 0));
-        shoulder.include(pad);
-        fringe.include(pad.reversed());
         int previous = 102;
-        for (int x = 0; x < 32; x++) {
-            int y = (x < 16 ? shoulder : fringe).height(x, 0, 70);
-            helper.assertTrue(y <= previous && previous - y <= 3, "Abrupt shoulder at x=" + x + ": " + previous + " -> " + y);
-            if (x == 13) helper.assertTrue(y > 70, "Broad pad must extend beyond the near rim");
-            previous = y;
+        for (int cx = 0; cx < 4; cx++) {
+            SectHeightMap shoulder = new SectHeightMap(new ChunkPos(cx, 0));
+            shoulder.include(cx % 2 == 0 ? pad : pad.reversed());
+            for (int x = cx * 16; x < cx * 16 + 16; x++) {
+                int y = shoulder.height(x, 0, 70);
+                helper.assertTrue(y <= previous && previous - y <= 3, "Abrupt shoulder at x=" + x + ": " + previous + " -> " + y);
+                if (x == 32) helper.assertTrue(y > 70, "Broad pad must extend beyond the old shoulder");
+                if (x >= 48)
+                    helper.assertTrue(y == 70, "Broad shoulder did not return to natural terrain at x=" + x + ": " + y);
+                previous = y;
+            }
         }
         helper.assertTrue(previous == 70, "Shoulder did not return to natural terrain");
         roadShoulder(helper);
+        cliffRoads(helper, view, palette);
         MountainDebugData.phases(DEBUG, SEED, view, chosen, earth, compiled);
         long slabs = compiled.runs().stream().filter(r -> r.state().getBlock() instanceof SlabBlock).count();
         long stairs = compiled.runs().stream().filter(r -> r.state().getBlock() instanceof StairBlock).count();
@@ -714,7 +1697,8 @@ public final class MountainPhaseGameTests {
                 case GROUND -> {
                     // When two grades share a junction tread, the wider road owns its surface.
                     MountainWorks.Material role = compiled.runs().stream().filter(r -> r.contains(crossing.upper())).findFirst().orElseThrow().material();
-                    helper.assertTrue(role == MountainWorks.Material.PAVING || role == MountainWorks.Material.PATH,
+                    helper.assertTrue(role == MountainWorks.Material.PAVING || role == MountainWorks.Material.PATH
+                                    || role == MountainWorks.Material.DECK && deck - view.sample(crossing.upper().getX(), crossing.upper().getZ()) > 5,
                             "Ground crossing lost its tread at " + crossing.upper());
                 }
             }
@@ -725,6 +1709,25 @@ public final class MountainPhaseGameTests {
         int x = X, z = Z, floor = view.sample(x, z) - 8;
         MountainRoutes.Route tunnel = section(x, z, floor, false, MountainTopology.Grade.TRAIL, MountainRoutes.Layer.TUNNEL);
         MountainRoutes.Route bridge = section(x, z, floor + 4, true, MountainTopology.Grade.BRANCH, MountainRoutes.Layer.BRIDGE);
+        List<MountainWorks.Run> bore = MountainRoadworks.paving(view, List.of(tunnel), palette, LongSet.of(), Long.MAX_VALUE);
+        BlockPos portal = tunnel.path().getFirst().pos();
+        assertMaterial(helper, bore, portal.above(6), MountainWorks.Material.LINING);
+        assertMaterial(helper, bore, portal.above(5), MountainWorks.Material.LANTERN);
+        for (int dy = 1; dy <= 4; dy++)
+            assertMaterial(helper, bore, portal.above(dy), MountainWorks.Material.AIR);
+        assertMaterial(helper, bore, tunnel.path().get(1).pos().above(5), MountainWorks.Material.AIR);
+        helper.assertTrue(bore.stream().anyMatch(r -> r.contains(portal.above(5))
+                        && r.state().getValue(BlockStateProperties.HANGING)),
+                "Tunnel lantern must hang from the raised lining");
+        MountainRoutes.Route longBore = route(IntStream.rangeClosed(0, 21).mapToObj(portal::south).toList(),
+                MountainTopology.Grade.TRAIL, MountainRoutes.Layer.TUNNEL);
+        List<MountainWorks.Run> lit = MountainRoadworks.paving(view, List.of(longBore), palette, LongSet.of(), Long.MAX_VALUE);
+        for (int offset : new int[]{0, 8, 16, 21}) {
+            BlockPos lamp = portal.south(offset).above(5);
+            assertMaterial(helper, lit, lamp, MountainWorks.Material.LANTERN);
+            assertMaterial(helper, lit, lamp.above(), MountainWorks.Material.LINING);
+            assertMaterial(helper, lit, lamp.below(), MountainWorks.Material.AIR);
+        }
         List<MountainWorks.Run> work = MountainRoadworks.paving(view, List.of(tunnel, bridge), palette, LongSet.of(), Long.MAX_VALUE);
         BlockPos center = new BlockPos(x, floor, z);
         assertMaterial(helper, work, center, MountainWorks.Material.LINING);
@@ -804,6 +1807,30 @@ public final class MountainPhaseGameTests {
         MountainWorksPiece capped = new MountainWorksPiece(limited);
         capped.postProcess(level, level.structureManager(), level.getChunkSource().getGenerator(), level.getRandom(), capped.getBoundingBox(), ChunkPos.containing(cut), cut);
         helper.assertTrue(level.isEmptyBlock(cut.above(2)) && level.getBlockState(cut.above(3)).is(Blocks.SNOW_BLOCK), "Extra cutting exceeded saved allowance");
+        BlockPos blocked = floor.south(3);
+        BlockPos clear = blocked.east();
+        List<MountainWorks.Run> span = new ArrayList<>();
+        for (BlockPos deck : List.of(blocked, clear)) {
+            level.setBlock(deck.below(2), stone, 2);
+            level.setBlock(deck.below(), air, 2);
+            for (int dy = 0; dy <= 4; dy++) level.setBlock(deck.above(dy), air, 2);
+            span.add(new MountainWorks.Run(deck.getX(), deck.getZ(), deck.getY() - 2, deck.getY() - 1, MountainWorks.Material.PIER));
+            span.add(new MountainWorks.Run(deck.getX(), deck.getZ(), deck.getY(), deck.getY(), MountainWorks.Material.WALKWAY));
+            span.add(new MountainWorks.Run(deck.getX(), deck.getZ(), deck.getY() + 1, deck.getY() + 3, MountainWorks.Material.FIT_CUT));
+        }
+        level.setBlock(blocked.above(2), stone, 2);
+        level.setBlock(clear.above(), Blocks.SNOW.defaultBlockState(), 2);
+        level.setBlock(clear.above(4), stone, 2);
+        CompoundTag fixed = new MountainWorksPiece(span).createTag(codec);
+        fixed.putBoolean("road", true);
+        MountainWorksPiece walkway = new MountainWorksPiece(fixed);
+        walkway.postProcess(level, level.structureManager(), level.getChunkSource().getGenerator(), level.getRandom(),
+                walkway.getBoundingBox(), ChunkPos.containing(blocked), blocked);
+        helper.assertTrue(level.isEmptyBlock(blocked) && level.isEmptyBlock(blocked.below()) && level.getBlockState(blocked.above(2)).equals(stone),
+                "Blocked walkway must preserve the rock and skip its footing");
+        helper.assertTrue(level.getBlockState(clear).is(Blocks.SPRUCE_PLANKS) && level.isEmptyBlock(clear.above())
+                        && level.getBlockState(clear.below(2)).equals(stone) && level.getBlockState(clear.above(4)).equals(stone),
+                "A clear walkway must leave the solid support and rock above its clearance intact");
         // Clip the real hall to individual columns so the test does not touch adjacent fixtures.
         Rotation rotation = Rotation.CLOCKWISE_90;
         List<BlockPos> samples = List.of(new BlockPos(17, 2, 24), new BlockPos(10, 2, 16), new BlockPos(9, 2, 16));
@@ -836,8 +1863,8 @@ public final class MountainPhaseGameTests {
             for (int x = X - 54; x <= X + 54; x++) {
                 int floor = view.sample(x, z);
                 boolean flat = true;
-                for (int dx = -4; dx <= 4; dx++)
-                    for (int dz = -2; dz <= 2; dz++) {
+                for (int dx = -7; dx <= 7; dx++)
+                    for (int dz = -7; dz <= 7; dz++) {
                         int natural = view.sample(x + dx, z + dz);
                         flat &= Math.abs(floor - natural) <= 2 && view.fluid(x + dx, z + dz) <= natural;
                     }
@@ -848,6 +1875,16 @@ public final class MountainPhaseGameTests {
             }
         if (slot == null) throw new AssertionError("No dry strip in the gap fixture");
         BlockPos gap = slot;
+        List<BlockPos> diagonal = IntStream.rangeClosed(0, 20)
+                .mapToObj(i -> gap.offset((i + 1) / 2, i / 4, i / 2)).toList();
+        MountainRoutes.Route diagonalRoad = route(diagonal, MountainTopology.Grade.MAIN, ground);
+        List<MountainWorks.Run> graded = MountainRoadworks.paving(view, List.of(diagonalRoad), palette, LongSet.of(), 0);
+        for (int row = 2; row <= 8; row++) {
+            int z = gap.getZ() + row;
+            List<MountainWorks.Run> treads = graded.stream().filter(r -> r.z() == z && r.material() == MountainWorks.Material.PAVING).toList();
+            helper.assertTrue(treads.size() == 6 && treads.stream().map(MountainWorks.Run::high).distinct().count() == 1,
+                    "Uneven diagonal stair row at z=" + z);
+        }
         List<MountainRoutes.Route> parallel = Stream.of(-2, 1).map(dz -> route(IntStream.rangeClosed(-4, 4)
                 .mapToObj(dx -> gap.offset(dx, 0, dz)).toList(), grade, ground)).toList();
         List<MountainWorks.Run> unfilled = MountainRoadworks.paving(view, parallel, palette, LongSet.of(), 0);
@@ -897,7 +1934,28 @@ public final class MountainPhaseGameTests {
         List<MountainWorks.Run> square = MountainRoadworks.paving(view, forks, palette, LongSet.of(), Long.MAX_VALUE);
         for (int dx = -2; dx <= 2; dx++)
             for (int dz = -3; dz <= 3; dz++)
-                assertMaterial(helper, square, gap.offset(dx, 0, dz), MountainWorks.Material.PAVING);
+                assertMaterial(helper, square, gap.offset(dx, 0, dz), MountainWorks.Material.PLAZA);
+        List<MountainWorks.Run> plazaRuns = square.stream().filter(r -> r.material() == MountainWorks.Material.PLAZA).toList();
+        Set<Block> plazaPalette = plazaRuns.stream().map(r -> r.state().getBlock()).collect(Collectors.toSet());
+        helper.assertTrue(plazaPalette.containsAll(Set.of(Blocks.POLISHED_ANDESITE, Blocks.POLISHED_DIORITE,
+                        Blocks.POLISHED_GRANITE, Blocks.POLISHED_DEEPSLATE)),
+                "Junction plaza should use a distinct polished-stone pattern: " + plazaPalette);
+        int plazaMinX = plazaRuns.stream().mapToInt(MountainWorks.Run::x).min().orElseThrow();
+        int plazaMaxX = plazaRuns.stream().mapToInt(MountainWorks.Run::x).max().orElseThrow();
+        int plazaMinZ = plazaRuns.stream().mapToInt(MountainWorks.Run::z).min().orElseThrow();
+        int plazaMaxZ = plazaRuns.stream().mapToInt(MountainWorks.Run::z).max().orElseThrow();
+        int plazaRadius = Math.min(plazaMaxX - plazaMinX, plazaMaxZ - plazaMinZ) / 2;
+        BlockPos plazaCenter = new BlockPos((plazaMinX + plazaMaxX) / 2, gap.getY(), (plazaMinZ + plazaMaxZ) / 2);
+        helper.assertTrue(Math.abs(plazaCenter.getX() - gap.getX()) == 2 && plazaCenter.getZ() == gap.getZ()
+                        && plazaRuns.stream().anyMatch(r -> r.x() == plazaCenter.getX() + plazaRadius && r.z() == plazaCenter.getZ() + plazaRadius / 2)
+                        && plazaRuns.stream().noneMatch(r -> r.x() == plazaCenter.getX() + plazaRadius && r.z() == plazaCenter.getZ() + plazaRadius),
+                "Junction plaza should be centered on the actual fork and have clipped corners: " + plazaCenter);
+        helper.assertTrue(square.stream().noneMatch(r -> (r.material() == MountainWorks.Material.PATH || r.material() == MountainWorks.Material.PAVING)
+                        && Math.max(Math.abs(r.x() - plazaCenter.getX()), Math.abs(r.z() - plazaCenter.getZ())) <= plazaRadius
+                        && Math.abs(r.x() - plazaCenter.getX()) + Math.abs(r.z() - plazaCenter.getZ()) <= plazaRadius + plazaRadius / 2),
+                "Road paving overlaid the plaza surface");
+        assertMaterial(helper, square, gap.east(8), MountainWorks.Material.PAVING);
+        assertMaterial(helper, square, gap.offset(-2, 0, -7), MountainWorks.Material.PATH);
         BlockPos reserved = gap.north(3);
         List<MountainWorks.Run> clipped = MountainRoadworks.paving(view, forks, palette, LongSet.of(ChunkPos.pack(reserved.getX(), reserved.getZ())), Long.MAX_VALUE);
         helper.assertTrue(clipped.stream().noneMatch(r -> r.contains(reserved)), "Plaza encroached on a protected column");
@@ -935,7 +1993,8 @@ public final class MountainPhaseGameTests {
                 "Fallback stair is not aligned with the ascent");
         BlockPos deck = anchor.offset(3, deckY - gap.getY(), 5);
         BlockState actualDeck = level.getBlockState(deck);
-        BlockState actualRail = level.getBlockState(deck.north().above());
+        helper.assertTrue(level.isEmptyBlock(deck.north().above()) && level.isEmptyBlock(deck.south().above()), "Bridge rail narrowed the branch");
+        BlockState actualRail = level.getBlockState(deck.north(2).above());
         BlockState actualPier = level.getBlockState(deck.below());
         helper.assertTrue(actualDeck.is(Blocks.ACACIA_PLANKS) && actualRail.is(Blocks.ACACIA_FENCE) && actualPier.is(Blocks.ACACIA_LOG),
                 "Unexpected bridge deck/rail/pier: " + actualDeck + "/" + actualRail + "/" + actualPier);
@@ -953,13 +2012,6 @@ public final class MountainPhaseGameTests {
                 helper.assertTrue(level.isEmptyBlock(pos.above(dy)), "Road headroom blocked");
             previous = east;
         }
-        // A manually encoded v1 ordinal must not be re-themed when loaded by the new piece reader.
-        saved.putInt("works_version", 1);
-        saved.remove("palette");
-        saved.putIntArray("columns", new int[]{anchor.getX(), anchor.getZ(), anchor.getY(), anchor.getY(), 12});
-        BlockState legacy = new MountainWorksPiece(saved).runs().getFirst().state();
-        helper.assertTrue(legacy.is(Blocks.STONE_BRICK_STAIRS) && legacy.getValue(BlockStateProperties.HORIZONTAL_FACING) == Direction.EAST,
-                "Legacy stair ordinal did not decode to its original block state");
         helper.succeed();
     }
 
@@ -1006,6 +2058,52 @@ public final class MountainPhaseGameTests {
     private static double treadHeight(VoxelShape shape, double x) {
         return shape.toAabbs().stream().filter(box -> box.minX < x && box.maxX > x && box.minZ < .5 && box.maxZ > .5)
                 .mapToDouble(box -> box.maxY).max().orElseThrow();
+    }
+
+    public static void terrainGrading(GameTestHelper helper) {
+        CultivationRealmChunkGenerator generator = CultivationRealmGameTests.defaultGenerator(helper);
+        RegistryAccess registry = helper.getLevel().registryAccess();
+        RandomState random = RandomState.create(generator.generatorSettings().value(), registry.lookupOrThrow(Registries.NOISE), 650688100888909516L);
+        CultivationRealmPlan terrain = CultivationRealmTerrain.plan(random.sampler());
+        LevelHeightAccessor height = LevelHeightAccessor.create(-64, 384);
+        PalettedContainerFactory containers = PalettedContainerFactory.create(registry);
+        int z = -3643, rawY = 213, courtY = 197;
+        List<MountainWorks.Run> runs = List.of(
+                new MountainWorks.Run(4633, z, courtY, courtY, MountainWorks.Material.COURTYARD),
+                new MountainWorks.Run(4641, z + 1, 205, 205, MountainWorks.Material.DECK),
+                new MountainWorks.Run(4643, z + 1, 214, 215, MountainWorks.Material.LINING));
+        int previousY = courtY;
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        for (int cx = 289; cx <= 291; cx++) {
+            ChunkPos pos = new ChunkPos(cx, z >> 4);
+            ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, containers, null);
+            SectHeightMap field = new SectHeightMap(pos);
+            field.include(runs);
+            // A density surface above the modeled floor must still blend when the template's
+            // height equals the estimate. Put the transition on both sides of a chunk seam.
+            for (int x = pos.getMinBlockX(); x <= pos.getMaxBlockX(); x++)
+                for (int dz = 0; dz <= 1; dz++)
+                    for (int y = courtY - 8; y <= rawY; y++)
+                        chunk.setBlockState(new BlockPos(x, y, z + dz), stone, 0);
+            field.grade(chunk, terrain, stone);
+            for (int x = Math.max(4633, pos.getMinBlockX()); x <= pos.getMaxBlockX(); x++) {
+                int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15);
+                helper.assertTrue(y >= previousY && y - previousY <= 3, "Abrupt graded cliff at x=" + x + ": " + previousY + " -> " + y);
+                if (x == 4633) helper.assertTrue(y == courtY, "Locked courtyard moved");
+                if (x == 4641) helper.assertTrue(y < rawY, "Ungraded cliff across chunk seam");
+                if (x == 4660) helper.assertTrue(y == rawY, "Grading reached unmodified terrain");
+                previousY = y;
+            }
+            if (cx == 290) {
+                SectHeightMap withoutDeck = new SectHeightMap(pos);
+                withoutDeck.include(List.of(runs.getFirst(), runs.getLast()));
+                helper.assertTrue(chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 4641 & 15, (z + 1) & 15) == withoutDeck.height(4641, z + 1, rawY),
+                        "A bridge must not change the normal grading of the slope");
+                helper.assertTrue(chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 4643 & 15, (z + 1) & 15) == 216,
+                        "Grade lost tunnel cover");
+            }
+        }
+        helper.succeed();
     }
 
     public static void campusStart(GameTestHelper helper) {
@@ -1165,9 +2263,9 @@ public final class MountainPhaseGameTests {
         boolean plains = mode.equals("plains");
         // This plains start reaches three highland groups as well as two lowland groups.
         long peaks = labels.stream().filter(label -> label.endsWith("峰")).count();
-        long departments = labels.stream().filter(label -> label.endsWith("部")).count();
-        helper.assertTrue(plains ? peaks == 3 && departments == 2 && labels.size() == 5
-                        : !labels.isEmpty() && peaks == labels.size(), "Unexpected " + mode + " labels: " + labels);
+        long halls = labels.stream().filter(label -> label.endsWith("堂")).count();
+        helper.assertTrue(plains ? peaks == 3 && halls == 2 && labels.size() == 5
+                : !labels.isEmpty() && peaks == labels.size(), "Unexpected " + mode + " labels: " + labels);
         if (plains) {
             HashMap<Long, Integer> levels = new HashMap<>();
             for (StructurePiece piece : pieces)
@@ -1233,10 +2331,177 @@ public final class MountainPhaseGameTests {
                 new MountainPeaks.Coarse(List.of(a.pos(), b.pos()), points.size() - 1)), points, points.size() - 1);
     }
 
+    private static void cliffRoads(GameTestHelper helper, TerrainView view, MountainRoadMaterials palette) {
+        LongSet reserved = new LongOpenHashSet();
+        CliffFixture fixture = cliffWalkFixture(view);
+        if (fixture == null)
+            throw new AssertionError("No deterministic one-sided cliff sample in the mountain terrain view");
+        MountainTopology.Grade grade = MountainTopology.Grade.MAIN;
+        BlockPos center = fixture.center();
+        Direction lowSide = fixture.lowSide();
+        BlockPos outer = center.relative(lowSide, grade.width / 2);
+        BlockPos inner = center.relative(lowSide.getOpposite(), grade.width / 2);
+        boolean eastWest = lowSide.getAxis() == Direction.Axis.Z;
+        MountainRoutes.Route walkway = section(center.getX(), center.getZ(), center.getY(), eastWest, grade, MountainRoutes.Layer.GROUND);
+        List<MountainWorks.Run> cliffRoad = MountainRoadworks.paving(view, List.of(walkway), palette, reserved, 100_000);
+        assertMaterial(helper, cliffRoad, outer, MountainWorks.Material.WALKWAY);
+        assertMaterial(helper, cliffRoad, outer.above(), MountainWorks.Material.AIR);
+        assertMaterial(helper, cliffRoad, outer.relative(lowSide).above(), MountainWorks.Material.RAIL);
+        assertMaterial(helper, cliffRoad, outer.below(), MountainWorks.Material.PIER);
+        assertMaterial(helper, cliffRoad, inner.above(), MountainWorks.Material.AIR);
+
+        RidgeFixture ridgeFixture = narrowRidgeFixture(view, grade);
+        if (ridgeFixture == null)
+            throw new AssertionError("No deterministic narrow ridge with a delayed double-sided drop");
+        BlockPos ridge = ridgeFixture.center();
+        boolean ridgeEastWest = ridgeFixture.eastWest();
+        MountainRoutes.Route ridgeRoad = section(ridge.getX(), ridge.getZ(), ridge.getY(), ridgeEastWest, grade, MountainRoutes.Layer.GROUND);
+        List<MountainWorks.Run> ridgeBuild = MountainRoadworks.paving(view, List.of(ridgeRoad), palette, reserved, 100_000);
+        assertMaterial(helper, ridgeBuild, ridge, MountainWorks.Material.DECK);
+        helper.assertTrue(ridgeBuild.stream().noneMatch(run -> run.contains(ridge.below(2))
+                        && (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.ROAD_FOOTING
+                        || run.material() == MountainWorks.Material.EARTH || run.material() == MountainWorks.Material.INFILL)),
+                "A delayed double-sided ridge drop kept a solid road bed under the bridge");
+
+        MountainRoutes.Route upperRoad = ridgeRoad;
+        MountainRoutes.Route crossingBridge = section(ridge.getX(), ridge.getZ(), ridge.getY() - 8,
+                !ridgeEastWest, MountainTopology.Grade.BRANCH, MountainRoutes.Layer.BRIDGE);
+        List<MountainWorks.Run> layeredRidge = MountainRoadworks.paving(view, List.of(upperRoad, crossingBridge), palette, reserved, 100_000);
+        assertMaterial(helper, layeredRidge, ridge, MountainWorks.Material.DECK);
+        helper.assertTrue(layeredRidge.stream().noneMatch(run -> run.contains(ridge.below(2))
+                        && (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.ROAD_FOOTING
+                        || run.material() == MountainWorks.Material.EARTH || run.material() == MountainWorks.Material.INFILL)),
+                "A crossing lower layer disabled the upper ridge bridge and restored its solid road bed");
+
+        int deck = center.getY();
+        for (int dz = -6; dz <= 6; dz++)
+            for (int dx = -6; dx <= 6; dx++)
+                deck = Math.max(deck, view.sample(center.getX() + dx, center.getZ() + dz) + 7);
+        MountainRoutes.Route bridge = section(center.getX(), center.getZ(), deck, eastWest, grade, MountainRoutes.Layer.GROUND);
+        List<MountainWorks.Run> span = MountainRoadworks.paving(view, List.of(bridge), palette, reserved, 100_000);
+        assertMaterial(helper, span, center.atY(deck), MountainWorks.Material.DECK);
+        assertMaterial(helper, span, outer.atY(deck + 1), MountainWorks.Material.AIR);
+        assertMaterial(helper, span, outer.relative(lowSide).atY(deck + 1), MountainWorks.Material.RAIL);
+        assertMaterial(helper, span, inner.atY(deck + 1), MountainWorks.Material.AIR);
+        assertMaterial(helper, span, inner.relative(lowSide.getOpposite()).atY(deck + 1), MountainWorks.Material.RAIL);
+
+        List<BlockPos> landing = IntStream.rangeClosed(-6, 6).mapToObj(i -> {
+            BlockPos p = center.east(i);
+            return p.atY(view.sample(p.getX(), p.getZ()) + (Math.abs(i) <= 2 ? 5 : 6));
+        }).toList();
+        List<MountainWorks.Run> linked = MountainRoadworks.paving(view,
+                List.of(route(landing, grade, MountainRoutes.Layer.GROUND)), palette, reserved, 0);
+        for (BlockPos p : landing.subList(2, 11)) {
+            assertMaterial(helper, linked, p.north(grade.width / 2 + 1).above(), MountainWorks.Material.RAIL);
+            assertMaterial(helper, linked, p.south(grade.width / 2 + 1).above(), MountainWorks.Material.RAIL);
+        }
+        assertMaterial(helper, linked, landing.get(6), MountainWorks.Material.PAVING);
+
+        BlockPos corner = center.atY(deck + 5);
+        List<BlockPos> turn = Stream.concat(IntStream.range(-5, 0).mapToObj(corner::east),
+                IntStream.rangeClosed(0, 5).mapToObj(corner::south)).toList();
+        MountainRoutes.Route bent = route(turn, grade, MountainRoutes.Layer.GROUND);
+        List<MountainWorks.Run> bend = MountainRoadworks.paving(view, List.of(bent), palette, reserved, 100_000);
+        assertMaterial(helper, bend, corner, MountainWorks.Material.DECK);
+        for (int rise : new int[]{1, 2, 3, 4}) {
+            BlockPos axis = center.atY(view.sample(center.getX(), center.getZ()) + rise);
+            MountainRoutes.Route approach = section(axis.getX(), axis.getZ(), axis.getY(), true, grade, MountainRoutes.Layer.BRIDGE);
+            List<MountainWorks.Run> built = MountainRoadworks.paving(view, List.of(approach), palette, reserved, 100_000);
+            Block surface = rise < 4 ? palette.road().value().block() : palette.bridge().value().block();
+            for (int dz = -grade.width / 2 - 1; dz <= grade.width / 2 + 1; dz++) {
+                BlockPos tile = axis.south(dz);
+                helper.assertTrue(built.stream().anyMatch(r -> r.contains(tile) && r.state().is(surface)),
+                        "Inconsistent bridge approach at " + tile + " rise=" + rise);
+            }
+        }
+
+        for (int fill : new int[]{5, 6}) {
+            BlockPos tread = center.atY(view.sample(center.getX(), center.getZ()) + fill);
+            MountainRoutes.Route shortRoad = route(List.of(tread.west(), tread, tread.east()), grade, MountainRoutes.Layer.GROUND);
+            assertMaterial(helper, MountainRoadworks.paving(view, List.of(shortRoad), palette, reserved, 0),
+                    tread, fill == 5 ? MountainWorks.Material.PAVING : MountainWorks.Material.DECK);
+        }
+
+        List<BlockPos> ascent = IntStream.rangeClosed(0, 10)
+                .mapToObj(i -> corner.offset(i / 2 - 2, i / 3, (i + 1) / 2 - 2)).toList();
+        MountainRoutes.Route raised = route(ascent, grade, MountainRoutes.Layer.GROUND);
+        List<MountainWorks.Run> elevated = MountainRoadworks.paving(view, List.of(raised), palette, reserved, 0);
+        helper.assertTrue(elevated.stream().noneMatch(run -> run.material() == MountainWorks.Material.ROAD_FOOTING
+                        || run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.INFILL),
+                "A raised diagonal fell back to terrain fill without optional finishes");
+        for (BlockPos p : ascent)
+            helper.assertTrue(elevated.stream().anyMatch(run -> run.material() == MountainWorks.Material.DECK
+                    && run.x() == p.getX() && run.z() == p.getZ()), "Missing diagonal bridge tread");
+
+        reserved.add(ChunkPos.pack(center.getX(), center.getZ()));
+        List<MountainWorks.Run> atSite = MountainRoadworks.paving(view, List.of(walkway), palette, reserved, 100_000);
+        assertMaterial(helper, atSite, center, MountainWorks.Material.PAVING);
+    }
+
+    private static CliffFixture cliffWalkFixture(TerrainView view) {
+        for (boolean eastWest : new boolean[]{true, false})
+            for (int z = view.originZ() + 64; z <= view.maxZ() - 64; z += TerrainView.CELL)
+                for (int x = view.originX() + 64; x <= view.maxX() - 64; x += TerrainView.CELL) {
+                    Direction heading = eastWest ? Direction.EAST : Direction.SOUTH;
+                    Direction side = heading.getClockWise();
+                    BlockPos center = new BlockPos(x, view.sample(x, z), z);
+                    for (Direction drop : List.of(side, side.getOpposite())) {
+                        int y = center.getY() + 1;
+                        BlockPos outer = center.relative(drop, 2);
+                        int support = y - view.sample(outer.getX(), outer.getZ());
+                        if (support <= 0 || support > 24) continue;
+                        int reach = MountainTopology.Grade.MAIN.width / 2 + 6;
+                        boolean cliff = true;
+                        for (int step = -1; step <= 1; step++) {
+                            BlockPos at = center.relative(heading, step);
+                            int low = sideHeight(view, at, drop, reach);
+                            int high = sideHeight(view, at, drop.getOpposite(), reach);
+                            cliff &= low <= y - 6 && high >= y - 2;
+                        }
+                        if (cliff) return new CliffFixture(center.atY(y), drop);
+                    }
+                }
+        return null;
+    }
+
+    private static RidgeFixture narrowRidgeFixture(TerrainView view, MountainTopology.Grade grade) {
+        int oldReach = grade.width / 2 + 2, newReach = grade.width / 2 + 6;
+        for (boolean eastWest : new boolean[]{true, false})
+            for (int z = view.originZ() + 64; z <= view.maxZ() - 64; z += TerrainView.CELL)
+                for (int x = view.originX() + 64; x <= view.maxX() - 64; x += TerrainView.CELL) {
+                    Direction heading = eastWest ? Direction.EAST : Direction.SOUTH;
+                    Direction side = heading.getClockWise();
+                    BlockPos center = new BlockPos(x, view.sample(x, z), z);
+                    boolean ridge = true, hiddenByNearProbe = false;
+                    for (int step = -1; step <= 1; step++) {
+                        BlockPos at = center.relative(heading, step);
+                        int leftNear = sideHeight(view, at, side, oldReach);
+                        int rightNear = sideHeight(view, at, side.getOpposite(), oldReach);
+                        int leftFar = sideHeight(view, at, side, newReach);
+                        int rightFar = sideHeight(view, at, side.getOpposite(), newReach);
+                        ridge &= leftFar <= center.getY() - 6 && rightFar <= center.getY() - 6;
+                        hiddenByNearProbe |= leftNear > center.getY() - 6 || rightNear > center.getY() - 6;
+                    }
+                    if (ridge && hiddenByNearProbe) return new RidgeFixture(center, eastWest);
+                }
+        return null;
+    }
+
+    private static int sideHeight(TerrainView view, BlockPos center, Direction side, int reach) {
+        BlockPos near = center.relative(side, reach), far = center.relative(side, reach + 2);
+        return Math.max(view.sample(near.getX(), near.getZ()), view.sample(far.getX(), far.getZ()));
+    }
+
     private static void assertMaterial(GameTestHelper helper, List<MountainWorks.Run> runs, BlockPos p, MountainWorks.Material material) {
         MountainWorks.Material actual = runs.stream().filter(r -> r.contains(p)).findFirst().map(MountainWorks.Run::material).orElse(null);
         helper.assertTrue(actual == material || material == MountainWorks.Material.AIR && actual == MountainWorks.Material.FIT_CUT,
                 "Expected " + material + " at " + p + ", got " + actual);
+    }
+
+    private record CliffFixture(BlockPos center, Direction lowSide) {
+    }
+
+    private record RidgeFixture(BlockPos center, boolean eastWest) {
     }
 
 }

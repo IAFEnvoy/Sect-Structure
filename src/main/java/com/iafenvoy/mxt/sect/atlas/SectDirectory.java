@@ -15,7 +15,6 @@ import com.iafenvoy.mxt.sect.atlas.naming.AtlasSectNames;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasSectSurvey;
 import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
-import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
@@ -188,7 +187,6 @@ final class SectDirectory {
                     Optional<Long> savedOwner = start.getPieces().stream().map(part -> switch (part) {
                         case MountainLandform mountain -> mountain.campusRoot();
                         case MountainWorksPiece works -> works.campusRoot();
-                        case SectGroundPiece ground -> ground.districtRoot();
                         default -> OptionalLong.empty();
                     }).filter(OptionalLong::isPresent).map(OptionalLong::getAsLong).findFirst();
                     starts.add(new AtlasSectSurvey.Start(tier, center, true, area, savedOwner));

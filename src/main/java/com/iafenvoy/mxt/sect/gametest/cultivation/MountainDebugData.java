@@ -65,6 +65,13 @@ final class MountainDebugData {
                 "height", height, "water", water, "clearable", clearable));
     }
 
+    static void surfaceRoad(Path dir, String name, long seed, Map<BlockPos, Integer> terrain, List<BlockPos> guide, Set<BlockPos> paved) {
+        List<int[]> surface = terrain.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(entry -> pos(entry.getKey().atY(entry.getValue()))).toList();
+        write(dir, name, seed, Map.of("surface", surface, "guide", guide.stream().map(MountainDebugData::pos).toList(),
+                "paved", paved.stream().sorted().map(MountainDebugData::pos).toList()));
+    }
+
     private static Object node(MountainTopology.Node n) {
         return Map.of("id", n.id(), "type", n.type(), "pos", pos(n.pos()), "radius", n.radius());
     }

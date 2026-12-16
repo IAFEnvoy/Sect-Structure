@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import it.unimi.dsi.fastutil.longs.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
@@ -25,28 +26,19 @@ final class MountainCampusGroves {
     static List<List<MountainWorks.Run>> plant(TerrainView view, List<MountainEarthworks.Site> sites, List<MountainWorks.Run> roads, long seed, Predicate<BlockPos> inDistrict) {
         List<MountainEarthworks.Building> homes = sites.stream().map(MountainEarthworks.Site::building).filter(Objects::nonNull).toList();
         if (homes.isEmpty()) return List.of();
-        HashSet<Long> reserved = new HashSet<>();
-        for (MountainWorks.Run r : roads) reserved.add(ChunkPos.pack(r.x(), r.z()));
-        for (MountainEarthworks.Site site : sites)
-            for (MountainWorks.Run r : site.runs()) reserved.add(ChunkPos.pack(r.x(), r.z()));
-        for (MountainEarthworks.Building home : homes) {
-            BoundingBox box = home.bounds();
-            for (int z = box.minZ(); z <= box.maxZ(); z++)
-                for (int x = box.minX(); x <= box.maxX(); x++) reserved.add(ChunkPos.pack(x, z));
-        }
-        LinkedHashSet<Long> candidates = new LinkedHashSet<>();
+        LongSet reserved = reserveOccupiedColumns(sites, roads, homes), candidates = new LongLinkedOpenHashSet();
         for (MountainEarthworks.Building home : homes) {
             BoundingBox b = home.bounds();
             int minX = Math.floorDiv(b.minX() - 20, SPACING), maxX = Math.floorDiv(b.maxX() + 20, SPACING);
             int minZ = Math.floorDiv(b.minZ() - 20, SPACING), maxZ = Math.floorDiv(b.maxZ() + 20, SPACING);
             for (int z = minZ; z <= maxZ; z++) for (int x = minX; x <= maxX; x++) candidates.add(ChunkPos.pack(x, z));
         }
-        ArrayList<Long> shuffled = new ArrayList<>(candidates);
+        LongList shuffled = new LongArrayList(candidates);
         Random random = new Random(seed ^ 0x75c52dcdb803b38dL);
         Collections.shuffle(shuffled, random);
-        ArrayList<Species> deck = new ArrayList<>(List.of(Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.OAK, Species.OAK, Species.BAMBOO));
-        ArrayList<List<MountainWorks.Run>> planted = new ArrayList<>();
-        ArrayList<BlockPos> centers = new ArrayList<>();
+        List<Species> deck = new LinkedList<>(List.of(Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.SPRUCE, Species.OAK, Species.OAK, Species.BAMBOO));
+        List<List<MountainWorks.Run>> planted = new LinkedList<>();
+        List<BlockPos> centers = new LinkedList<>();
         for (long key : shuffled) {
             if (planted.size() >= Math.min(120, homes.size() * 2)) break;
             ChunkPos c = ChunkPos.unpack(key);
@@ -61,6 +53,19 @@ final class MountainCampusGroves {
             centers.add(pos);
         }
         return List.copyOf(planted);
+    }
+
+    private static LongSet reserveOccupiedColumns(List<MountainEarthworks.Site> sites, List<MountainWorks.Run> roads, List<MountainEarthworks.Building> homes) {
+        LongSet reserved = new LongOpenHashSet();
+        for (MountainWorks.Run run : roads) reserved.add(ChunkPos.pack(run.x(), run.z()));
+        for (MountainEarthworks.Site site : sites)
+            for (MountainWorks.Run run : site.runs()) reserved.add(ChunkPos.pack(run.x(), run.z()));
+        for (MountainEarthworks.Building home : homes) {
+            BoundingBox box = home.bounds();
+            for (int z = box.minZ(); z <= box.maxZ(); z++)
+                for (int x = box.minX(); x <= box.maxX(); x++) reserved.add(ChunkPos.pack(x, z));
+        }
+        return reserved;
     }
 
     private static boolean clearing(TerrainView terrain, BlockPos center, Set<Long> reserved) {

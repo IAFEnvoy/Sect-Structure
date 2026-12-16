@@ -11,6 +11,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
@@ -46,8 +47,7 @@ final class MountainPeakCourts {
         required.forEach(this::reserve);
     }
 
-    //FIXME::
-    static Result build(TerrainView view, StructureTemplateManager templates, MountainRoadMaterials materials, Map<Long, List<CrossSection>> roads, List<Site> sites, Node gate, Registry<SectPeak> peakDefinitions, int hallsPerPeak, long seed, long left) {
+    static Result build(TerrainView view, StructureTemplateManager templates, Registry<StructureTemplatePool> templatePools, MountainRoadMaterials materials, Map<Long, List<CrossSection>> roads, List<Site> sites, Node gate, Registry<SectPeak> peakDefinitions, int hallsPerPeak, long seed, long left) {
         List<Site> roots = sites.stream().filter(s -> s.building() != null).toList();
         Building gateBuilding = roots.stream().filter(s -> s.node().equals(gate)).findFirst().orElseThrow().building();
         MountainPeakCourts courts = new MountainPeakCourts(view, templates, materials, roads, roots, gateBuilding);
@@ -55,14 +55,14 @@ final class MountainPeakCourts {
         Map<Node, Integer> built = new HashMap<>();
         for (Site root : roots) {
             Node node = root.node();
-            if (node.type() == Type.MAIN_HALL) {
+            if (node.type() == Type.MAIN_HALL)
                 queues.put(root, List.of(List.of("rear_garden"), List.of("ancestral_hall"), List.of("side_hall", "pavilion"), List.of("pavilion", "lodging"), List.of("steward_office", "pavilion"), List.of("tea_shelter", "wayside_pavilion")));
-            } else if (node.equals(gate)) {
+            else if (node.equals(gate))
                 queues.put(root, List.of(List.of("steward_office"), List.of("dining_hall"), List.of("lodging"), List.of("lodging"), List.of("tea_shelter", "pavilion"), List.of("lodging", "wayside_pavilion")));
-            } else if (node.type() == Type.PEAK) {
+            else if (node.type() == Type.PEAK) {
                 Identifier schoolId = root.building().school();
-                SectTemplates.TemplateSet school = schoolFamily(peakDefinitions, schoolId);
-                SectTemplates.TemplateSet peer = peakDefinitions.get(SectPeak.key(schoolId)).orElseThrow().value().auxiliaryTemplate();
+                SectTemplates.TemplateSet school = schoolFamily(peakDefinitions, templatePools, schoolId);
+                SectTemplates.TemplateSet peer = SectTemplates.resolve(templatePools, peakDefinitions.get(SectPeak.key(schoolId)).orElseThrow().value().auxiliaryTemplate());
                 ArrayList<List<?>> lineup = new ArrayList<>();
                 lineup.add(List.of(peer, "lodging", "pavilion", "tea_shelter", "wayside_pavilion"));
                 lineup.add(List.of("lodging", "pavilion"));

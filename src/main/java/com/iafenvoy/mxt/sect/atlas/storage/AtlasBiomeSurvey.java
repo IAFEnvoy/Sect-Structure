@@ -2,10 +2,10 @@ package com.iafenvoy.mxt.sect.atlas.storage;
 
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.network.payload.AtlasSurveyS2CPayload;
+import com.iafenvoy.mxt.sect.util.MiscCodec;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import com.mojang.serialization.Codec;
-import com.mojang.serialization.DataResult;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.resources.Identifier;
@@ -16,7 +16,6 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
 
-import java.nio.ByteBuffer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,18 +27,9 @@ import java.util.function.Consumer;
  */
 public final class AtlasBiomeSurvey extends SavedData {
     public static final int WIDTH = 512, SIDE = 32, TILES = WIDTH / SIDE;
-
-    //FIXME::
-    private static final Codec<byte[]> SAMPLES = Codec.BYTE_BUFFER.comapFlatMap(b -> {
-        if (b.remaining() != SIDE * SIDE)
-            return DataResult.error(() -> "Invalid atlas survey tile");
-        byte[] bytes = new byte[b.remaining()];
-        b.duplicate().get(bytes);
-        return DataResult.success(bytes);
-    }, ByteBuffer::wrap);
     private static final Codec<Tile> TILE = RecordCodecBuilder.create(i -> i.group(
             Codec.intRange(0, TILES * TILES - 1).fieldOf("index").forGetter(Tile::index),
-            SAMPLES.fieldOf("samples").forGetter(Tile::samples)
+            MiscCodec.BYTE_ARRAY.fieldOf("samples").forGetter(Tile::samples)
     ).apply(i, Tile::new));
     private static final Codec<AtlasBiomeSurvey> CODEC = TILE.listOf().xmap(AtlasBiomeSurvey::new, survey -> survey.tiles.entrySet().stream().map(e -> new Tile(e.getKey(), e.getValue())).toList());
     private final Map<Integer, byte[]> tiles = new HashMap<>();

@@ -14,7 +14,6 @@ import java.util.*;
 
 public final class AtlasRoadSurvey extends SavedData {
     private static final int SECTION_FORMAT = 31;
-    //FIXME::
     private static final Codec<AtlasRoadSurvey> CODEC = Reading.CODEC.listOf().xmap(AtlasRoadSurvey::new, survey -> List.copyOf(survey.routes.values()));
     private final Map<Edge, Reading> routes = new LinkedHashMap<>();
 

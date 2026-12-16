@@ -54,7 +54,6 @@ public final class AtlasSectSurvey extends SavedData {
         ).apply(i, Start::new));
     }
 
-    //FIXME::
     private record Reading(long root, List<Start> starts) {
         private static final Codec<Reading> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.LONG.fieldOf("root").forGetter(Reading::root),

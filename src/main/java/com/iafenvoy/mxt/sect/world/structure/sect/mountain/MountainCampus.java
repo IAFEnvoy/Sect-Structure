@@ -16,6 +16,7 @@ import it.unimi.dsi.fastutil.objects.Object2DoubleMap;
 import it.unimi.dsi.fastutil.objects.Object2DoubleOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
@@ -23,6 +24,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 
 import java.util.*;
 import java.util.function.Predicate;
@@ -47,6 +49,7 @@ public final class MountainCampus {
                 center.getX() + reach + margin, center.getZ() + reach + margin);
         long seed = HashCommon.murmurHash3(context.seed() ^ root.pack() ^ 0x2ed9648e5c0869dbL);
         Registry<SectPeak> peakDefinitions = context.registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
+        Registry<StructureTemplatePool> templatePools = context.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
         Registry<Pool> vocabulary = context.registryAccess().lookupOrThrow(SectResourceKeys.ATLAS_NAME_POOL);
         Pool commonPeakPool = AtlasNaming.readPoolEntry(vocabulary, "peaks");
         Name sectName = AtlasNameRules.drawSect(AtlasNaming.readPool(vocabulary, "sects"), context.seed(), dimension, structure, root);
@@ -77,13 +80,11 @@ public final class MountainCampus {
             MountainPeaks.Selection chosen = MountainPeaks.select(terrain, center, searchReach, scale, count, seed, unbuildable, connectionCosts).orElse(null);
             MountainProfile.split(1, "peak_selection");
             if (chosen == null) {
-                rejected(root, attempt, "no suitable building group");
                 continue;
             }
             MountainTopology.Network topology = MountainTopology.build(terrain, chosen, p -> rejectedGates.stream().noneMatch(gate -> MountainPeaks.planarDistance(p, gate) < 32) && validGate.test(p)).orElse(null);
             MountainProfile.split(2, "topology");
             if (topology == null) {
-                rejected(root, attempt, "no valid campus gate");
                 continue;
             }
             MountainFacilities.Plan facilities = MountainFacilities.place(terrain, topology, chosen.facilityBudget(), hallsPerPeak);
@@ -101,36 +102,30 @@ public final class MountainCampus {
                             continue;
                         swapPeak |= unbuildable.add(node.pos().atY(0));
                     }
-                rejected(root, attempt, "incomplete MAIN spine: " + network.unbuilt().stream().map(e -> e.a().type() + " " + e.a().pos().toShortString() + " -> " + e.b().type() + " " + e.b().pos().toShortString()).toList());
                 continue;
             }
-            MountainEarthworks.Plan earth = MountainEarthworks.prepare(terrain, chosen, network, context.structureTemplateManager(), roster, peakDefinitions, seed, hallsPerPeak, materials);
+            MountainEarthworks.Plan earth = MountainEarthworks.prepare(terrain, chosen, network, context.structureTemplateManager(), templatePools, roster, peakDefinitions, seed, hallsPerPeak, materials);
             MountainProfile.split(5, "facilities_and_retaining");
             if (!earth.complete()) {
                 if (earth.omitted().contains(topology.gate())) rejectedGates.add(topology.gate().pos());
                 earth.omitted().stream().filter(n -> n.type() == MountainTopology.Type.PEAK || n.type() == MountainTopology.Type.MAIN_HALL).forEach(n -> unbuildable.add(n.pos().atY(0)));
-                Sect.LOGGER.debug("Mountain campus {} omitted required pads: {} (used {} of {})", root, earth.omitted().stream().filter(topology.nodes()::contains).toList(), earth.peaksUsed(), chosen.peakBudget());
                 continue;
             }
             MountainRoadworks.Plan roads = MountainRoadworks.compile(terrain, earth, chosen.roadBudget(), materials).orElse(null);
             MountainProfile.split(6, "roadworks");
             if (roads == null) {
-                rejected(root, attempt, "road construction exceeds its hard budget");
                 continue;
             }
             Optional<Plan> baked = assemble(context, terrain, root, reach, seed, chosen, earth, roads, materials, commonPeakPool, peakDefinitions, sectName, rootFirst);
             MountainProfile.split(6, "assembly");
             if (baked.isEmpty()) {
-                rejected(root, attempt, "outside reservation/reference range");
                 continue;
             }
             Plan plan = baked.orElseThrow();
             if (!validGate.test(plan.districts.get(root).locator())) {
-                rejected(root, attempt, "rotated gate entrance outside biome");
                 continue;
             }
             if (!clear.test(plan.reservations())) {
-                rejected(root, attempt, "occupied reservation");
                 continue;
             }
             MountainProfile.split(6, "validation");
@@ -139,29 +134,32 @@ public final class MountainCampus {
         return Optional.empty();
     }
 
-    private static void rejected(ChunkPos root, int attempt, String reason) {
-        Sect.LOGGER.debug("Mountain campus {} plan {} rejected: {}", root, attempt + 1, reason);
-    }
-
     private static Optional<Plan> assemble(Structure.GenerationContext context, TerrainView terrain, ChunkPos root, int reach, long seed, MountainPeaks.Selection budget, MountainEarthworks.Plan earth, MountainRoadworks.Plan road, MountainRoadMaterials materials, Pool commonPeakPool, Registry<SectPeak> peakDefinitions, Name sectName, boolean rootFirst) {
         BlockPos center = root.getMiddleBlockPosition(0);
         Map<ChunkPos, Pieces> map = new LinkedHashMap<>();
         map.put(root, new Pieces());
         addRuns(root, map, earth.humps(), false);
+        long roadHeadroom = budget.roadBudget() - earth.roadsReserved() - road.volume();
         addRuns(root, map, road.runs(), true);
         Set<Name> names = new HashSet<>();
         Set<Identifier> nameModifiers = new HashSet<>();
         RandomSource random = RandomSource.create(seed ^ 0x55770fe44314090bL);
         BlockPos gate = earth.network().facilities().topology().gate().pos().below();
-        List<MountainEarthworks.Site> served = earth.sites().stream().filter(site -> !road.unserved().contains(site.node())).toList();
+        List<MountainEarthworks.Site> served = road.sites().stream().filter(site -> !road.unserved().contains(site.node())).toList();
         LongSet roadColumns = new LongOpenHashSet();
         road.runs().forEach(r -> roadColumns.add(ChunkPos.pack(r.x(), r.z())));
+        LongSet openings = new LongOpenHashSet(roadColumns);
+        for (MountainEarthworks.Site site : served)
+            for (BlockPos point : site.localApproach())
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++)
+                        openings.add(ChunkPos.pack(point.getX() + dx, point.getZ() + dz));
         BlockState paving = materials.road().value().block().defaultBlockState();
         for (MountainEarthworks.Site site : served) {
             MountainEarthworks.Building b = site.building();
             Pieces buildingSector = b == null ? null : map.computeIfAbsent(owner(root, b.bounds().getCenter().getX(), b.bounds().getCenter().getZ()), ignored -> new Pieces());
             List<MountainWorks.Run> siteRuns = site.runs().stream()
-                    .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !roadColumns.contains(ChunkPos.pack(run.x(), run.z())))
+                    .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !openings.contains(ChunkPos.pack(run.x(), run.z())))
                     .map(run -> (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.COURTYARD || run.material() == MountainWorks.Material.PLINTH) ? new MountainWorks.Run(run.x(), run.z(), run.low(), run.high(), run.material(), paving) : run).toList();
             for (MountainWorks.Run run : siteRuns) {
                 Pieces sector = b != null && b.bounds().intersects(run.x(), run.z(), run.x(), run.z()) ? buildingSector : map.computeIfAbsent(owner(root, run.x(), run.z()), ignored -> new Pieces());
@@ -187,6 +185,11 @@ public final class MountainCampus {
                     district.interests.add(new SectMapMarker(pos, site.kind() == MountainFacilities.Kind.COURT ? SectMapMarker.Kind.COURT : SectMapMarker.Kind.LANDMARK, ""));
             }
         }
+        for (BlockPos plaza : road.plazas()) {
+            Pieces district = map.get(owner(root, plaza.getX(), plaza.getZ()));
+            if (district.interests.size() < SectMapMarker.LIMIT)
+                district.interests.add(new SectMapMarker(plaza.below(), SectMapMarker.Kind.COURT, ""));
+        }
         ArrayList<MountainWorks.Run> protectedForPlanting = new ArrayList<>(road.runs());
         for (MountainWorks.Run run : earth.retaining()) {
             // The final road compiler can add a landing outside the original path footprint.
@@ -206,7 +209,7 @@ public final class MountainCampus {
             map.get(owner(root, stem.x(), stem.z())).planting.add(new MountainWorksPiece(plant));
         }
         LinkedHashMap<ChunkPos, District> districts = new LinkedHashMap<>();
-        FitAllowance roadFit = new FitAllowance(budget.roadBudget() - earth.roadsReserved() - road.volume(), map.values().stream().mapToLong(p -> p.roads.size()).sum());
+        FitAllowance roadFit = new FitAllowance(roadHeadroom, map.values().stream().mapToLong(p -> p.roads.size()).sum());
         FitAllowance peakFit = new FitAllowance(budget.peakBudget() - earth.peaksUsed(), map.values().stream().mapToLong(p -> p.earth.size()).sum());
         FitAllowance facilityFit = new FitAllowance(budget.facilityBudget() - earth.facilitiesUsed(), map.values().stream().mapToLong(p -> p.facilities.size()).sum());
         ArrayList<BoundingBox> reservations = new ArrayList<>();
@@ -251,7 +254,7 @@ public final class MountainCampus {
 
     private static Name drawName(Pool pool, long seed, boolean plains, boolean rootFirst) {
         Name name = pool.drawPeak(seed, rootFirst);
-        return plains ? new Name(name.prefix(), name.root(), Sect.id("department"), name.qualifier()) : name;
+        return plains ? new Name(name.prefix(), name.root(), Sect.id("hall"), name.qualifier()) : name;
     }
 
     /**

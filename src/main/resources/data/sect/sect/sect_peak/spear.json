@@ -1,0 +1,9 @@
+{
+  "weight": 5,
+  "map_icon": { "id": "minecraft:diamond_spear" },
+  "primary_template": "sect:sect/peaks/spear",
+  "auxiliary_template": "sect:sect/forge",
+  "name_pool": {
+    "roots": ["sect:spear"]
+  }
+}
