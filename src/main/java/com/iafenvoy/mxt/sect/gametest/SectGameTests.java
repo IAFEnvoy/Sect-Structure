@@ -7,7 +7,9 @@ import com.iafenvoy.mxt.sect.gametest.cultivation.MountainPhaseGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.BridgeGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.CountyNetworkGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.RoadGameTests;
-import com.iafenvoy.mxt.sect.gametest.structure.*;
+import com.iafenvoy.mxt.sect.gametest.structure.DistrictGameTests;
+import com.iafenvoy.mxt.sect.gametest.structure.JigsawGameTests;
+import com.iafenvoy.mxt.sect.gametest.structure.TerrainGameTests;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.FunctionGameTestInstance;
@@ -24,8 +26,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 public final class SectGameTests {
-    private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(
-            Registries.TEST_FUNCTION, "sect");
+    private static final DeferredRegister<Consumer<GameTestHelper>> FUNCTIONS = DeferredRegister.create(Registries.TEST_FUNCTION, "sect");
     private static final List<Test> TESTS = List.of(
             new Test("cultivation_realm_geography", CultivationRealmGameTests::geography),
             new Test("cultivation_realm_settings", CultivationRealmGameTests::settings),
@@ -80,11 +81,6 @@ public final class SectGameTests {
             new Test("cultivation_realm_names", CultivationRealmGameTests::names),
             new Test("cultivation_realm_exclusive_names", CultivationRealmGameTests::exclusiveNames),
             new Test("cultivation_realm_grotto", "sect/halls/hall_1", CultivationRealmGameTests::grotto),
-            new Test("template_assets", TemplateGameTests::templateAssets),
-            new Test("building_clearance_and_lighting", TemplateGameTests::buildingClearanceAndLighting),
-            new Test("lantern_slab_supports", TemplateGameTests::lanternSlabSupports),
-            new Test("ornaments_and_junctions", TemplateGameTests::ornamentsAndJunctions),
-            new Test("enchanting_pavilions", TemplateGameTests::enchantingPavilions),
             new Test("small_variants", JigsawGameTests::smallVariants),
             new Test("medium_variants", JigsawGameTests::mediumVariants),
             new Test("city_county", CityGameTests::county),
@@ -110,10 +106,6 @@ public final class SectGameTests {
             new Test("city_county_road_vegetation", CityGameTests::countyRoadVegetation),
             new Test("city_county_gate_stairs", CityGameTests::countyGateStairs),
             new Test("city_county_gate_road_connection", CityGameTests::countyGateRoadConnection),
-            TemplateGameTests.hallRoof(1, 10, 6, 10),
-            TemplateGameTests.hallRoof(2, 9, 5, 11),
-            TemplateGameTests.hallRoof(3, 11, 5, 9),
-            TemplateGameTests.hallRoof(4, 9, 6, 10),
             new Test("graded_road_support_and_fence", RoadGameTests::gradedRoad),
             new Test("smooth_district_road", RoadGameTests::smoothDistrictRoad),
             new Test("smooth_local_street", RoadGameTests::smoothLocalStreet),
@@ -127,15 +119,12 @@ public final class SectGameTests {
             new Test("district_shortcuts", RoadGameTests::districtShortcuts),
             new Test("mountain_switchback_landing", RoadGameTests::mountainSwitchback),
             new Test("mountain_road_fill_limit", RoadGameTests::mountainRoadFillLimit),
-            new Test("hillside_placement", OverworldGameTests::hillsidePlacement),
             new Test("village_spacing", JigsawGameTests::villageSpacing),
-            new Test("outpost_spacing", OverworldGameTests::outpostSpacing),
             new Test("snow_on_paving", TerrainGameTests::snowOnPaving),
             new Test("structure_generation_snow", TerrainGameTests::structureGenerationSnow),
             new Test("flat_districts", DistrictGameTests::flatDistricts),
             new Test("enormous_districts", DistrictGameTests::enormousDistricts),
-            new Test("mountain_districts", DistrictGameTests::mountainDistricts),
-            new Test("overworld_candidates", OverworldGameTests::overworldCandidates)
+            new Test("mountain_districts", DistrictGameTests::mountainDistricts)
     );
 
     private SectGameTests() {

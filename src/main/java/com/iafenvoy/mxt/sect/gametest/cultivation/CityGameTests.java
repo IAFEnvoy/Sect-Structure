@@ -90,8 +90,7 @@ public final class CityGameTests {
     public static void countyNaturalGeneration(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         RegistryAccess registries = level.registryAccess();
-        Holder.Reference<Structure> county = registries.lookupOrThrow(Registries.STRUCTURE)
-                .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("county")));
+        Holder.Reference<Structure> county = registries.lookupOrThrow(Registries.STRUCTURE).getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id("county")));
         CultivationRealmChunkGenerator generator = CultivationRealmGameTests.defaultGenerator(helper);
         NoiseGeneratorSettings settings = generator.generatorSettings().value();
         long seed = 6937823846792037109L;
