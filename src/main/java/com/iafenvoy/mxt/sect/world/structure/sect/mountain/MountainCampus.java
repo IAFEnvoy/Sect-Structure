@@ -134,6 +134,10 @@ public final class MountainCampus {
         return Optional.empty();
     }
 
+    private static void reserveOpening(LongSet openings, int x, int y, int z) {
+        for (int dy = -1; dy <= 1; dy++) openings.add(BlockPos.asLong(x, y + dy, z));
+    }
+
     private static Optional<Plan> assemble(Structure.GenerationContext context, TerrainView terrain, ChunkPos root, int reach, long seed, MountainPeaks.Selection budget, MountainEarthworks.Plan earth, MountainRoadworks.Plan road, MountainRoadMaterials materials, Pool commonPeakPool, Registry<SectPeak> peakDefinitions, Name sectName, boolean rootFirst) {
         BlockPos center = root.getMiddleBlockPosition(0);
         Map<ChunkPos, Pieces> map = new LinkedHashMap<>();
@@ -148,18 +152,25 @@ public final class MountainCampus {
         List<MountainEarthworks.Site> served = road.sites().stream().filter(site -> !road.unserved().contains(site.node())).toList();
         LongSet roadColumns = new LongOpenHashSet();
         road.runs().forEach(r -> roadColumns.add(ChunkPos.pack(r.x(), r.z())));
-        LongSet openings = new LongOpenHashSet(roadColumns);
+        // A path in the valley below is not an entrance to the upper courtyard.
+        LongSet openings = new LongOpenHashSet();
+        for (MountainWorks.Run run : road.runs())
+            switch (run.material()) {
+                case PAVING, PATH, PLAZA, INFILL, DECK, WALKWAY, STAIRS_NORTH, STAIRS_SOUTH, STAIRS_WEST, STAIRS_EAST ->
+                        reserveOpening(openings, run.x(), run.high(), run.z());
+            }
         for (MountainEarthworks.Site site : served)
             for (BlockPos point : site.localApproach())
                 for (int dx = -1; dx <= 1; dx++)
                     for (int dz = -1; dz <= 1; dz++)
-                        openings.add(ChunkPos.pack(point.getX() + dx, point.getZ() + dz));
+                        reserveOpening(openings, point.getX() + dx, point.getY(), point.getZ() + dz);
         BlockState paving = materials.road().value().block().defaultBlockState();
         for (MountainEarthworks.Site site : served) {
             MountainEarthworks.Building b = site.building();
             Pieces buildingSector = b == null ? null : map.computeIfAbsent(owner(root, b.bounds().getCenter().getX(), b.bounds().getCenter().getZ()), ignored -> new Pieces());
             List<MountainWorks.Run> siteRuns = site.runs().stream()
-                    .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !openings.contains(ChunkPos.pack(run.x(), run.z())))
+                    .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !openings.contains(BlockPos.asLong(
+                            run.x(), run.low() - (run.material() == MountainWorks.Material.COURTYARD_RAIL ? 1 : 0), run.z())))
                     .map(run -> (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.COURTYARD || run.material() == MountainWorks.Material.PLINTH) ? new MountainWorks.Run(run.x(), run.z(), run.low(), run.high(), run.material(), paving) : run).toList();
             for (MountainWorks.Run run : siteRuns) {
                 Pieces sector = b != null && b.bounds().intersects(run.x(), run.z(), run.x(), run.z()) ? buildingSector : map.computeIfAbsent(owner(root, run.x(), run.z()), ignored -> new Pieces());
@@ -169,7 +180,7 @@ public final class MountainCampus {
                 Name name = null;
                 if (b.school() != null) {
                     BlockPos groupCenter = site.node().pos();
-                    boolean flat = !terrain.highland(groupCenter.getX(), groupCenter.getZ());
+                    boolean flat = !terrain.qualifiesForPeakName(groupCenter.getX(), groupCenter.getZ());
                     Pool pool = peakPool(commonPeakPool, peakDefinitions, b.school());
                     name = drawUniqueName(pool, random, flat, rootFirst, names, nameModifiers);
                     names.add(name);

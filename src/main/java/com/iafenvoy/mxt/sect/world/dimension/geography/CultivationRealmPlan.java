@@ -220,6 +220,21 @@ public final class CultivationRealmPlan {
         return profile == null ? 1 : profile.blend() * profile.blend();
     }
 
+    /**
+     * Negative for planned water, zero at a protected bank and one beyond the shore.
+     * Use the same channel profile as the terrain, without resampling the entire relief.
+     */
+    public double gradingWeight(int x, int z) {
+        Continent land = this.continentAt(x, z);
+        if (land == null) return -1;
+        int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
+        double coast = land.coast(dx, dz);
+        if (coast < 0) return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz)).waterLevel() > 0 ? -1 : 1;
+        CultivationWaters.Profile water = land.waters.get().at(dx, dz, coast);
+        if (water == null) return 1;
+        return water.wet() ? -1 : water.blend();
+    }
+
     public Column sample(int x, int z) {
         Continent land = this.continentAt(x, z);
         if (land == null) return ocean(this.oceanRelief.abyss(x, z));

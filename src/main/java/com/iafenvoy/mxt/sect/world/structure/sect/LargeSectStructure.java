@@ -127,9 +127,10 @@ public final class LargeSectStructure extends Structure {
 
     @Override
     public void afterPlace(@NonNull WorldGenLevel level, @NonNull StructureManager manager, @NonNull ChunkGenerator generator, @NonNull RandomSource random, @NonNull BoundingBox bounds, @NonNull ChunkPos chunk, @NonNull PiecesContainer pieces) {
-        if (!(generator instanceof CultivationRealmChunkGenerator))
+        if (!(generator instanceof CultivationRealmChunkGenerator)) {
             MountainSurfaceRoad.finish(level, bounds, chunk, pieces);
-        MountainTerraceRailings.finish(level, bounds, pieces);
+            MountainTerraceRailings.finish(level, bounds, pieces);
+        }
     }
 
     @Override

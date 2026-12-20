@@ -173,12 +173,12 @@ public final class BridgeGameTests {
         BlockPos edge = deck.south(wetFrom + Math.min(4, (wetTo - wetFrom) / 2)).west(LargeSectStructure.ROAD_HALF_WIDTH);
         BlockPos lamp = edge.above(3);
         BlockState state = level.getBlockState(lamp);
-        helper.assertTrue(state.is(Blocks.LANTERN) && state.canSurvive(level, lamp),
-                "Bridge " + template + " must have a supported lantern at " + lamp);
+        helper.assertTrue(state == SectRoadLamp.stoneLamp() && state.canSurvive(level, lamp),
+                "Bridge " + template + " must have a supported stone lamp at " + lamp);
         BlockState cap = level.getBlockState(lamp.below());
         Block material = poolName.equals("bridge_joint") ? Blocks.POLISHED_BLACKSTONE_SLAB : Blocks.SMOOTH_STONE_SLAB;
         helper.assertTrue(cap.is(material) && cap.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE,
-                "The bridge lantern must retain and double the original slab cap");
+                "The bridge lamp must retain and double the original slab cap");
         helper.assertTrue(level.isEmptyBlock(edge.east().above()), "The bridge lamp must leave the walking lane clear");
     }
 

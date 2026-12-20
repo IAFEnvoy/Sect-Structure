@@ -108,11 +108,12 @@ public final class SectHeightMap {
             for (int dx = 0; dx < 16; dx++) {
                 int x = this.minX + dx, z = this.minZ + dz;
                 int natural = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, dx, dz);
-                if (natural < chunk.getMinY() || !chunk.getFluidState(cursor.set(x, natural, z)).isEmpty()
-                        || terrain.sample(x, z).waterLevel() > 0) continue;
+                if (natural < chunk.getMinY() || !chunk.getFluidState(cursor.set(x, natural, z)).isEmpty()) continue;
+                double bank = terrain.gradingWeight(x, z);
+                if (bank < 0) continue;
                 // The density surface can sit far above the modeled floor. Even a one-block
                 // adjustment must fade against the actual surface to avoid razor-thin ridges.
-                int target = Math.clamp(this.height(x, z, natural), chunk.getMinY(), chunk.getMaxY());
+                int target = Math.clamp(this.height(x, z, natural, bank), chunk.getMinY(), chunk.getMaxY());
                 if (target == natural && !this.locked(x, z)) continue;
                 int bottom = Math.max(chunk.getMinY(), Math.min(natural, target) - SURFACE_BACKING);
                 for (int y = bottom; y <= target; y++)
@@ -123,6 +124,10 @@ public final class SectHeightMap {
     }
 
     public int height(int x, int z, int natural) {
+        return this.height(x, z, natural, 1);
+    }
+
+    private int height(int x, int z, int natural, double bank) {
         int dx = x - this.minX, dz = z - this.minZ, column = dx + dz * 16;
         int center = dx + HALO + (dz + HALO) * WIDTH;
         if (this.rank[center] != 0) return this.surface[center];
@@ -162,7 +167,14 @@ public final class SectHeightMap {
                 weights += influence;
                 sum += influence * this.surface[i];
             }
-        int target = (int) Math.round(weights == 0 ? shoulder : shoulder + strongest * (sum / weights - shoulder));
+        double grade = weights == 0 ? shoulder : shoulder + strongest * (sum / weights - shoulder);
+        // Fade only the grading delta. Where a bank and a pad overlap, normalize their
+        // weights so the slope meets both the natural shoreline and the locked pad.
+        if (bank < 1) {
+            double influence = bank / (bank + (1 - bank) * (1 - strongest));
+            grade = natural + influence * (grade - natural);
+        }
+        int target = (int) Math.round(grade);
         // Fill only the shallow first ring, including the corners of diagonal roads.
         // Do not extend paving or build a ledge over a genuine drop.
         if (roadDistance <= ROADSIDE_RADIUS_SQUARED && !this.layered[center] && Math.min(natural, target) >= roadY - MAX_ROADSIDE_DROP)

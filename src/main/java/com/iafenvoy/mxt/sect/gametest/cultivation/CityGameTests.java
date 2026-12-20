@@ -21,6 +21,7 @@ import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Them
 import com.iafenvoy.mxt.sect.world.road.CountyDock;
 import com.iafenvoy.mxt.sect.world.road.CountyRoadMaterials;
 import com.iafenvoy.mxt.sect.world.road.SectGroundPiece;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadFallbacks;
@@ -34,6 +35,7 @@ import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
+import com.voxelutopia.ultramarine.data.registry.BlockRegistry;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.*;
@@ -565,7 +567,7 @@ public final class CityGameTests {
         Set<Rotation> rotations = EnumSet.noneOf(Rotation.class);
         Set<String> variants = new HashSet<>();
         Set<String> countyStyles = new HashSet<>();
-        for (long seed = 0; seed < 72 && (rotations.size() < 4 || variants.size() < 12 || countyStyles.size() < 4); seed++) {
+        for (long seed = 0; seed < 72 && (rotations.size() < 4 || variants.size() < 24 || countyStyles.size() < 4); seed++) {
             StructureStart start = generate(level, "county", origin, seed);
             if (!start.isValid()) continue;
             checkReferences(helper, origin, start.getBoundingBox());
@@ -583,7 +585,7 @@ public final class CityGameTests {
             }
         }
         helper.assertTrue(rotations.size() == 4, "Missing county rotations: " + rotations);
-        helper.assertTrue(variants.size() == 12, "Missing weighted county lot variants: " + variants);
+        helper.assertTrue(variants.size() == 24, "Missing weighted county lot variants: " + variants);
         helper.assertTrue(countyStyles.size() == 4, "Missing county styles: " + countyStyles);
 
         StructureStart example = StructureStart.INVALID_START;
@@ -640,7 +642,15 @@ public final class CityGameTests {
         }
         for (PoolElementStructurePiece lot : pieces.subList(1, pieces.size())) {
             if (path(lot).equals("city/approach")) continue;
-            for (int z = 8; z <= 13; z++) {
+            // The three-block Song door is anchored in the middle of the opening.
+            int doorZ = level.getBlockState(at(lot, 6, 4, 8)).is(BlockRegistry.SONG_WOODEN_DOOR.get()) ? 8 : 7;
+            BlockPos door = at(lot, 6, 4, doorZ);
+            helper.assertTrue(level.getBlockState(door).is(BlockRegistry.SONG_WOODEN_DOOR.get())
+                            && level.isEmptyBlock(door.above()) && level.isEmptyBlock(door.below()),
+                    "Missing or obstructed county door at " + door);
+            helper.assertTrue(level.getBlockState(door.below(2)).isFaceSturdy(level, door.below(2), Direction.UP),
+                    "Missing county threshold at " + door);
+            for (int z = doorZ + 1; z <= 13; z++) {
                 BlockPos floor = at(lot, 6, 2, z);
                 helper.assertFalse(level.isEmptyBlock(floor), "County lot path is missing at " + floor);
                 requireClearance(helper, floor, 3);
@@ -713,8 +723,8 @@ public final class CityGameTests {
             if (tread.pier()) {
                 helper.assertTrue(level.getBlockState(deck.below(3)).is(Blocks.ACACIA_LOG)
                                 && level.getBlockState(deck.above()).is(Blocks.ACACIA_LOG)
-                                && level.getBlockState(deck.above(2)).is(Blocks.LANTERN),
-                        "A dock pillar must reach the bed and carry a lantern above the deck");
+                                && level.getBlockState(deck.above(2)).equals(SectRoadLamp.stoneLamp()),
+                        "A dock pillar must reach the bed and carry a lamp above the deck");
             } else {
                 BlockState slab = level.getBlockState(deck);
                 helper.assertTrue(level.getBlockState(deck.below()).is(Blocks.WATER)
@@ -1091,14 +1101,14 @@ public final class CityGameTests {
         for (SectStairway.Tread tread : crossing.surface()) {
             BlockPos lamp = tread.position().above(2);
             BlockState state = level.getBlockState(lamp);
-            if (!state.is(Blocks.LANTERN)) continue;
+            if (!state.equals(SectRoadLamp.stoneLamp())) continue;
             helper.assertTrue(Math.abs(lamp.getZ() - origin.getZ()) == 2 && state.canSurvive(level, lamp)
-                            && state.getLightEmission() > 11,
-                    "A road lantern must stand on a supported edge and emit enough light to melt snow nearby at " + lamp);
+                            && state.getLightEmission(level, lamp) > 11,
+                    "A road lamp must stand on a supported edge and emit enough light to melt snow nearby at " + lamp);
             if (tread.bridge()) {
                 helper.assertTrue(tread.pier() && level.getBlockState(lamp.below()).is(Blocks.DARK_OAK_LOG)
                                 && level.getBlockState(lamp.below(3)).is(Blocks.DARK_OAK_LOG),
-                        "Bridge lanterns must sit on the extended support piers");
+                        "Bridge lamps must sit on the extended support piers");
                 bridgeLamps++;
             } else landLamps++;
         }
@@ -1303,7 +1313,7 @@ public final class CityGameTests {
         BlockState railing = level.getBlockState(edge.above());
         helper.assertTrue(level.getBlockState(edge).is(Blocks.SPRUCE_PLANKS)
                         && (railing.is(Blocks.SPRUCE_FENCE)
-                        || railing.is(Blocks.SPRUCE_LOG) && level.getBlockState(edge.above(2)).is(Blocks.LANTERN)),
+                        || railing.is(Blocks.SPRUCE_LOG) && level.getBlockState(edge.above(2)).equals(SectRoadLamp.stoneLamp())),
                 "The cliff edge needs a wooden deck and railing");
         for (BlockPos brace : List.of(edge.below(2), edge.north().below(2), edge.north().below(3))) {
             BlockState state = level.getBlockState(brace);
@@ -1316,7 +1326,7 @@ public final class CityGameTests {
         for (SectStairway.Tread tread : route.surface()) {
             if (!tread.walkway()) continue;
             BlockPos lamp = tread.position().above(2);
-            if (level.getBlockState(lamp).is(Blocks.LANTERN)) {
+            if (level.getBlockState(lamp).equals(SectRoadLamp.stoneLamp())) {
                 helper.assertTrue(lamp.getZ() == start.getZ() + 2 && level.getBlockState(lamp).canSurvive(level, lamp),
                         "Boardwalk lamps must stand on the outside railing");
                 lamps++;
@@ -1454,8 +1464,8 @@ public final class CityGameTests {
                 BlockPos post = origin.offset(x, 1, z);
                 BlockState fence = level.getBlockState(post);
                 if (piers.contains(post.below())) {
-                    helper.assertTrue(fence.is(Blocks.ACACIA_LOG) && level.getBlockState(post.above()).is(Blocks.LANTERN),
-                            "The desert bridge must extend its material set pillar up to the lantern at " + post);
+                    helper.assertTrue(fence.is(Blocks.ACACIA_LOG) && level.getBlockState(post.above()).equals(SectRoadLamp.stoneLamp()),
+                            "The desert bridge must extend its material set pillar up to the lamp at " + post);
                     continue;
                 }
                 helper.assertTrue(fence.is(Blocks.ACACIA_FENCE), "Expected the material set fence at " + post);

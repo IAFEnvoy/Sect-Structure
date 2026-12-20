@@ -3,7 +3,19 @@
     "sect:torch", "sect:mist_lan", "sect:firmament", "sect:pine", "sect:brook", "sect:ivory",
     "sect:azure_qing", "sect:black_xuan", "sect:crane", "sect:cloud", "sect:moon", "sect:shining",
     "sect:soaring", "sect:stillwater", "sect:clearwater", "sect:frost", "sect:stone_shi", "sect:spring_quan",
-    "sect:farseeing", "sect:bright", "sect:star", "sect:veiled", "sect:cypress"
+    "sect:farseeing", "sect:bright", "sect:star", "sect:veiled", "sect:cypress", "sect:verdant_cui",
+    "sect:violet", "sect:emerald", "sect:golden", "sect:silver", "sect:crimson", "sect:white",
+    "sect:spirit", "sect:celestial", "sect:silent_jing", "sect:winter", "sect:frozen", "sect:returning",
+    "sect:everlasting_chang", "sect:twilight", "sect:dawning", "sect:bamboo", "sect:plum", "sect:wind",
+    "sect:rain", "sect:dragon", "sect:phoenix", "sect:deer", "sect:afterglow", "sect:dew",
+    "sect:pale_cang", "sect:plain_white", "sect:gleaming", "sect:hidden", "sect:clear_qing_sky", "sect:clear_sky",
+    "sect:dawn", "sect:evening", "sect:night", "sect:vernal", "sect:autumn", "sect:deepwinter",
+    "sect:snow", "sect:haze", "sect:rainbow", "sect:long_rain", "sect:radiance", "sect:daystar",
+    "sect:aster", "sect:luminary", "sect:qilin", "sect:roc", "sect:wild_goose", "sect:swan_goose",
+    "sect:luan", "sect:tiger", "sect:sparrow", "sect:swallow", "sect:butterfly", "sect:firefly",
+    "sect:orchid", "sect:osmanthus", "sect:lotus", "sect:maple", "sect:willow", "sect:paulownia",
+    "sect:mulberry", "sect:jasper", "sect:jadeite", "sect:surge", "sect:abyss", "sect:rock",
+    "sect:mount", "sect:reach", "sect:sea", "sect:cliff", "sect:mirror", "sect:shadow"
   ],
   "suffixes": [{"term": "sect:peak", "weight": 1}]
 }

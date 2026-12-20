@@ -31,6 +31,8 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreats;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainPeaks;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTopology;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.SectHeightMap;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.TerrainView;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import com.mojang.serialization.Codec;
@@ -111,6 +113,21 @@ public final class CultivationRealmGameTests {
         }
         helper.assertTrue(villageNames.size() > 20, "The village vocabulary must produce a variety of names");
         helper.assertTrue(countySuffixes.equals(Set.of("县", "城")), "County vocabulary must use both county and city suffixes");
+        for (boolean village : new boolean[]{false, true}) {
+            Set<String> chinese = new HashSet<>(), english = new HashSet<>();
+            int modified = 0;
+            for (int i = 0; i < 2560; i++) {
+                ChunkPos pos = new ChunkPos(i - 1280, -i);
+                AtlasName name = village ? rules.village(seed, dimension, pos) : rules.county(seed, dimension, pos);
+                String zh = name.localized("zh_cn"), en = name.localized("en_us");
+                chinese.add(zh);
+                english.add(en);
+                if ("东西南北上下前后大小".indexOf(zh.charAt(0)) >= 0) modified++;
+            }
+            Sect.LOGGER.info("Settlement sample village={} zh={} en={} modified={}", village, chinese.size(), english.size(), modified);
+            helper.assertTrue(chinese.size() > 2450 && english.size() > 2450, "Excessive settlement name collisions");
+            helper.assertTrue(modified > 1500 && modified < 1900, "Expected both short and modified names");
+        }
         Identifier structure = Sect.id("large");
         ContinentId origin = new ContinentId(0, 0);
         AtlasName continent = rules.continent(seed, dimension, origin);
@@ -171,6 +188,8 @@ public final class CultivationRealmGameTests {
         AtlasNameRules.Pool pavilion = new AtlasNameRules.Pool(only.prefixes(), only.roots(),
                 List.of(new AtlasNameRules.Title(Sect.id("pavilion"), 1)));
         AtlasNameRules limited = new AtlasNameRules(only, new AtlasNameRules.Domains(only, only, only, only), pavilion, only, only, rules.translations());
+        helper.assertTrue(limited.county(seed, dimension, new ChunkPos(0, 0)).localized("zh_cn").equals("青云域"),
+                "A custom settlement pool without modifiers must retain its original format");
         List<AtlasName> unique = limited.domains(seed, dimension, origin, Collections.nCopies(40, CultivationRealmPlan.Theme.TEMPERATE));
         helper.assertTrue(unique.stream().map(name -> name.localized("zh_cn")).distinct().count() == 40
                         && unique.stream().map(name -> name.localized("en_us")).distinct().count() == 40
@@ -1317,6 +1336,53 @@ public final class CultivationRealmGameTests {
                         "Generated source outlet differs from the planned water and bed at " + pos);
             }
         }
+        helper.succeed();
+    }
+
+    public static void riverGrading(GameTestHelper helper) {
+        // Enormous sect [31, -255]. Two overlapping shoulders used to raise the last
+        // dry column at (584, -4062) to Y=111 beside a river at Y=73.
+        long seed = 6565086568267419554L;
+        ServerLevel level = helper.getLevel();
+        CultivationRealmChunkGenerator generator = defaultGenerator(helper);
+        RandomState random = RandomState.create(generator.generatorSettings().value(), level.registryAccess().lookupOrThrow(Registries.NOISE), seed);
+        CultivationRealmPlan terrain = CultivationRealmTerrain.plan(random.sampler());
+        StructureManager structures = emptyStructureManager(level, seed);
+        PalettedContainerFactory containers = PalettedContainerFactory.create(level.registryAccess());
+        List<MountainWorks.Run> pads = new ArrayList<>();
+        for (int z = -4080; z <= -4056; z++)
+            for (int x = 544; x <= 558; x++)
+                pads.add(new MountainWorks.Run(x, z, 140, 140, MountainWorks.Material.COURTYARD));
+        for (int z = -4048; z <= -4032; z++)
+            for (int x = 568; x <= 576; x++)
+                pads.add(new MountainWorks.Run(x, z, 128, 128, MountainWorks.Material.COURTYARD));
+
+        int z = -4062;
+        List<Integer> profile = new ArrayList<>();
+        for (int cx = 34; cx <= 36; cx++) {
+            ChunkPos pos = new ChunkPos(cx, z >> 4);
+            ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, level, containers, null);
+            generator.fillFromNoise(Blender.empty(), random, structures, chunk).join();
+            SectHeightMap field = new SectHeightMap(pos);
+            field.include(pads);
+            field.grade(chunk, terrain, Blocks.STONE.defaultBlockState());
+            for (int x = Math.max(558, pos.getMinBlockX()); x <= pos.getMaxBlockX(); x++) {
+                int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15);
+                profile.add(y);
+                if (x == 558) helper.assertTrue(y == 140, "River moved the platform edge");
+                if (x >= 585) {
+                    CultivationRealmPlan.WaterColumn river = terrain.waterColumnAt(x, z);
+                    helper.assertTrue(river != null && river.wet() && y == 73
+                                    && chunk.getBlockState(new BlockPos(x, y, z)).is(Blocks.WATER)
+                                    && chunk.getBlockState(new BlockPos(x, river.bottom(), z)).is(Blocks.WATER)
+                                    && chunk.getBlockState(new BlockPos(x, river.bottom() - 1, z)).isSolid(),
+                            "Grading changed the river at " + x);
+                }
+            }
+        }
+        helper.assertTrue(Math.abs(profile.get(584 - 558) - 73) <= 1, "Vertical wall at the shoreline: " + profile);
+        for (int i = 1; i < profile.size(); i++)
+            helper.assertTrue(Math.abs(profile.get(i) - profile.get(i - 1)) <= 6, "Cliff moved inland: " + profile);
         helper.succeed();
     }
 

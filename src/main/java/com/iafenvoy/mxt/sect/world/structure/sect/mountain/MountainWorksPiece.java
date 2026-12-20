@@ -93,6 +93,9 @@ public final class MountainWorksPiece extends StructurePiece {
         for (int i = 0; i < data.length; i += STRIDE) {
             MountainWorks.Material role = roles[data[i + 4]];
             BlockState state = palette.get(data[i + 5]);
+            // Older palettes stored both hanging and standing lanterns at the same material ordinal.
+            if (role == MountainWorks.Material.LIGHT && state.is(Blocks.LANTERN) && state.getValue(BlockStateProperties.HANGING))
+                state = role.state();
             MountainWorks.Run run = new MountainWorks.Run(data[i], data[i + 1], data[i + 2], data[i + 3], role, state);
             if (!this.boundingBox.isInside(new BlockPos(run.x(), run.low(), run.z())) || !this.boundingBox.isInside(new BlockPos(run.x(), run.high(), run.z())))
                 throw new IllegalArgumentException("Mountain works column outside saved bounds");
@@ -109,7 +112,11 @@ public final class MountainWorksPiece extends StructurePiece {
     }
 
     private static List<MountainWorks.Run> collectRailings(List<MountainWorks.Run> runs) {
-        return runs.stream().filter(run -> run.material() == MountainWorks.Material.COURTYARD_RAIL).toList();
+        return runs.stream().filter(run -> switch (run.material()) {
+            case COURTYARD_RAIL, RAIL -> true;
+            case LIGHT -> run.state().is(Blocks.LANTERN);
+            default -> false;
+        }).toList();
     }
 
     void extendShoulder(ChunkPos anchor, BlockPos center, int reach) {
@@ -138,7 +145,7 @@ public final class MountainWorksPiece extends StructurePiece {
         return this.runs;
     }
 
-    List<MountainWorks.Run> runsIn(ChunkPos chunk) {
+    public List<MountainWorks.Run> runsIn(ChunkPos chunk) {
         return this.runsByChunk.getOrDefault(chunk.pack(), List.of());
     }
 
@@ -262,17 +269,20 @@ public final class MountainWorksPiece extends StructurePiece {
                 level.setBlock(top.below(dy), Blocks.STONE_BRICKS.defaultBlockState(), 2);
             remaining -= depth;
         }
-        // Place hanging lights after their ceiling and the entire cut, regardless of run order.
+        // Place ceiling lights after their ceiling and the entire cut, regardless of run order.
         List<BlockPos> lamps = new ArrayList<>();
         for (MountainWorks.Run run : local) {
             if (run.material() == MountainWorks.Material.COURTYARD_RAIL) continue;
             if (!blockedDecks.isEmpty() && switch (run.material()) {
                 case DECK, WALKWAY -> blockedDecks.contains(pos.set(run.x(), run.high(), run.z()).asLong());
                 case PIER -> blockedDecks.contains(pos.set(run.x(), run.high() + 1, run.z()).asLong());
-                case RAIL, AIR, FIT_CUT, LANTERN -> {
-                    int below = run.material() == MountainWorks.Material.LANTERN ? 2 : 1;
-                    yield blockedDecks.contains(pos.set(run.x(), run.low() - below, run.z()).asLong());
+                case RAIL, LIGHT -> {
+                    int below = run.material() == MountainWorks.Material.LIGHT ? 2 : 1;
+                    // A stepped railing may have a second fence above the lower post.
+                    yield blockedDecks.contains(pos.set(run.x(), run.low() - below, run.z()).asLong())
+                            || blockedDecks.contains(pos.set(run.x(), run.low() - below - 1, run.z()).asLong());
                 }
+                case AIR, FIT_CUT -> blockedDecks.contains(pos.set(run.x(), run.low() - 1, run.z()).asLong());
                 default -> false;
             }) continue;
             if (run.x() < bounds.minX() || run.x() > bounds.maxX() || run.z() < bounds.minZ() || run.z() > bounds.maxZ())
@@ -291,16 +301,21 @@ public final class MountainWorksPiece extends StructurePiece {
                     case PIER -> !level.getBlockState(pos).canBeReplaced();
                     default -> false;
                 }) continue;
+                if (run.material() == MountainWorks.Material.RAIL && !openRoadSpace(level, pos)
+                        && !level.getBlockState(pos).is(run.state().getBlock())) continue;
                 if (run.material() == MountainWorks.Material.LAMP_BASE) {
                     BlockPos below = pos.below();
                     if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP) || !openSoilSpace(level, pos) || !openSoilSpace(level, pos.above()))
                         continue;
                 }
-                if (run.material() == MountainWorks.Material.LANTERN && run.state().getValue(BlockStateProperties.HANGING)) {
+                if (run.material() == MountainWorks.Material.LIGHT && run.state().is(Blocks.OCHRE_FROGLIGHT)) {
                     lamps.add(pos.immutable());
                     continue;
                 }
-                if (run.material() == MountainWorks.Material.LANTERN && (!openSoilSpace(level, pos) || !run.state().canSurvive(level, pos)))
+                if (run.material() == MountainWorks.Material.LIGHT && (!openSoilSpace(level, pos)
+                        || level.getBlockState(pos.below()).isAir()
+                        || run.state().is(Blocks.LANTERN) && !level.getBlockState(pos.below()).is(BlockTags.FENCES)
+                        || !run.state().canSurvive(level, pos)))
                     continue;
                 if (run.material() == MountainWorks.Material.RETAINING_FACING && !level.getBlockState(pos).is(SectBlockTags.RETAINING_FACING_REPLACEABLE))
                     continue;
@@ -319,9 +334,10 @@ public final class MountainWorksPiece extends StructurePiece {
                     lamps.add(lamp);
             }
         }
-        BlockState hanging = Blocks.LANTERN.defaultBlockState().setValue(BlockStateProperties.HANGING, true);
+        BlockState ceilingLight = MountainWorks.Material.LIGHT.state();
         for (BlockPos lamp : lamps) {
-            if (deckSpace(level, lamp) && hanging.canSurvive(level, lamp)) level.setBlock(lamp, hanging, 2);
+            if (deckSpace(level, lamp) && level.getBlockState(lamp.above()).isFaceSturdy(level, lamp.above(), Direction.DOWN))
+                level.setBlock(lamp, ceilingLight, 2);
         }
     }
 
@@ -390,7 +406,8 @@ public final class MountainWorksPiece extends StructurePiece {
     private static boolean openRoadSpace(WorldGenLevel level, BlockPos pos) {
         if (level.isOutsideBuildHeight(pos)) return false;
         BlockState state = level.getBlockState(pos);
-        return state.getFluidState().isEmpty() && (state.isAir() || state.is(Blocks.SNOW) || state.is(SectBlockTags.GROUND_COVER));
+        return state.getFluidState().isEmpty() && (state.isAir() || state.is(Blocks.SNOW) || state.is(Blocks.BAMBOO)
+                || state.is(Blocks.BAMBOO_SAPLING) || state.is(SectBlockTags.GROUND_COVER));
     }
 
     private static boolean openSoilSpace(WorldGenLevel level, BlockPos pos) {

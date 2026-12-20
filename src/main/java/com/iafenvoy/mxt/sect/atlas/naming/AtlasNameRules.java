@@ -108,11 +108,11 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
     }
 
     public AtlasName county(long seed, Identifier dimension, ChunkPos root) {
-        return this.present(this.counties.draw(sectKey(seed, dimension, COUNTY, root.x(), root.z())));
+        return this.counties.settlement(sectKey(seed, dimension, COUNTY, root.x(), root.z()), this.translations);
     }
 
     public AtlasName village(long seed, Identifier dimension, ChunkPos root) {
-        return this.present(this.villages.draw(sectKey(seed, dimension, VILLAGE, root.x(), root.z())));
+        return this.villages.settlement(sectKey(seed, dimension, VILLAGE, root.x(), root.z()), this.translations);
     }
 
     /**
@@ -207,12 +207,18 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
         ).apply(i, Title::new));
     }
 
-    public record Pool(List<Identifier> prefixes, List<Identifier> roots, List<Title> suffixes) {
+    public record Pool(List<Identifier> prefixes, List<Identifier> roots, List<Title> suffixes,
+                       List<Identifier> modifiers) {
+        public Pool(List<Identifier> prefixes, List<Identifier> roots, List<Title> suffixes) {
+            this(prefixes, roots, suffixes, List.of());
+        }
+
         static final int MAX_TERMS = 256, MAX_SUFFIXES = 32;
         public static final Codec<Pool> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.listOf(0, MAX_TERMS).optionalFieldOf("prefixes", List.of()).forGetter(Pool::prefixes),
                 Identifier.CODEC.listOf(0, MAX_TERMS).optionalFieldOf("roots", List.of()).forGetter(Pool::roots),
-                Title.CODEC.listOf(0, MAX_SUFFIXES).optionalFieldOf("suffixes", List.of()).forGetter(Pool::suffixes)
+                Title.CODEC.listOf(0, MAX_SUFFIXES).optionalFieldOf("suffixes", List.of()).forGetter(Pool::suffixes),
+                Identifier.CODEC.listOf(0, MAX_TERMS).optionalFieldOf("modifiers", List.of()).forGetter(Pool::modifiers)
         ).apply(i, Pool::new));
 
         /**
@@ -228,7 +234,18 @@ public record AtlasNameRules(Pool continent, Domains domains, Pool sects, Pool c
             LinkedHashMap<Identifier, Title> mergedSuffixes = new LinkedHashMap<>();
             for (Title suffix : this.suffixes) mergedSuffixes.putIfAbsent(suffix.term(), suffix);
             for (Title suffix : contribution.suffixes) mergedSuffixes.putIfAbsent(suffix.term(), suffix);
-            return new Pool(List.copyOf(mergedPrefixes), List.copyOf(mergedRoots), List.copyOf(mergedSuffixes.values()));
+            LinkedHashSet<Identifier> mergedModifiers = new LinkedHashSet<>(this.modifiers);
+            mergedModifiers.addAll(contribution.modifiers);
+            return new Pool(List.copyOf(mergedPrefixes), List.copyOf(mergedRoots), List.copyOf(mergedSuffixes.values()),
+                    List.copyOf(mergedModifiers));
+        }
+
+        private AtlasName settlement(long key, AtlasTranslations translations) {
+            Name base = this.draw(key);
+            // Keep a third of settlement names short, independently of the number of modifiers.
+            if (this.modifiers.isEmpty() || index(key + 0x510e527fade682d1L, 3) == 0)
+                return translations.render(base);
+            return translations.render(base, Optional.of(this.modifiers.get(index(key + 0x1f83d9abfb41bd6bL, this.modifiers.size()))));
         }
 
         private Name draw(long key) {

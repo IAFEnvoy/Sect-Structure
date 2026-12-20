@@ -10,19 +10,15 @@ import com.voxelutopia.ultramarine.world.block.RoofTiles;
 import com.voxelutopia.ultramarine.world.block.SnowRoofRidge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Vec3i;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.*;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Rotation;
-import net.minecraft.world.level.block.entity.SignBlockEntity;
-import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -32,7 +28,6 @@ import net.minecraft.world.level.levelgen.structure.TemplateStructurePiece;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.templatesystem.*;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo;
-import net.minecraft.world.level.storage.TagValueInput;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -106,8 +101,6 @@ public final class MountainHall extends TemplateStructurePiece {
                 StructurePlaceSettings settings = this.placeSettings.copy().setBoundingBox(bounds);
                 if (this.separateFloor) settings.addProcessor(SHELL);
                 this.template.placeInWorld(level, this.templatePosition, pivot, settings, random, 2);
-                Component label = this.label(level.getLevel().getServer().getResourceManager());
-                if (label != null) this.placeSign(level, bounds, label);
             });
             return;
         }
@@ -127,8 +120,6 @@ public final class MountainHall extends TemplateStructurePiece {
                 }
             }
             this.template.placeInWorld(level, this.templatePosition, pivot, this.placeSettings.copy().setBoundingBox(bounds), random, 2);
-            Component label = this.label(level.getLevel().getServer().getResourceManager());
-            if (label != null) this.placeSign(level, bounds, label);
             BlockPos.MutableBlockPos roof = new BlockPos.MutableBlockPos();
             for (int x = Math.max(bounds.minX(), this.boundingBox.minX()); x <= Math.min(bounds.maxX(), this.boundingBox.maxX()); x++) {
                 for (int z = Math.max(bounds.minZ(), this.boundingBox.minZ()); z <= Math.min(bounds.maxZ(), this.boundingBox.maxZ()); z++) {
@@ -202,24 +193,5 @@ public final class MountainHall extends TemplateStructurePiece {
             case "dining_hall" -> Kind.DINING;
             default -> null;
         };
-    }
-
-    private void placeSign(WorldGenLevel level, BoundingBox bounds, Component label) {
-        Vec3i size = this.template.getSize();
-        Rotation rotation = this.placeSettings.getRotation();
-        BlockPos pos = this.templatePosition.offset(new BlockPos(size.getX() / 2 - 3, 3, size.getZ() - 1).rotate(rotation));
-        if (!bounds.isInside(pos)) return;
-        level.setBlock(pos.below(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), 2);
-        level.setBlock(pos, Blocks.SPRUCE_SIGN.defaultBlockState().rotate(rotation), 2);
-        if (level.getBlockEntity(pos) instanceof SignBlockEntity sign) {
-            // Protochunk block entities lack a live level for the interactive text-update methods.
-            CompoundTag data = new CompoundTag();
-            SignText text = new SignText().setMessage(1, label);
-            data.store("front_text", SignText.DIRECT_CODEC, text);
-            data.store("back_text", SignText.DIRECT_CODEC, text);
-            data.putBoolean("is_waxed", true);
-            sign.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), data));
-            sign.setChanged();
-        }
     }
 }

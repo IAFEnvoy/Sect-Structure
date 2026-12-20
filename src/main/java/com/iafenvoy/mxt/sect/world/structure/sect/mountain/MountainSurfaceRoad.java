@@ -126,6 +126,7 @@ public final class MountainSurfaceRoad extends StructurePiece {
                 .map(StructureStart::getPieces).flatMap(List::stream).toList();
         BoundingBox bounds = new BoundingBox(pos.getMinBlockX(), chunk.getMinY(), pos.getMinBlockZ(), pos.getMaxBlockX(), chunk.getMaxY(), pos.getMaxBlockZ());
         finish(level, bounds, pos, pieces);
+        MountainTerraceRailings.finish(level, bounds, pieces);
     }
 
     private static void finish(WorldGenLevel level, BoundingBox bounds, ChunkPos chunk, List<StructurePiece> pieces) {
@@ -1122,7 +1123,7 @@ public final class MountainSurfaceRoad extends StructurePiece {
         }
         for (Map.Entry<BlockPos, Tread> cell : treads.entrySet()) {
             BlockPos pos = cell.getKey();
-            if (!cell.getValue().deck() || spanTreads.contains(pos)) continue;
+            if (spanTreads.contains(pos)) continue;
             for (Direction side : SIDES) {
                 BlockPos edge = pos.relative(side);
                 if (budget < 2 || isOpening(openings, pos, side) || !railSpace(surface, edge, treads, details, rails))

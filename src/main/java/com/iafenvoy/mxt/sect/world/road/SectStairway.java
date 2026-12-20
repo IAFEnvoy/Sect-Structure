@@ -330,7 +330,7 @@ public final class SectStairway extends StructurePiece {
                     if ((flags & PIER) != 0) {
                         surface = pillar.defaultBlockState();
                         level.setBlock(cursor.set(x, y + 1, z), surface, SectGroundPiece.pavingUpdates(level));
-                        level.setBlock(cursor.set(x, y + 2, z), Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+                        level.setBlock(cursor.set(x, y + 2, z), SectRoadLamp.stoneLamp(), SectGroundPiece.pavingUpdates(level));
                     }
                     level.setBlock(cursor.set(x, y, z), surface, SectGroundPiece.pavingUpdates(level));
                     continue;

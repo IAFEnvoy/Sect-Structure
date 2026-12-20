@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import org.jspecify.annotations.Nullable;
 import net.minecraft.world.level.ChunkPos;
 
 import java.util.*;
@@ -961,7 +962,10 @@ public final class MountainRoutes {
 
     public enum Layer {GROUND, BRIDGE, TUNNEL}
 
-    public record Point(BlockPos pos, Layer layer, Grade grade) {
+    public record Point(BlockPos pos, Layer layer, Grade grade, @Nullable Direction bank) {
+        public Point(BlockPos pos, Layer layer, Grade grade) {
+            this(pos, layer, grade, null);
+        }
     }
 
     public record Route(Edge edge, List<Point> path, double cost) {

@@ -65,10 +65,15 @@ public record AtlasTranslations(Map<String, Words> languages) {
     }
 
     AtlasName render(Name name) {
+        return this.render(name, Optional.empty());
+    }
+
+    AtlasName render(Name name, Optional<Identifier> modifier) {
         Map<String, String> localized = new HashMap<>();
         this.languages.forEach((locale, words) -> {
-            if (locale.equals(AtlasName.DEFAULT_LANGUAGE) || words.complete(name))
-                localized.put(locale, words.render(name));
+            if (locale.equals(AtlasName.DEFAULT_LANGUAGE) || words.complete(name)
+                    && (modifier.isEmpty() || words.terms.containsKey(modifier.get())))
+                localized.put(locale, words.render(name, modifier));
         });
         return new AtlasName(localized);
     }
@@ -116,8 +121,17 @@ public record AtlasTranslations(Map<String, Words> languages) {
         }
 
         private String render(Name name) {
+            return this.render(name, Optional.empty());
+        }
+
+        private String render(Name name, Optional<Identifier> modifier) {
+            String prefix = this.term(name.prefix());
+            if (modifier.isPresent()) {
+                String join = this.format.orElse(DEFAULT_FORMAT).contains("{prefix}{root}") ? "" : " ";
+                prefix = this.term(modifier.get()) + join + prefix;
+            }
             return (name.qualifier().isEmpty() ? this.format.orElse(DEFAULT_FORMAT) : this.qualifiedFormat.orElse(DEFAULT_QUALIFIED))
-                    .replace("{prefix}", this.term(name.prefix()))
+                    .replace("{prefix}", prefix)
                     .replace("{root}", this.term(name.root()))
                     .replace("{suffix}", this.term(name.suffix()))
                     .replace("{qualifier}", name.qualifier());

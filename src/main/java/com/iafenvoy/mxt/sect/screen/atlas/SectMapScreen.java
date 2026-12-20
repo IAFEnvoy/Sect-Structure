@@ -34,12 +34,30 @@ public final class SectMapScreen extends Screen {
     private static final Identifier PAPER = Sect.id("textures/gui/atlas_paper.png");
     private static final Identifier MAP = Sect.id("dynamic/sect_map");
     private static final int INK = 0xff493b2b, BORDER = 0xff766c58, PLAYER = 0xff177b70;
+    private static final int ARENA = 0xffd68b28, PLAZA = 0xff98aaba;
+    private static final int MAIN = 0xff4f3c30, PATH = 0xff796953, TIMBER = 0xff92462f, CONTOUR = 0xffa79376;
+    private static final List<LegendEntry> LEGEND = List.of(
+            new LegendEntry("atlas.sect.player", PLAYER, 0),
+            new LegendEntry("sect_map.sect.marker.arena", ARENA, 0),
+            new LegendEntry("sect_map.sect.legend.plaza", PLAZA, 0),
+            new LegendEntry("sect_map.sect.legend.buildings", 0xff596a69, 0),
+            new LegendEntry("sect_map.sect.marker.landmark", 0xff8e5041, 0),
+            new LegendEntry("atlas.sect.roads", MAIN, 3),
+            new LegendEntry("sect_map.sect.legend.path", PATH, 1),
+            new LegendEntry("sect_map.sect.legend.bridge", TIMBER, 2),
+            new LegendEntry("sect_map.sect.legend.contour", CONTOUR, 1));
+
+    private record LegendEntry(String key, int color, int thickness) {
+    }
+
     private static final Object2IntMap<MapColor> COLOR_OVERRIDE = Util.make(new Object2IntOpenHashMap<>(), map -> {
         map.put(MapColor.TERRACOTTA_GREEN, 0xa1a47c);
         map.put(MapColor.TERRACOTTA_LIGHT_GREEN, 0xbaae97);
         map.put(MapColor.TERRACOTTA_LIGHT_GRAY, 0xbaae97);
         map.put(MapColor.TERRACOTTA_WHITE, 0xd6c9b3);
         map.put(MapColor.SNOW, 0xe7e4d8);
+        map.put(MapColor.COLOR_ORANGE, ARENA);
+        map.put(MapColor.CLAY, PLAZA);
         map.put(MapColor.WATER, 0x809f9e);
         map.put(MapColor.TERRACOTTA_CYAN, 0x596a69);
         map.put(MapColor.TERRACOTTA_RED, 0x8e5041);
@@ -52,7 +70,7 @@ public final class SectMapScreen extends Screen {
     private final EnumMap<Kind, ItemStack> icons = new EnumMap<>(Kind.class);
     private final Map<ResourceKey<SectPeak>, ItemStack> peakIcons = new HashMap<>();
     private double u = .5, v = .5, zoom;
-    private int left, top, side;
+    private int left, top, side, legendWidth;
     private boolean uploaded, dragging;
 
     public SectMapScreen(SectMapChart chart, Optional<AtlasName> name) {
@@ -96,10 +114,11 @@ public final class SectMapScreen extends Screen {
 
     @Override
     protected void init() {
-        this.side = Math.max(1, Math.min(this.width - 36, this.height - 76));
-        this.left = (this.width - this.side) / 2;
+        this.legendWidth = 30 + LEGEND.stream().mapToInt(entry -> this.font.width(Component.translatable(entry.key()))).max().orElseThrow();
+        this.side = Math.max(1, Math.min(this.width - 36 - this.legendWidth, this.height - 76));
+        this.left = (this.width - this.side - this.legendWidth) / 2;
         this.top = (this.height - this.side) / 2 - 10;
-        int buttons = this.top + this.side + 10, center = this.width / 2;
+        int buttons = this.top + this.side + 10, center = this.left + this.side / 2;
         this.addRenderableWidget(Button.builder(Component.literal("−"), b -> this.zoomAt(.5, .5, 1 / 1.5)).bounds(center - 66, buttons, 20, 20).build());
         this.addRenderableWidget(Button.builder(Component.translatable("plate_map.sect.overview"), _ -> {
             this.zoom = this.overviewZoom;
@@ -138,7 +157,7 @@ public final class SectMapScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mx, int my, float delta) {
         int right = this.left + this.side, bottom = this.top + this.side;
-        graphics.blit(PAPER, this.left - 12, this.top - 23, right + 12, bottom + 37, 0, 1, 0, 1);
+        graphics.blit(PAPER, this.left - 12, this.top - 23, right + this.legendWidth + 12, bottom + 37, 0, 1, 0, 1);
         graphics.text(this.font, this.title, this.left, this.top - 15, INK, false);
         graphics.text(this.font, "N ↑", right - this.font.width("N ↑"), this.top - 15, INK, false);
         double half = .5 / this.zoom;
@@ -155,13 +174,19 @@ public final class SectMapScreen extends Screen {
                 default -> false;
             };
             int radius = minor ? 3 : 9;
-            graphics.fill(x - radius + 1, y - radius + 1, x + radius - 1, y + radius - 1, 0xfff8e8c5);
+            int fill = switch (marker.kind()) {
+                case ARENA -> ARENA;
+                case COURT -> PLAZA;
+                default -> 0xfff8e8c5;
+            };
+            graphics.fill(x - radius + 1, y - radius + 1, x + radius - 1, y + radius - 1, fill);
             graphics.outline(x - radius, y - radius, 2 * radius, 2 * radius, BORDER);
             if (!minor) graphics.fakeItem(this.icon(marker), x - 8, y - 8);
             pins.add(new Pin(x, y, radius, marker));
         }
         ArrayList<Label> labels = new ArrayList<>();
         for (Pin pin : pins) {
+            if (pin.marker().kind() == Kind.ARENA || pin.marker().kind() == Kind.COURT) continue;
             if (pin.marker().name().isEmpty() && this.zoom < this.overviewZoom * 1.35) continue;
             Component name = label(pin.marker());
             int w = this.font.width(name);
@@ -182,7 +207,26 @@ public final class SectMapScreen extends Screen {
             }
         }
         graphics.disableScissor();
+        this.drawLegend(graphics, right + 10);
         super.extractRenderState(graphics, mx, my, delta);
+    }
+
+    private void drawLegend(GuiGraphicsExtractor graphics, int x) {
+        graphics.text(this.font, Component.translatable("atlas.sect.legend"), x, this.top - 15, INK, false);
+        graphics.fill(x, this.top - 3, x + this.legendWidth - 10, this.top - 2, BORDER);
+        int spacing = Math.min(18, this.side / LEGEND.size());
+        int y = this.top + spacing / 2;
+        for (LegendEntry entry : LEGEND) {
+            if (entry.thickness() == 0) {
+                graphics.fill(x + 2, y - 4, x + 11, y + 5, entry.color());
+                graphics.outline(x + 2, y - 4, 9, 9, BORDER);
+            } else {
+                int start = y - entry.thickness() / 2;
+                graphics.fill(x, start, x + 13, start + entry.thickness(), entry.color());
+            }
+            graphics.text(this.font, Component.translatable(entry.key()), x + 19, y - 4, INK, false);
+            y += spacing;
+        }
     }
 
     private ItemStack icon(SectMapMarker marker) {
@@ -204,12 +248,12 @@ public final class SectMapScreen extends Screen {
         double originX = this.left + this.side * (.5 + (.5 / size - this.u) * this.zoom);
         double originY = this.top + this.side * (.5 + (.5 / size - this.v) * this.zoom);
         for (SectMapContours.Line contour : this.contours)
-            this.drawStroke(graphics, contour.from(), contour.to(), originX, originY, pixel, contour.index() ? .42f : .28f, contour.index() ? 0xffa79376 : 0xffb9aa8e);
+            this.drawStroke(graphics, contour.from(), contour.to(), originX, originY, pixel, contour.index() ? .42f : .28f, contour.index() ? CONTOUR : 0xffb9aa8e);
         for (int layer = 0; layer < 4; layer++) {
             boolean main = layer >= 2, casing = (layer & 1) == 0;
             for (SectMapRoads.Stroke line : this.roads.strokes()) {
                 if (line.main() != main) continue;
-                int ink = casing ? 0xffeee1c1 : line.timber() ? 0xff92462f : main ? 0xff4f3c30 : 0xff796953;
+                int ink = casing ? 0xffeee1c1 : line.timber() ? TIMBER : main ? MAIN : PATH;
                 float width = main ? casing ? 1.38f : .99f : casing ? .77f : .49f;
                 this.drawStroke(graphics, line.from(), line.to(), originX, originY, pixel, width, ink);
             }

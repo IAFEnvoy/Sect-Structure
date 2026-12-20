@@ -13,7 +13,8 @@ import static com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainRoutes
  * Select crossings before the ordinary ground roads are split into chunk-local guides.
  */
 public final class MountainValleyBridges {
-    private static final int MAX_SPAN = 144, MIN_SPAN = 8, DROP = 4, CLEARANCE = 5;
+    static final int MAX_SPAN = 144, MIN_SPAN = 8;
+    private static final int DROP = 4, CLEARANCE = 5;
 
     private MountainValleyBridges() {
     }

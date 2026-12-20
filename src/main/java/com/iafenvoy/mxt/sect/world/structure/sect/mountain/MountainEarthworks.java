@@ -91,7 +91,7 @@ public final class MountainEarthworks {
         }
         List<MountainWorks.Run> retaining = MountainRetainingWalls.plan(view, sites, roads.keySet(), budget.peakBudget() - peaksUsed);
         peaksUsed += MountainWorks.volume(retaining);
-        peaksUsed += MountainTerraceRailings.add(sites, roads.keySet(), retaining, budget.peakBudget() - peaksUsed);
+        peaksUsed += MountainTerraceRailings.add(sites, roads, retaining, budget.peakBudget() - peaksUsed);
         List<MountainWorks.Run> humps = clearHumps(view, roads, sites, budget.roadBudget() / 8);
         return new Plan(network, List.copyOf(sites), List.copyOf(omitted), humps, retaining, peaksUsed, facilitiesUsed, MountainWorks.volume(humps));
     }
@@ -101,6 +101,9 @@ public final class MountainEarthworks {
         if (network.routes().stream().noneMatch(r -> r.edge().b().equals(node) && r.edge().a().type() != Type.POI))
             return null;
         MountainFacilities.Kind kind = facility.kind();
+        // Count only pads that actually fit. Reserve the remaining court slots for road junctions.
+        if (kind == MountainFacilities.Kind.COURT && sites.stream().anyMatch(site -> site.kind() == MountainFacilities.Kind.COURT))
+            return null;
         return fit(view, templates, network, roads, sites, node, kind, switch (kind) {
             case ARENA -> "training_yard";
             case RESIDENCE -> "lodging";

@@ -61,19 +61,21 @@ public final class AtlasNaming {
 
     public static Pool readPool(Registry<Pool> registry, String name) {
         TagKey<Pool> tag = TagKey.create(SectResourceKeys.ATLAS_NAME_POOL, Sect.id(name));
-        Set<Identifier> prefixes = new LinkedHashSet<>(), roots = new LinkedHashSet<>();
+        Set<Identifier> prefixes = new LinkedHashSet<>(), roots = new LinkedHashSet<>(), modifiers = new LinkedHashSet<>();
         Map<Identifier, Title> suffixes = new LinkedHashMap<>();
         for (Holder<Pool> entry : registry.getOrThrow(tag)) {
             Pool pool = entry.value();
             prefixes.addAll(pool.prefixes());
             roots.addAll(pool.roots());
+            modifiers.addAll(pool.modifiers());
             for (Title suffix : pool.suffixes()) suffixes.putIfAbsent(suffix.term(), suffix);
         }
         if (prefixes.isEmpty() || roots.isEmpty() || suffixes.isEmpty())
             throw new IllegalStateException("Atlas name tag " + tag.location() + " must supply prefixes, roots and suffixes");
-        if (prefixes.size() > Pool.MAX_TERMS || roots.size() > Pool.MAX_TERMS || suffixes.size() > Pool.MAX_SUFFIXES)
+        if (prefixes.size() > Pool.MAX_TERMS || roots.size() > Pool.MAX_TERMS || modifiers.size() > Pool.MAX_TERMS
+                || suffixes.size() > Pool.MAX_SUFFIXES)
             throw new IllegalStateException("Atlas name tag " + tag.location() + " exceeds its vocabulary limits");
-        return new Pool(List.copyOf(prefixes), List.copyOf(roots), List.copyOf(suffixes.values()));
+        return new Pool(List.copyOf(prefixes), List.copyOf(roots), List.copyOf(suffixes.values()), List.copyOf(modifiers));
     }
 
     /**

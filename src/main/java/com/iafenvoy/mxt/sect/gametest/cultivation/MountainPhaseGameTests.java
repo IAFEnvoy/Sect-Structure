@@ -64,6 +64,7 @@ import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.NonNull;
 
@@ -77,6 +78,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -191,6 +193,12 @@ public final class MountainPhaseGameTests {
         peakTag.putString("peak_name", "Formation Peak");
         MountainHall gate = MountainHall.onPlatform(templates, Sect.id("sect/gates/campus_gate_1"),
                 new BlockPos(0, 80, 0), Rotation.NONE, null, null);
+        MountainHall arena = MountainHall.onPlatform(templates, Sect.id("sect/training/training_yard_1"),
+                new BlockPos(80, 80, 0), Rotation.NONE, null, null);
+        SectMapChart yard = SectMapDrawing.draw(level, List.of(arena));
+        helper.assertTrue(yard.markers().size() == 1 && yard.markers().getFirst().kind() == SectMapMarker.Kind.ARENA
+                        && yard.pixels()[64 * SectMapChart.SIDE + 64] == MapColor.COLOR_ORANGE.getPackedId(MapColor.Brightness.NORMAL),
+                "The sparring ring must have its own map color and marker");
         SectMapChart chart = SectMapDrawing.draw(level, List.of(new MountainHall(templates, peakTag), gate));
         List<SectMapMarker> markers = chart.markers();
         helper.assertTrue(markers.size() == 2
@@ -657,6 +665,39 @@ public final class MountainPhaseGameTests {
                 new MountainWorks.Run(clippedCliff.getX(), clippedCliff.getZ(), clippedCliff.getY(), clippedCliff.getY(),
                         MountainWorks.Material.COURTYARD_RAIL, isolatedRail))))));
         helper.assertTrue(level.getBlockState(clippedCliff).is(marble), "A real cliff at the generation clip edge lost its railing");
+
+        // A one-block shoulder above a deep drop still needs protection.
+        level.setBlock(clippedCliff, Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(clippedCliff.north().below(2), Blocks.DIRT.defaultBlockState(), 2);
+        for (int depth = 1; depth <= 4; depth++)
+            level.setBlock(clippedCliff.north(2).below(depth), Blocks.AIR.defaultBlockState(), 2);
+        MountainTerraceRailings.finish(level, cliffBounds, new PiecesContainer(List.of(new MountainWorksPiece(List.of(
+                new MountainWorks.Run(clippedCliff.getX(), clippedCliff.getZ(), clippedCliff.getY(), clippedCliff.getY(),
+                        MountainWorks.Material.COURTYARD_RAIL, isolatedRail))))));
+        helper.assertTrue(level.getBlockState(clippedCliff).is(marble), "A narrow shoulder hid a cliff");
+
+        List<MountainWorks.Run> road = new ArrayList<>();
+        for (BlockPos post : List.of(clippedFlat, clippedCliff)) {
+            level.setBlock(post, Blocks.SPRUCE_FENCE.defaultBlockState(), 2);
+            level.setBlock(post.above(), Blocks.LANTERN.defaultBlockState(), 2);
+            road.add(new MountainWorks.Run(post.getX(), post.getZ(), post.getY(), post.getY(),
+                    MountainWorks.Material.RAIL, Blocks.SPRUCE_FENCE.defaultBlockState()));
+            road.add(new MountainWorks.Run(post.getX(), post.getZ(), post.getY() + 1, post.getY() + 1,
+                    MountainWorks.Material.LIGHT, Blocks.LANTERN.defaultBlockState()));
+        }
+        CompoundTag savedRoad = new MountainWorksPiece(road).createTag(context);
+        savedRoad.putBoolean("road", true);
+        MountainTerraceRailings.finish(level, BoundingBox.fromCorners(clippedFlat, clippedCliff.above()),
+                new PiecesContainer(List.of(new MountainWorksPiece(savedRoad))));
+        helper.assertTrue(level.isEmptyBlock(clippedFlat) && level.isEmptyBlock(clippedFlat.above()),
+                "Flat road kept an unnecessary fence or floating lantern");
+        helper.assertTrue(level.getBlockState(clippedCliff).is(Blocks.SPRUCE_FENCE)
+                        && level.getBlockState(clippedCliff.above()).is(Blocks.LANTERN),
+                "Cliff lost its fence or lantern");
+        level.setBlock(clippedFlat, Blocks.SPRUCE_FENCE.defaultBlockState(), 2);
+        level.setBlock(clippedFlat.north().below(), Blocks.WATER.defaultBlockState(), 2);
+        MountainTerraceRailings.finish(level, clippedBounds, new PiecesContainer(List.of(new MountainWorksPiece(savedRoad))));
+        helper.assertTrue(level.getBlockState(clippedFlat).is(Blocks.SPRUCE_FENCE), "Low water crossing lost its rail");
         helper.succeed();
     }
 
@@ -1668,14 +1709,14 @@ public final class MountainPhaseGameTests {
                 && r.edge().a().type() == MountainTopology.Type.POI && r.edge().b().type() == MountainTopology.Type.POI).count();
         List<MountainRoutes.Crossing> crossings = MountainRoutes.crossings(compiled.routes());
         helper.assertTrue(slabs > stairs, "Expected half steps to replace the majority of stairs");
-        long lamps = compiled.runs().stream().filter(r -> r.material() == MountainWorks.Material.LANTERN).count();
+        long lamps = compiled.runs().stream().filter(r -> r.material() == MountainWorks.Material.LIGHT).count();
         helper.assertTrue(lamps > 0, "Missing roadside lamps");
         HashSet<Long> supports = new HashSet<>();
         for (MountainWorks.Run r : compiled.runs())
             if (r.material() == MountainWorks.Material.LAMP_BASE || r.material() == MountainWorks.Material.RAIL)
                 supports.add(BlockPos.asLong(r.x(), r.high() + 1, r.z()));
         for (MountainWorks.Run r : compiled.runs())
-            if (r.material() == MountainWorks.Material.LANTERN)
+            if (r.material() == MountainWorks.Material.LIGHT)
                 helper.assertTrue(supports.contains(BlockPos.asLong(r.x(), r.low(), r.z())), "Unsupported road lamp");
         helper.assertTrue(compiled.volume() + earth.roadsReserved() <= chosen.roadBudget(), "Roads exceeded their hard budget");
         helper.assertTrue(links >= 2, "Expected two completed path shortcuts, got " + links);
@@ -1688,7 +1729,17 @@ public final class MountainPhaseGameTests {
                                 || compiled.runs().stream().anyMatch(r -> r.material() == MountainWorks.Material.PAVING && r.contains(p)),
                         "Gap in gate plaza at " + p);
             }
-        helper.assertTrue(compiled.plazas().size() >= 2, "Missing shared junction plaza");
+        List<BlockPos> courts = new ArrayList<>(compiled.plazas());
+        for (MountainEarthworks.Site site : earth.sites())
+            if (site.kind() == MountainFacilities.Kind.COURT) courts.add(site.node().pos());
+        helper.assertTrue(compiled.plazas().size() >= 2 && courts.size() <= 3,
+                "Expected two or three foothill courts including a road junction, found " + courts);
+        for (int i = 0; i < courts.size(); i++) {
+            BlockPos a = courts.get(i);
+            for (BlockPos b : courts.subList(i + 1, courts.size()))
+                helper.assertTrue(Math.hypot(a.getX() - b.getX(), a.getZ() - b.getZ()) >= 64,
+                        "Crowded foothill courts at " + a + " and " + b);
+        }
         for (MountainRoutes.Crossing crossing : crossings) {
             int ground = crossing.lower().getY(), deck = crossing.upper().getY();
             switch (crossing.upperLayer()) {
@@ -1712,19 +1763,19 @@ public final class MountainPhaseGameTests {
         List<MountainWorks.Run> bore = MountainRoadworks.paving(view, List.of(tunnel), palette, LongSet.of(), Long.MAX_VALUE);
         BlockPos portal = tunnel.path().getFirst().pos();
         assertMaterial(helper, bore, portal.above(6), MountainWorks.Material.LINING);
-        assertMaterial(helper, bore, portal.above(5), MountainWorks.Material.LANTERN);
+        assertMaterial(helper, bore, portal.above(5), MountainWorks.Material.LIGHT);
         for (int dy = 1; dy <= 4; dy++)
             assertMaterial(helper, bore, portal.above(dy), MountainWorks.Material.AIR);
         assertMaterial(helper, bore, tunnel.path().get(1).pos().above(5), MountainWorks.Material.AIR);
         helper.assertTrue(bore.stream().anyMatch(r -> r.contains(portal.above(5))
-                        && r.state().getValue(BlockStateProperties.HANGING)),
-                "Tunnel lantern must hang from the raised lining");
+                        && r.state().is(Blocks.OCHRE_FROGLIGHT)),
+                "Tunnel light must sit below the raised lining");
         MountainRoutes.Route longBore = route(IntStream.rangeClosed(0, 21).mapToObj(portal::south).toList(),
                 MountainTopology.Grade.TRAIL, MountainRoutes.Layer.TUNNEL);
         List<MountainWorks.Run> lit = MountainRoadworks.paving(view, List.of(longBore), palette, LongSet.of(), Long.MAX_VALUE);
         for (int offset : new int[]{0, 8, 16, 21}) {
             BlockPos lamp = portal.south(offset).above(5);
-            assertMaterial(helper, lit, lamp, MountainWorks.Material.LANTERN);
+            assertMaterial(helper, lit, lamp, MountainWorks.Material.LIGHT);
             assertMaterial(helper, lit, lamp.above(), MountainWorks.Material.LINING);
             assertMaterial(helper, lit, lamp.below(), MountainWorks.Material.AIR);
         }
@@ -1819,7 +1870,9 @@ public final class MountainPhaseGameTests {
             span.add(new MountainWorks.Run(deck.getX(), deck.getZ(), deck.getY() + 1, deck.getY() + 3, MountainWorks.Material.FIT_CUT));
         }
         level.setBlock(blocked.above(2), stone, 2);
-        level.setBlock(clear.above(), Blocks.SNOW.defaultBlockState(), 2);
+        level.setBlock(clear, Blocks.BAMBOO.defaultBlockState(), 2);
+        level.setBlock(clear.above(), Blocks.BAMBOO.defaultBlockState(), 2);
+        level.setBlock(clear.above(2), Blocks.SNOW.defaultBlockState(), 2);
         level.setBlock(clear.above(4), stone, 2);
         CompoundTag fixed = new MountainWorksPiece(span).createTag(codec);
         fixed.putBoolean("road", true);
@@ -1829,12 +1882,12 @@ public final class MountainPhaseGameTests {
         helper.assertTrue(level.isEmptyBlock(blocked) && level.isEmptyBlock(blocked.below()) && level.getBlockState(blocked.above(2)).equals(stone),
                 "Blocked walkway must preserve the rock and skip its footing");
         helper.assertTrue(level.getBlockState(clear).is(Blocks.SPRUCE_PLANKS) && level.isEmptyBlock(clear.above())
-                        && level.getBlockState(clear.below(2)).equals(stone) && level.getBlockState(clear.above(4)).equals(stone),
+                        && level.isEmptyBlock(clear.above(2)) && level.getBlockState(clear.below(2)).equals(stone) && level.getBlockState(clear.above(4)).equals(stone),
                 "A clear walkway must leave the solid support and rock above its clearance intact");
         // Clip the real hall to individual columns so the test does not touch adjacent fixtures.
         Rotation rotation = Rotation.CLOCKWISE_90;
         List<BlockPos> samples = List.of(new BlockPos(17, 2, 24), new BlockPos(10, 2, 16), new BlockPos(9, 2, 16));
-        List<Block> expected = List.of(Blocks.PRISMARINE_BRICKS, Blocks.SEA_LANTERN, Blocks.WATER);
+        List<Block> expected = List.of(Blocks.PRISMARINE_BRICKS, Blocks.PEARLESCENT_FROGLIGHT, Blocks.WATER);
         for (int i = 0; i < samples.size(); i++) {
             BlockPos point = floor.above(4).east(i);
             BlockPos origin = point.subtract(samples.get(i).rotate(rotation));
@@ -2110,6 +2163,208 @@ public final class MountainPhaseGameTests {
         verifyCampus(helper, SEED, new ChunkPos(7, 21), "enormous", "mountain");
     }
 
+    public static void campusBridgeApproach(GameTestHelper helper) {
+        verifyCampus(helper, 6565086568267419554L, new ChunkPos(31, -255), "enormous", "bridge");
+    }
+
+    private static void checkMarketOverpass(GameTestHelper helper, List<StructurePiece> pieces) {
+        Set<BlockPos> decks = new HashSet<>(), posts = new HashSet<>(), courts = new HashSet<>();
+        for (StructurePiece piece : pieces) {
+            if (!(piece instanceof MountainWorksPiece works)) continue;
+            for (MountainWorks.Run run : works.runs()) {
+                if (run.x() < 4300 || run.x() > 4327 || run.z() < -3673 || run.z() > -3672) continue;
+                for (int y = run.low(); y <= run.high(); y++) {
+                    BlockPos pos = new BlockPos(run.x(), y, run.z());
+                    switch (run.material()) {
+                        case DECK -> decks.add(pos);
+                        case RAIL -> posts.add(pos);
+                        case COURTYARD -> courts.add(pos);
+                    }
+                }
+            }
+        }
+        for (int x = 4300; x <= 4327; x++) {
+            BlockPos court = new BlockPos(x, 78, -3672);
+            helper.assertTrue(courts.contains(court), "Missing lower market at " + court);
+            helper.assertTrue(decks.stream().anyMatch(edge -> edge.getX() == court.getX() && edge.getZ() == court.getZ()
+                    && edge.getY() > court.getY() + 3 && decks.contains(edge.north()) && posts.contains(edge.above())),
+                    "Missing elevated bridge shoulder or fence over " + court);
+        }
+    }
+
+    private static void checkBambooFlight(GameTestHelper helper, List<StructurePiece> pieces) {
+        Set<BlockPos> treads = new HashSet<>(), rails = new HashSet<>();
+        for (StructurePiece piece : pieces) {
+            if (!(piece instanceof MountainWorksPiece works) || !works.road()) continue;
+            for (MountainWorks.Run run : works.runs()) {
+                if (run.x() < 4433 || run.x() > 4481 || run.z() < -3622 || run.z() > -3604 || run.high() <= 77) continue;
+                BlockPos p = new BlockPos(run.x(), run.high(), run.z());
+                switch (run.material()) {
+                    case PAVING, DECK, WALKWAY -> treads.add(p);
+                    case RAIL -> rails.add(p);
+                }
+            }
+        }
+        treads.removeIf(p -> rails.contains(p.above()));
+        int last = 111;
+        for (int x = 4433; x <= 4481; x++) {
+            int row = x;
+            List<BlockPos> steps = treads.stream().filter(p -> p.getX() == row).toList();
+            helper.assertTrue(steps.size() >= 5, "Narrow bamboo flight at " + x);
+            int y = steps.getFirst().getY();
+            helper.assertTrue(last >= y && last - y <= 1 && steps.stream().allMatch(p -> p.getY() == y)
+                            && steps.stream().mapToInt(BlockPos::getZ).max().orElseThrow()
+                            - steps.stream().mapToInt(BlockPos::getZ).min().orElseThrow() == steps.size() - 1,
+                    "Uneven bamboo flight at " + x + ": " + steps);
+            last = y;
+        }
+    }
+
+    private static void checkHillside(GameTestHelper helper, List<StructurePiece> pieces) {
+        Map<BlockPos, BlockState> rails = new HashMap<>(), lamps = new HashMap<>();
+        Set<BlockPos> road = new HashSet<>();
+        for (StructurePiece piece : pieces) {
+            if (!(piece instanceof MountainWorksPiece works)) continue;
+            for (MountainWorks.Run run : works.runs()) {
+                if (run.x() < 547 || run.x() > 608 || run.z() < -3848 || run.z() > -3805) continue;
+                BlockPos p = new BlockPos(run.x(), run.high(), run.z());
+                switch (run.material()) {
+                    case PAVING, DECK, WALKWAY -> road.add(p);
+                    case RAIL -> rails.put(p, run.state());
+                    case LIGHT -> lamps.put(p, run.state());
+                }
+            }
+        }
+        int lit = 0;
+        for (var lamp : lamps.entrySet()) {
+            if (!rails.containsKey(lamp.getKey().below())) continue;
+            helper.assertTrue(lamp.getValue().is(Blocks.LANTERN) && !lamp.getValue().getValue(BlockStateProperties.HANGING),
+                    "Expected standing lantern on fence at " + lamp.getKey());
+            lit++;
+        }
+        helper.assertTrue(lit >= 2, "Missing lights on hillside railings");
+        BlockPos[] landings = {new BlockPos(560, 144, -3846), new BlockPos(560, 143, -3841),
+                new BlockPos(550, 139, -3841), new BlockPos(550, 131, -3822), new BlockPos(566, 124, -3822),
+                new BlockPos(566, 119, -3834), new BlockPos(576, 115, -3834), new BlockPos(576, 113, -3807),
+                new BlockPos(605, 110, -3807)};
+        boolean descending = false;
+        BlockPos current = landings[0];
+        for (int i = 1; i < landings.length; i++) {
+            BlockPos end = landings[i];
+            int dx = Integer.signum(end.getX() - current.getX()), dz = Integer.signum(end.getZ() - current.getZ());
+            while (current.getX() != end.getX() || current.getZ() != end.getZ()) {
+                current = current.offset(dx, 0, dz);
+                boolean step = !road.contains(current);
+                helper.assertFalse(step && descending, "Consecutive full rises at " + current);
+                if (step) current = current.below();
+                descending = step;
+                for (int k = -1; k <= 1; k++) {
+                    BlockPos tread = current.offset(dz * k, 0, dx * k);
+                    helper.assertTrue(road.contains(tread) && !rails.containsKey(tread.above()), "Broken hillside tread " + tread);
+                }
+            }
+            helper.assertTrue(current.equals(end), "Uneven hillside landing at " + end);
+        }
+    }
+
+    private static void checkCutBank(GameTestHelper helper, List<StructurePiece> pieces, Function<ChunkPos, ProtoChunk> terrain) {
+        Set<BlockPos> paving = new HashSet<>(), rails = new HashSet<>();
+        for (StructurePiece piece : pieces) {
+            if (!(piece instanceof MountainWorksPiece works)) continue;
+            for (MountainWorks.Run run : works.runs()) {
+                if (run.x() < 556 || run.x() > 567 || run.z() < -3890 || run.z() > -3858) continue;
+                BlockPos p = new BlockPos(run.x(), run.high(), run.z());
+                if (run.material() == MountainWorks.Material.PAVING) {
+                    helper.assertFalse(run.state().is(Blocks.SPRUCE_PLANKS) || run.state().is(Blocks.SPRUCE_SLAB)
+                            || run.state().is(Blocks.SPRUCE_STAIRS), "Timber in stone cut " + p);
+                    paving.add(p);
+                }
+                if (run.material() == MountainWorks.Material.RAIL) rails.add(p);
+            }
+        }
+        Map<ChunkPos, ProtoChunk> chunks = new HashMap<>();
+        // The higher court is west of the road. Check the graded terrain, not just the input survey.
+        for (BlockPos center : List.of(new BlockPos(563, 141, -3886), new BlockPos(562, 142, -3875),
+                new BlockPos(561, 143, -3866), new BlockPos(560, 144, -3860))) {
+            for (int dx = -1; dx <= 1; dx++) {
+                BlockPos p = center.east(dx);
+                helper.assertTrue(paving.contains(p), "Missing stone shelf at " + p);
+                ProtoChunk chunk = chunks.computeIfAbsent(ChunkPos.containing(p), terrain);
+                for (int dy = 1; dy <= 3; dy++)
+                    helper.assertTrue(chunk.getBlockState(p.above(dy)).isAir(), "Buried shelf at " + p);
+            }
+            helper.assertTrue(rails.contains(center.east(2).above()), "Missing outer guard at " + center);
+            for (int dx = -3; dx <= 1; dx++)
+                helper.assertFalse(rails.contains(center.east(dx).above()), "Fence inside bank at " + center);
+        }
+    }
+
+    private static void checkBridgeApproach(GameTestHelper helper, List<StructurePiece> pieces, Function<ChunkPos, ProtoChunk> terrain) {
+        checkHillside(helper, pieces);
+        checkCutBank(helper, pieces, terrain);
+        // From the rear of the body peak to the shared fork beside the herb garden.
+        Set<BlockPos> surface = new HashSet<>(), barriers = new HashSet<>();
+        for (StructurePiece piece : pieces) {
+            if (!(piece instanceof MountainWorksPiece works)) continue;
+            for (MountainWorks.Run run : works.runs()) {
+                if (run.x() < 460 || run.x() > 572 || run.z() < -4057 || run.z() > -3850) continue;
+                BlockPos pos = new BlockPos(run.x(), run.high(), run.z());
+                switch (run.material()) {
+                    case DECK, PAVING, COURTYARD -> surface.add(pos);
+                    case RAIL, COURTYARD_RAIL -> barriers.add(pos);
+                }
+                helper.assertFalse(run.material() == MountainWorks.Material.DECK && run.x() == 471
+                                && run.z() == -3930 && run.high() > 155,
+                        "Bridge still wraps around to the front of the peak");
+            }
+        }
+        Map<ChunkPos, ProtoChunk> chunks = new HashMap<>();
+        BlockPos previous = new BlockPos(463, 162, -3918);
+        helper.assertTrue(surface.contains(previous) && !barriers.contains(previous.above()), "Rear courtyard is closed");
+        for (int i = 0; i <= 117; i++) {
+            int dx = Math.round(54f * i / 117);
+            BlockPos point = new BlockPos(464 + dx, 162 - Math.round(14f * i / 117), -3918 + i - dx);
+            helper.assertTrue(surface.contains(point) && !barriers.contains(point.above())
+                            && previous.distManhattan(point) <= 2,
+                    "Broken or bent viaduct at " + point);
+            ProtoChunk chunk = chunks.computeIfAbsent(ChunkPos.containing(point), terrain);
+            for (int dy = 1; dy <= 3; dy++)
+                helper.assertTrue(chunk.getBlockState(point.above(dy)).isAir(), "Terrain blocks the bridge at " + point);
+            previous = point;
+        }
+        for (int x : new int[]{516, 518, 519, 520}) {
+            BlockPos fork = new BlockPos(x, 148, -3854);
+            helper.assertTrue(surface.contains(fork) && !barriers.contains(fork.above()), "Branch disconnected at " + fork);
+        }
+
+        // The northern road becomes a deck during construction. A single chord would cross a courtyard.
+        int[][] bends = {{507, -4057}, {530, -4035}, {535, -4016}, {571, -3972}};
+        previous = new BlockPos(507, 150, -4057);
+        for (int segment = 1; segment < bends.length; segment++) {
+            int[] a = bends[segment - 1], b = bends[segment];
+            int steps = b[0] - a[0] + b[1] - a[1];
+            for (int i = 0; i <= steps; i++) {
+                int dx = Math.round((float) (b[0] - a[0]) * i / steps);
+                BlockPos point = new BlockPos(a[0] + dx, previous.getY(), a[1] + i - dx);
+                if (!surface.contains(point)) point = surface.contains(point.below()) ? point.below() : point.above();
+                helper.assertTrue(surface.contains(point) && !barriers.contains(point.above()),
+                        "Bent or disconnected northern road at " + point);
+                ProtoChunk chunk = chunks.computeIfAbsent(ChunkPos.containing(point), terrain);
+                for (int dy = 1; dy <= 3; dy++)
+                    helper.assertTrue(chunk.getBlockState(point.above(dy)).isAir(), "Terrain blocks the road at " + point);
+                previous = point;
+            }
+        }
+    }
+
+    public static void plateau(GameTestHelper helper) {
+        verifyCampus(helper, 7626035539291324666L, new ChunkPos(-241, 20), "enormous", "plateau");
+    }
+
+    public static void bamboo(GameTestHelper helper) {
+        verifyCampus(helper, 7626035539291324666L, new ChunkPos(276, -225), "enormous", "bamboo");
+    }
+
     public static void plainsDistricts(GameTestHelper helper) {
         verifyCampus(helper, 41777L, new ChunkPos(405, -177), "large", "plains");
     }
@@ -2261,11 +2516,17 @@ public final class MountainPhaseGameTests {
         List<String> labels = pieces.stream().filter(MountainHall.class::isInstance).map(MountainHall.class::cast)
                 .filter(MountainHall::hasPeakName).map(h -> h.createTag(serialization).getStringOr("peak_name", "")).toList();
         boolean plains = mode.equals("plains");
-        // This plains start reaches three highland groups as well as two lowland groups.
+        // A highland biome can contain a flat plot. Peak names require ten blocks of relief, even on unraised plots.
         long peaks = labels.stream().filter(label -> label.endsWith("峰")).count();
         long halls = labels.stream().filter(label -> label.endsWith("堂")).count();
-        helper.assertTrue(plains ? peaks == 3 && halls == 2 && labels.size() == 5
-                : !labels.isEmpty() && peaks == labels.size(), "Unexpected " + mode + " labels: " + labels);
+        boolean expected = switch (mode) {
+            case "plains" -> peaks == 2 && halls == 3;
+            case "plateau" -> peaks == 0 && halls == 8;
+            case "bamboo" -> peaks == 5 && halls == 3;
+            case "bridge" -> peaks == 8 && halls == 1;
+            default -> !labels.isEmpty() && peaks == labels.size();
+        };
+        helper.assertTrue(expected && peaks + halls == labels.size(), "Unexpected " + mode + " labels: " + labels);
         if (plains) {
             HashMap<Long, Integer> levels = new HashMap<>();
             for (StructurePiece piece : pieces)
@@ -2314,6 +2575,17 @@ public final class MountainPhaseGameTests {
                         + " " + h.getBoundingBox().minY() + " " + h.hasPeakName() + " " + h.createTag(serialization).getStringOr("Rot", "?"))
                 .collect(Collectors.joining("\n"));
         MountainDebugData.campus(DEBUG, output, seed, root, bounds, starts, serialization);
+        if (mode.equals("bamboo")) {
+            checkBambooFlight(helper, pieces);
+            checkMarketOverpass(helper, pieces);
+        }
+        if (mode.equals("bridge")) checkBridgeApproach(helper, pieces, pos -> {
+            ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, containers, null);
+            for (StructureStart start : starts)
+                if (start.getBoundingBox().intersects(pos.getMinBlockX(), pos.getMinBlockZ(), pos.getMaxBlockX(), pos.getMaxBlockZ()))
+                    chunk.addReferenceForStructure(start.getStructure(), start.getChunkPos().pack());
+            return (ProtoChunk) generator.fillFromNoise(Blender.empty(), random, probeManager, chunk).join();
+        });
         helper.succeed();
     }
 

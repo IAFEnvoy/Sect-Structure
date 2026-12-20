@@ -9,6 +9,7 @@ import com.iafenvoy.mxt.sect.gametest.road.CountyNetworkGameTests;
 import com.iafenvoy.mxt.sect.gametest.road.RoadGameTests;
 import com.iafenvoy.mxt.sect.gametest.structure.DistrictGameTests;
 import com.iafenvoy.mxt.sect.gametest.structure.JigsawGameTests;
+import com.iafenvoy.mxt.sect.gametest.structure.LightingGameTests;
 import com.iafenvoy.mxt.sect.gametest.structure.TerrainGameTests;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -55,6 +56,7 @@ public final class SectGameTests {
             new Test("mountain_terrace_railings", "sect/halls/hall_1", MountainPhaseGameTests::terraceRailings),
             new Test("mountain_retaining_wall", "sect/halls/hall_1", MountainPhaseGameTests::retainingWall),
             new Test("mountain_phase_6", MountainPhaseGameTests::phase6),
+            new Test("mountain_river_grading", CultivationRealmGameTests::riverGrading),
             new Test("mountain_terrain_grading", MountainPhaseGameTests::terrainGrading),
             new Test("mountain_stair_flights", MountainPhaseGameTests::stairFlights),
             new Test("mountain_surface_switchback", MountainPhaseGameTests::surfaceSwitchback),
@@ -69,6 +71,9 @@ public final class SectGameTests {
             new Test("mountain_valley_bridge", MountainPhaseGameTests::valleyBridge),
             new Test("mountain_surface_fit", "sect/halls/hall_1", MountainPhaseGameTests::surfaceFit),
             new Test("mountain_road_finish", MountainPhaseGameTests::roadFinish),
+            new Test("mountain_campus_plateau", MountainPhaseGameTests::plateau),
+            new Test("mountain_campus_bamboo", MountainPhaseGameTests::bamboo),
+            new Test("mountain_campus_bridge_approach", MountainPhaseGameTests::campusBridgeApproach),
             new Test("mountain_campus_enormous_start", MountainPhaseGameTests::campusStart),
             new Test("mountain_campus_large_start", MountainPhaseGameTests::campusLargeStart),
             new Test("cultivation_realm_mountain_districts", CultivationRealmGameTests::mountainDistricts),
@@ -81,6 +86,12 @@ public final class SectGameTests {
             new Test("cultivation_realm_names", CultivationRealmGameTests::names),
             new Test("cultivation_realm_exclusive_names", CultivationRealmGameTests::exclusiveNames),
             new Test("cultivation_realm_grotto", "sect/halls/hall_1", CultivationRealmGameTests::grotto),
+            new Test("lighting_county_shop", "city/shop/6", LightingGameTests::countyShop),
+            new Test("lighting_hall", "sect/halls/hall_1", LightingGameTests::hall),
+            new Test("lighting_arena", "sect/training/training_yard_2", LightingGameTests::arena),
+            new Test("lighting_sword_workshop", "sect/training/sword_3", LightingGameTests::swordWorkshop),
+            new Test("lighting_street", "roads/streets/campus_street_1", LightingGameTests::street),
+            new Test("lighting_dining", "sect/facilities/dining_hall_1", LightingGameTests::dining),
             new Test("small_variants", JigsawGameTests::smallVariants),
             new Test("medium_variants", JigsawGameTests::mediumVariants),
             new Test("city_county", CityGameTests::county),

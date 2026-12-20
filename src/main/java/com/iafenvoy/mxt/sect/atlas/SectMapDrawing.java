@@ -24,7 +24,7 @@ import java.util.*;
 public final class SectMapDrawing {
     private static final int SIDE = SectMapChart.SIDE;
     private static final byte PAPER = ink(MapColor.SAND), ROAD = ink(MapColor.STONE), TIMBER = ink(MapColor.WOOD);
-    private static final byte PLAZA = ink(MapColor.CLAY), HALL = ink(MapColor.TERRACOTTA_CYAN), LANDMARK = ink(MapColor.TERRACOTTA_RED);
+    private static final byte ARENA = ink(MapColor.COLOR_ORANGE), PLAZA = ink(MapColor.CLAY), HALL = ink(MapColor.TERRACOTTA_CYAN), LANDMARK = ink(MapColor.TERRACOTTA_RED);
     private static final MapColor[] RELIEF = {MapColor.TERRACOTTA_GREEN, MapColor.TERRACOTTA_LIGHT_GREEN, MapColor.TERRACOTTA_LIGHT_GRAY,
             MapColor.TERRACOTTA_WHITE, MapColor.SNOW};
     private final byte[] colors = new byte[SIDE * SIDE];
@@ -56,20 +56,20 @@ public final class SectMapDrawing {
                 int[] treads = road.packedTreads();
                 for (int i = 0; i < treads.length; i += 4) {
                     int index = map.index(treads[i], treads[i + 2]);
-                    if (index >= 0 && map.colors[index] != TIMBER)
+                    if (index >= 0 && map.colors[index] != TIMBER && map.colors[index] != ARENA)
                         map.colors[index] = SectStairway.isTimber(treads[i + 3]) ? TIMBER : ROAD;
                 }
             } else if (piece instanceof MountainSurfaceRoad surface) {
                 for (MountainSurfaceRoad.Guide guide : surface.guides())
                     for (BlockPos point : guide.points()) {
                         int index = map.index(point.getX(), point.getZ());
-                        if (index >= 0 && map.colors[index] != TIMBER && map.colors[index] != PLAZA)
+                        if (index >= 0 && map.colors[index] != TIMBER && map.colors[index] != ARENA && map.colors[index] != PLAZA)
                             map.colors[index] = ROAD;
                     }
             } else if (piece instanceof MountainWorksPiece works && works.road()) {
                 for (MountainWorks.Run run : works.runs()) {
                     int index = map.index(run.x(), run.z());
-                    if (index < 0 || map.colors[index] == TIMBER) continue;
+                    if (index < 0 || map.colors[index] == TIMBER || map.colors[index] == ARENA) continue;
                     switch (run.material()) {
                         case PAVING, PATH, INFILL, STAIRS_NORTH, STAIRS_SOUTH, STAIRS_WEST, STAIRS_EAST, LINING ->
                                 map.colors[index] = map.colors[index] == PLAZA ? PLAZA : ROAD;
@@ -109,12 +109,13 @@ public final class SectMapDrawing {
                 String path = element.getTemplateLocation().getPath();
                 if (path.startsWith("roads/") || path.startsWith("sect/plazas/")) continue;
                 if (path.startsWith("sect/gates/")) kind = Kind.GATE;
+                else if (path.startsWith("sect/training/training_yard_")) kind = Kind.ARENA;
                 else if (path.startsWith("sect/halls/hall_") || path.startsWith("sect/halls/inner_hall_"))
                     kind = Kind.HALL;
                 else if (path.startsWith("sect/halls/ancestral_") || path.startsWith("sect/courtyards/centered/ancestral_"))
                     kind = Kind.ANCESTRAL;
             } else continue;
-            map.fill(piece.getBoundingBox(), kind == null ? HALL : LANDMARK);
+            map.fill(piece.getBoundingBox(), kind == Kind.ARENA ? ARENA : kind == null ? HALL : LANDMARK);
             if (kind != null && kind != Kind.LANDMARK && markers.size() < SectMapMarker.LIMIT) {
                 BoundingBox box = piece.getBoundingBox();
                 BlockPos position = box.getCenter().atY(box.minY() + 2);
@@ -169,7 +170,8 @@ public final class SectMapDrawing {
 
     private void relief(List<MountainLandform> districts, CultivationRealmPlan terrain) {
         int[] elevations = new int[this.colors.length];
-        boolean[] water = new boolean[this.colors.length], courts = new boolean[this.colors.length];
+        boolean[] water = new boolean[this.colors.length];
+        byte[] courts = new byte[this.colors.length];
         for (int v = 0; v < SIDE; v++) {
             for (int u = 0; u < SIDE; u++) {
                 int i = u + v * SIDE;
@@ -184,9 +186,9 @@ public final class SectMapDrawing {
                 for (int u = Math.max(0, this.pixel(box.minX(), this.cx)); u <= Math.min(SIDE - 1, this.pixel(box.maxX(), this.cx)); u++) {
                     int x = this.worldX(u), z = this.worldZ(v), i = u + v * SIDE;
                     if (water[i] || !box.intersects(x, z, x, z)) continue;
-                    int height = land.mapSurface(x, z, elevations[i]);
-                    if (height == Integer.MIN_VALUE) courts[i] = true;
-                    else elevations[i] = height;
+                    Optional<Kind> plaza = land.mapPlaza(x, z);
+                    if (plaza.isPresent()) courts[i] = plaza.get() == Kind.ARENA ? ARENA : PLAZA;
+                    else elevations[i] = land.mapSurface(x, z, elevations[i]);
                 }
             }
         }
@@ -194,8 +196,8 @@ public final class SectMapDrawing {
         for (int v = 0; v < SIDE; v++) {
             for (int u = 0; u < SIDE; u++) {
                 int i = u + v * SIDE;
-                if (courts[i] || water[i]) {
-                    this.colors[i] = courts[i] ? PLAZA : ink(MapColor.WATER);
+                if (courts[i] != 0 || water[i]) {
+                    this.colors[i] = courts[i] != 0 ? courts[i] : ink(MapColor.WATER);
                     continue;
                 }
                 int y = elevations[i];

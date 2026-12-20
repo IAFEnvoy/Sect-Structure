@@ -317,7 +317,8 @@ public final class RoadGameTests {
         level.setBlockAndUpdate(shoulder, Blocks.GRASS_BLOCK.defaultBlockState());
         SectRoadLamp lamp = SectRoadLamp.onShoulder(shoulder);
         placeTestPieces(level, List.of(new SectRoadLamp(lamp.createTag(StructurePieceSerializationContext.fromLevel(level)))), shoulder);
-        helper.assertTrue(level.getBlockState(shoulder.above(2)).is(Blocks.LANTERN)
+        helper.assertTrue(level.getBlockState(shoulder.above(2)) == SectRoadLamp.stoneLamp()
+                        && level.getBlockState(shoulder.above(2)).getLightEmission(level, shoulder.above(2)) == 14
                         && level.getBlockState(gapTread).getOptionalValue(BlockStateProperties.SLAB_TYPE).orElseThrow() == SlabType.BOTTOM,
                 "A shoulder lamp should sit off the half-block lane and survive serialization");
         SectStairway bridge = SectStairway.mountainRoadPiece(crossing.surface(), Set.of(), pos -> false, material);
@@ -518,8 +519,8 @@ public final class RoadGameTests {
                 "The saved switchback should place a level, supported turning landing");
         checkFence(helper, corner.above(), Set.of(Direction.NORTH, Direction.WEST));
         helper.assertTrue(inner.distSqr(turn) <= 20 && level.getBlockState(inner.above()).is(Blocks.CHISELED_STONE_BRICKS)
-                        && level.getBlockState(inner.above(2)).is(Blocks.LANTERN),
-                "The saved switchback must place a lantern on the inner corner's stone post");
+                        && level.getBlockState(inner.above(2)) == SectRoadLamp.stoneLamp(),
+                "The saved switchback must place a lit stone lamp on the inner corner's stone post");
         checkHalfStep(helper, step);
         SectTerrain.Ground hillside = (x, z) -> {
             int along = x - start.getX();

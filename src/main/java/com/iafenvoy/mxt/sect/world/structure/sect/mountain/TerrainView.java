@@ -103,7 +103,16 @@ public final class TerrainView {
         return this.mountainRelief(x, z) > 0;
     }
 
+    boolean qualifiesForPeakName(int x, int z) {
+        return this.highlandRelief(x, z) >= 10;
+    }
+
     int mountainRelief(int x, int z) {
+        int relief = this.highlandRelief(x, z);
+        return relief >= 18 ? relief : 0;
+    }
+
+    private int highlandRelief(int x, int z) {
         if (!this.highland(x, z)) return 0;
         int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
         for (int dx = -28; dx <= 28; dx += 14)
@@ -112,7 +121,7 @@ public final class TerrainView {
                 low = Math.min(low, h);
                 high = Math.max(high, h);
             }
-        return high - low >= 18 ? high - low : 0;
+        return high - low;
     }
 
     public int originX() {

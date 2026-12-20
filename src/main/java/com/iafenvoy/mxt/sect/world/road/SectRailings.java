@@ -103,7 +103,7 @@ public final class SectRailings {
         if (!prepareLampSupport(level, deck)) return;
         for (int height = 1; height <= postHeight; height++)
             level.setBlock(deck.above(height), base.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
-        level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+        level.setBlock(lamp, SectRoadLamp.stoneLamp(), SectGroundPiece.pavingUpdates(level));
     }
 
     static void placeBridgeLamp(WorldGenLevel level, BlockPos deck) {
@@ -118,7 +118,7 @@ public final class SectRailings {
         BlockPos support = level.getBlockState(cap).hasProperty(BlockStateProperties.SLAB_TYPE) ? cap : post;
         BlockPos lamp = support.above();
         if (!level.isOutsideBuildHeight(lamp) && level.isEmptyBlock(lamp) && prepareLampSupport(level, support))
-            level.setBlock(lamp, Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+            level.setBlock(lamp, SectRoadLamp.stoneLamp(), SectGroundPiece.pavingUpdates(level));
     }
 
     private static boolean prepareLampSupport(WorldGenLevel level, BlockPos position) {

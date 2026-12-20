@@ -61,7 +61,7 @@ public final class MountainRoadLayout {
         for (Route route : routes)
             for (int i = 0; i < route.path().size(); i++) {
                 Point point = route.path().get(i);
-                if (point.layer() != Layer.GROUND) continue;
+                if (point.layer() != Layer.GROUND || point.bank() != null) continue;
                 int y = point.pos().getY();
                 treadColumns(route.path(), i, (x, z, _) -> {
                     for (Direction side : Direction.Plane.HORIZONTAL) {
@@ -161,19 +161,81 @@ public final class MountainRoadLayout {
             });
     }
 
-    List<Route> align(List<Route> routes) {
+    List<Route> align(List<Route> routes, Port gate) {
         this.claims.clear();
-        routes.forEach(r -> this.claim(r, 1));
+        LongSet junctions = new LongOpenHashSet();
+        // Earthworks leaves the gate plaza's original road footprint for paving.
+        // Pin the full approach, including centers whose shoulders touch the apron.
+        if (gate != null) {
+            BlockPos plaza = gate.pos().relative(gate.outward(), 4);
+            int reach = 5 + Grade.MAIN.width / 2;
+            for (int dx = -reach; dx <= reach; dx++)
+                for (int dz = -reach; dz <= reach; dz++)
+                    junctions.add(key(plaza.offset(dx, 0, dz)));
+        }
+        for (Route route : routes) {
+            this.claim(route, 1);
+            if (route.edge().a().type() == Type.JUNCTION) junctions.add(key(route.path().getFirst().pos()));
+            if (route.edge().b().type() == Type.JUNCTION) junctions.add(key(route.path().getLast().pos()));
+        }
         List<Route> result = new ArrayList<>();
         for (Route route : routes) {
             this.claim(route, -1);
             List<Point> path = this.approach(this.bridges(route.path()), this.exits.get(route.edge().a()));
             path = this.approach(path.reversed(), this.exits.get(route.edge().b())).reversed();
-            Route aligned = new Route(route.edge(), List.copyOf(this.grade(path)), route.cost());
+            path = this.grade(path);
+            path = this.bridgeApproach(path, this.exits.get(route.edge().a()), junctions);
+            path = this.bridgeApproach(path.reversed(), this.exits.get(route.edge().b()), junctions).reversed();
+            path = this.straighten(path, junctions);
+            path = this.hillside(path, junctions);
+            this.cutBanks(path, junctions);
+            Route aligned = new Route(route.edge(), List.copyOf(path), route.cost());
             this.claim(aligned, 1);
             result.add(aligned);
         }
         return result;
+    }
+
+    // The noise pass raises the shoulder of an accepted court after the original
+    // terrain survey. Look across the route, not forward at the far abutment.
+    private void cutBanks(List<Point> path, LongSet junctions) {
+        Direction[] banks = new Direction[path.size()];
+        for (int i = 1; i + 1 < path.size(); i++) {
+            Point point = path.get(i);
+            BlockPos p = point.pos();
+            if (point.layer() == Layer.TUNNEL || junctions.contains(key(p)) || this.protectedSites.contains(key(p))
+                    || this.claims.get(key(p)) > 0 || this.terrain.fluid(p.getX(), p.getZ()) > this.terrain.sample(p.getX(), p.getZ()))
+                continue;
+            BlockPos before = path.get(Math.max(0, i - 4)).pos(), after = path.get(Math.min(i + 4, path.size() - 1)).pos();
+            int dx = Math.abs(before.getX() - after.getX()), dz = Math.abs(before.getZ() - after.getZ());
+            // A diagonal span crossing a bank is not running alongside it.
+            if (Math.max(dx, dz) < 2 * Math.min(dx, dz)) continue;
+            Direction side = dx > dz ? Direction.NORTH : Direction.WEST;
+            boolean left = this.raisedBank(p, side), right = this.raisedBank(p, side.getOpposite());
+            if (left != right) banks[i] = left ? side : side.getOpposite();
+        }
+        for (int start = 1; start < banks.length - 1;) {
+            int end = start + 1;
+            while (end < banks.length && banks[end] == banks[start]) end++;
+            if (banks[start] != null && end - start >= 4)
+                for (int i = start; i < end; i++) {
+                    Point old = path.get(i);
+                    Grade width = old.grade() == Grade.MAIN ? Grade.BRANCH : old.grade();
+                    path.set(i, new Point(old.pos(), old.layer(), width, banks[start]));
+                }
+            start = end;
+        }
+    }
+
+    private boolean raisedBank(BlockPos p, Direction side) {
+        for (int offset = 1; offset <= 9; offset++) {
+            BlockPos q = p.relative(side, offset);
+            int floor = this.floors.getOrDefault(key(q), Integer.MIN_VALUE);
+            if (floor != Integer.MIN_VALUE) return floor >= p.getY() + 2 && floor <= p.getY() + SectHeightMap.NEAR;
+            if (offset <= 3 && this.terrain.contains(q.getX(), q.getZ())
+                    && this.terrain.sample(q.getX(), q.getZ()) >= p.getY() + 2) return true;
+        }
+        return false;
     }
 
     // Keep the secondary straight-span decision on the reserved corridor, before moving any approach.
@@ -207,6 +269,267 @@ public final class MountainRoadLayout {
             i = end;
         }
         return result;
+    }
+
+    // Some ground guides become viaducts only when the road is paved. Resolve the
+    // whole span after grading so local slope adjustments cannot reintroduce elbows.
+    private List<Point> bridgeApproach(List<Point> path, List<BlockPos> rim, LongSet junctions) {
+        if (rim.isEmpty() || path.getFirst().grade() != Grade.MAIN) return path;
+        int end = 0, high = 0;
+        for (; end < path.size() - 1; end++) {
+            Point t = path.get(end);
+            if (t.layer() != Layer.GROUND) break;
+            // Other roads may fan out from the same threshold. Preserve every branch
+            // socket even within that common apron.
+            if (junctions.contains(key(t.pos())) || end > t.grade().width && this.claims.get(key(t.pos())) > 0) break;
+            if (MountainRoadworks.highAboveGround(this.terrain, t, this.protectedSites)) high++;
+        }
+        if (high < MountainValleyBridges.MIN_SPAN) return path;
+        Point anchor = path.get(end);
+        if (anchor.layer() != Layer.GROUND) return path;
+        List<BlockPos> sorted = new ArrayList<>(rim);
+        sorted.sort(Comparator.comparingDouble(p -> MountainPeaks.planarDistance(p, anchor.pos())));
+        for (BlockPos p : sorted) {
+            int span = distance(p, anchor.pos());
+            double length = MountainPeaks.planarDistance(p, anchor.pos());
+            if (span > end || length < MountainValleyBridges.MIN_SPAN || length > MountainValleyBridges.MAX_SPAN
+                    || Math.abs(p.getY() - anchor.pos().getY()) * 2 > length) continue;
+            List<Point> line = new ArrayList<>(span + 1);
+            int suspended = 0;
+            for (int i = 0; i <= span; i++) {
+                BlockPos at = MountainValleyBridges.linePoint(p, anchor.pos(), i, span);
+                Point ground = new Point(at, Layer.GROUND, anchor.grade());
+                if (i > 0 && i < span && MountainRoadworks.highAboveGround(this.terrain, ground, this.protectedSites)) {
+                    suspended++;
+                    line.add(new Point(at, Layer.BRIDGE, anchor.grade()));
+                } else line.add(ground);
+            }
+            if (suspended * 2 < span || !this.clearBridge(line)) continue;
+            line.addAll(path.subList(end + 1, path.size()));
+            return line;
+        }
+        return path;
+    }
+
+    private boolean clearBridge(List<Point> line) {
+        int r = line.getFirst().grade().width / 2;
+        for (int i = 0; i < line.size(); i++) {
+            BlockPos p = line.get(i).pos();
+            for (int dx = -r; dx <= r; dx++)
+                for (int dz = -r; dz <= r; dz++) {
+                    if (dx * dx + dz * dz > r * r) continue;
+                    int x = p.getX() + dx, z = p.getZ() + dz;
+                    long k = ChunkPos.pack(x, z);
+                    if (!this.terrain.contains(x, z)) return false;
+                    if (this.claims.get(k) > 0 && i + 2 * r + 1 < line.size()) return false;
+                    if (this.protectedSites.contains(k)) {
+                        if (i > r + 1 || this.floors.getOrDefault(k, Integer.MIN_VALUE) != p.getY()) return false;
+                    } else if (this.terrain.sample(x, z) >= p.getY() || this.terrain.fluid(x, z) >= p.getY()) return false;
+                }
+        }
+        return true;
+    }
+
+    // A single chord can hit a courtyard even when both sides of it have a clear run.
+    // Keep the original grade at each step and only straighten monotone intervals:
+    // a switchback that supplies extra climbing distance must keep that distance.
+    private List<Point> straighten(List<Point> path, LongSet junctions) {
+        List<Point> result = new ArrayList<>(path);
+        for (int start = 0; start + 5 < path.size(); start++) {
+            Point first = path.get(start);
+            if (!this.movable(first, junctions)) continue;
+            int end = start;
+            while (end + 1 < path.size() && end - start < MountainValleyBridges.MAX_SPAN) {
+                Point next = path.get(end + 1);
+                if (!this.movable(next, junctions) || distance(first.pos(), next.pos()) != end + 1 - start) break;
+                end++;
+            }
+            for (; end >= start + 5; end--) {
+                BlockPos a = first.pos(), b = path.get(end).pos();
+                if (a.getX() == b.getX() || a.getZ() == b.getZ()) break;
+                if (!this.clearChord(path, start, end)) continue;
+                for (int i = start + 1; i < end; i++) {
+                    Point old = path.get(i);
+                    BlockPos p = MountainValleyBridges.linePoint(a, b, i - start, end - start);
+                    result.set(i, new Point(p.atY(old.pos().getY()), old.layer(), old.grade()));
+                }
+                start = end - 1;
+                break;
+            }
+        }
+        return result;
+    }
+
+    // Work downhill, leaving junctions and actual spans untouched. A valley has
+    // ground below both banks, whereas a descent reaches the foot of the slope.
+    private List<Point> hillside(List<Point> path, LongSet junctions) {
+        List<Point> result = new ArrayList<>();
+        for (int i = 0; i < path.size();) {
+            if (!this.movable(path.get(i), junctions)) {
+                result.add(path.get(i++));
+                continue;
+            }
+            int end = i + 1;
+            while (end < path.size() && this.movable(path.get(end), junctions)) end++;
+            List<Point> run = path.subList(i, end);
+            boolean reverse = run.getFirst().pos().getY() < run.getLast().pos().getY();
+            List<Point> downhill = reverse ? run.reversed() : run;
+            List<Point> folded = this.switchback(downhill, junctions);
+            result.addAll(reverse ? folded.reversed() : folded);
+            i = end;
+        }
+        return result;
+    }
+
+    private List<Point> switchback(List<Point> run, LongSet junctions) {
+        if (run.size() < 26 || run.size() > MountainValleyBridges.MAX_SPAN || run.getFirst().grade() == Grade.TRAIL)
+            return run;
+        BlockPos top = run.get(2).pos(), foot = run.get(run.size() - 3).pos();
+        int drop = top.getY() - foot.getY();
+        if (drop < 12 || drop * 4 < run.size() || distance(top, foot) != run.size() - 5) return run;
+        int bottom = this.terrain.sample(foot.getX(), foot.getZ());
+        if (Math.abs(bottom - foot.getY()) > MountainRoadworks.MAX_ROAD_FILL) return run;
+        int suspended = 0;
+        for (Point point : run) {
+            BlockPos p = point.pos();
+            int ground = this.terrain.sample(p.getX(), p.getZ());
+            if (ground < bottom - 6 || this.terrain.fluid(p.getX(), p.getZ()) > ground) return run;
+            if (p.getY() - ground > MountainRoadworks.MAX_ROAD_FILL) suspended++;
+        }
+        if (suspended < 8) return run;
+
+        List<Point> best = null;
+        int bestCost = Integer.MAX_VALUE;
+        for (Direction along : Direction.Plane.HORIZONTAL) {
+            int length = (foot.getX() - top.getX()) * along.getStepX() + (foot.getZ() - top.getZ()) * along.getStepZ();
+            int across = distance(top, foot) - length;
+            if (length < 0 || across < 18) continue;
+            Direction down = along.getAxis() == Direction.Axis.X
+                    ? (foot.getZ() > top.getZ() ? Direction.SOUTH : Direction.NORTH)
+                    : (foot.getX() > top.getX() ? Direction.EAST : Direction.WEST);
+            // Survey both possible contour axes. An elevated junction can sit
+            // well outside the bank, so first try a short return towards higher ground.
+            for (int inset : new int[]{0, 10, 14, 18})
+                for (int reach : new int[]{18, 24, 30, 36})
+                    for (int spacing : new int[]{8, 12, 16}) {
+                        int back = Math.min(12, length / 2);
+                        if (length < 18 || reach < back + 10 || reach > length + 6) continue;
+                        int bend = spacing - inset;
+                        int lower = bend + 10;
+                        if (lower > across - 6) continue;
+                        BlockPos start = top.relative(down.getOpposite(), inset);
+                        BlockPos a = start.relative(along, reach), b = a.relative(down, spacing);
+                        BlockPos c = start.relative(down, spacing).relative(along, back);
+                        BlockPos d = c.relative(down, 10), e = foot.relative(down.getOpposite(), across - lower);
+                        List<BlockPos> turns = new ArrayList<>();
+                        turns.add(top);
+                        if (inset > 0) {
+                            turns.add(top.relative(along, 5));
+                            turns.add(start.relative(along, 5));
+                        }
+                        turns.addAll(List.of(a, b, c, d, e));
+                        if (across - lower >= 20) turns.add(e.relative(down, 14));
+                        turns.add(foot);
+                        List<Point> trial = this.hillsideFlights(turns, junctions);
+                        if (trial == null) continue;
+                        int cost = trial.size(), high = 0;
+                        for (Point point : trial) {
+                            BlockPos p = point.pos();
+                            int gap = p.getY() - this.terrain.sample(p.getX(), p.getZ());
+                            if (gap > MountainRoadworks.MAX_ROAD_FILL) high++;
+                            cost += Math.abs(gap) + gap * gap;
+                        }
+                        // Favor traverses parallel to the local contours over
+                        // runs that take the fall line straight down the bank.
+                        cost += 12 * (this.relief(start.relative(along, 5), a)
+                                + this.relief(b, c) + this.relief(d, e));
+                        if (high >= suspended || cost >= bestCost) continue;
+                        bestCost = cost;
+                        best = trial;
+                    }
+        }
+        if (best == null) return run;
+        List<Point> result = new ArrayList<>(run.subList(0, 2));
+        result.addAll(best);
+        result.addAll(run.subList(run.size() - 2, run.size()));
+        return result;
+    }
+
+    private int relief(BlockPos a, BlockPos b) {
+        return Math.abs(this.terrain.sample(a.getX(), a.getZ()) - this.terrain.sample(b.getX(), b.getZ()));
+    }
+
+    private List<Point> hillsideFlights(List<BlockPos> turns, LongSet junctions) {
+        BlockPos from = turns.getFirst(), foot = turns.getLast();
+        // Work back from the foot. Leave both ends of each flight level,
+        // and reserve at least two horizontal steps per block of descent.
+        int[] target = new int[turns.size()];
+        target[target.length - 1] = foot.getY();
+        for (int i = turns.size() - 2; i >= 0; i--) {
+            BlockPos p = turns.get(i);
+            if (!this.terrain.contains(p.getX(), p.getZ())) return null;
+            int limit = (distance(p, turns.get(i + 1)) - 2) / 2;
+            int natural = this.terrain.sample(p.getX(), p.getZ());
+            // Start descending before the bank drops away, instead of
+            // following a small uphill bump at the end of a long traverse.
+            int lead = Math.min(2, Math.max(0, natural - target[i + 1]) / 3);
+            target[i] = Math.clamp(natural - lead, target[i + 1], target[i + 1] + limit);
+        }
+        List<Point> result = new ArrayList<>();
+        for (int i = 1; i < turns.size(); i++) {
+            BlockPos to = turns.get(i);
+            int length = distance(from, to);
+            int low = from.getY() - (length - 2) / 2;
+            if (i == turns.size() - 1 && low > foot.getY()) return null;
+            to = to.atY(Math.clamp(target[i], low, from.getY()));
+            List<Point> flight = flights(List.of(from, to), Grade.BRANCH);
+            if (flight == null) return null;
+            for (Point point : flight) {
+                BlockPos p = point.pos();
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    BlockPos q = p.relative(side);
+                    if (!this.terrain.contains(q.getX(), q.getZ()) || this.claims.get(key(q)) > 0
+                            || this.protectedSites.contains(key(q)) || junctions.contains(key(q))
+                            || this.terrain.fluid(q.getX(), q.getZ()) >= p.getY())
+                        return null;
+                }
+                if (!this.movable(point, junctions) || !this.terrain.contains(p.getX(), p.getZ())) return null;
+                int ground = this.terrain.sample(p.getX(), p.getZ());
+                if (ground - p.getY() > 4 || this.terrain.fluid(p.getX(), p.getZ()) > ground
+                        || p.getY() - ground > MountainRoadworks.MAX_PIER_DEPTH) return null;
+            }
+            result.addAll(flight.subList(result.isEmpty() ? 0 : 1, flight.size()));
+            from = to;
+        }
+        return result;
+    }
+
+    private boolean movable(Point point, LongSet junctions) {
+        long k = key(point.pos());
+        return !this.locked(point) && !junctions.contains(k) && !this.protectedSites.contains(k);
+    }
+
+    private boolean clearChord(List<Point> path, int start, int end) {
+        BlockPos a = path.get(start).pos(), b = path.get(end).pos();
+        int r = path.get(start).grade().width / 2;
+        for (int i = start + 1; i < end; i++) {
+            Point old = path.get(i);
+            BlockPos p = MountainValleyBridges.linePoint(a, b, i - start, end - start).atY(old.pos().getY());
+            if (p.equals(old.pos())) continue;
+            if (distance(p, old.pos()) > 16) return false;
+            boolean elevated = MountainRoadworks.highAboveGround(this.terrain, old, this.protectedSites);
+            for (int dx = -r; dx <= r; dx++)
+                for (int dz = -r; dz <= r; dz++) {
+                    if (dx * dx + dz * dz > r * r) continue;
+                    int x = p.getX() + dx, z = p.getZ() + dz;
+                    long k = ChunkPos.pack(x, z);
+                    if (!this.terrain.contains(x, z) || this.claims.get(k) > 0 || this.protectedSites.contains(k)) return false;
+                    int gap = p.getY() - this.terrain.sample(x, z);
+                    if (this.terrain.fluid(x, z) >= p.getY() || (elevated ? gap < 1 || gap > MountainRoadworks.MAX_PIER_DEPTH
+                            : gap < -2 || gap > MountainRoadworks.MAX_ROAD_FILL)) return false;
+                }
+        }
+        return true;
     }
 
     private boolean locked(Point p) {

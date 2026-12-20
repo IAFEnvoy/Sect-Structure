@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
@@ -172,14 +173,16 @@ public final class MountainLandform extends StructurePiece {
                 .filter(marker -> this.boundingBox.isInside(marker.position())).toList();
     }
 
-    /**
-     * Returns the planned surface elevation. The minimum integer marks a paved plaza.
-     */
-    public int mapSurface(int worldX, int worldZ, int naturalY) {
+    public Optional<SectMapMarker.Kind> mapPlaza(int worldX, int worldZ) {
         int x = worldX - this.origin.getX(), z = worldZ - this.origin.getZ();
         for (MountainShape.Plaza plaza : this.shape.plazas())
-            if (plaza.paving().stoneCourt()
-                    && plaza.paved(x - plaza.center().getX(), z - plaza.center().getZ())) return Integer.MIN_VALUE;
+            if (plaza.paving().stoneCourt() && plaza.paved(x - plaza.center().getX(), z - plaza.center().getZ()))
+                return Optional.of(plaza.paving() == MountainShape.Paving.ARENA ? SectMapMarker.Kind.ARENA : SectMapMarker.Kind.COURT);
+        return Optional.empty();
+    }
+
+    public int mapSurface(int worldX, int worldZ, int naturalY) {
+        int x = worldX - this.origin.getX(), z = worldZ - this.origin.getZ();
         return this.origin.getY() + this.shape.height(x, z, this.shape.naturalSlopes() ? naturalY - this.origin.getY() : 0);
     }
 
@@ -294,7 +297,8 @@ public final class MountainLandform extends StructurePiece {
                 if (this.shape.spans().stream().anyMatch(span -> span.near(u, v, 5) && span.distanceSquared(u, v, span.fraction(u, v)) < 25))
                     continue;
                 level.setBlock(pos.set(x, y + 1, z), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), 2);
-                level.setBlock(pos.set(x, y + 2, z), Blocks.LANTERN.defaultBlockState(), 2);
+                level.setBlock(pos.set(x, y + 2, z), plaza.paving() == MountainShape.Paving.ARENA
+                        ? Blocks.LANTERN.defaultBlockState() : SectRoadLamp.stoneLamp(), 2);
             }
         }
     }

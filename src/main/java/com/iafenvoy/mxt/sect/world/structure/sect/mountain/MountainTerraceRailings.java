@@ -9,6 +9,9 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
@@ -37,22 +40,22 @@ public final class MountainTerraceRailings {
         return SectTemplates.set("great_hall").contains(building.id()) ? 3 : 2;
     }
 
-    static long add(List<MountainEarthworks.Site> sites, LongSet occupiedRoads, List<MountainWorks.Run> retaining, long budget) {
-        LongSet entrances = new LongOpenHashSet(occupiedRoads), rails = new LongOpenHashSet(), occupied = new LongOpenHashSet();
+    static long add(List<MountainEarthworks.Site> sites, Long2ObjectMap<List<MountainEarthworks.CrossSection>> roads, List<MountainWorks.Run> retaining, long budget) {
+        LongSet entrances = new LongOpenHashSet(), rails = new LongOpenHashSet(), occupied = new LongOpenHashSet();
         Long2ObjectMap<MountainWorks.Run> walls = new Long2ObjectOpenHashMap<>();
         retaining.forEach(run -> walls.put(ChunkPos.pack(run.x(), run.z()), run));
         for (MountainEarthworks.Site site : sites) {
             for (MountainWorks.Run run : site.runs()) {
                 long col = ChunkPos.pack(run.x(), run.z());
                 occupied.add(col);
-                if (run.material() == PAVING || run.material() == PATH) entrances.add(col);
+                if (run.material() == PAVING || run.material() == PATH)
+                    entrances.add(BlockPos.asLong(run.x(), run.high(), run.z()));
             }
             for (BlockPos tread : site.localApproach())
                 for (int dx = -1; dx <= 1; dx++)
                     for (int dz = -1; dz <= 1; dz++)
-                        entrances.add(ChunkPos.pack(tread.getX() + dx, tread.getZ() + dz));
+                        entrances.add(BlockPos.asLong(tread.getX() + dx, tread.getY(), tread.getZ() + dz));
         }
-        //FIXME::
         BlockState railing = BuiltInRegistries.BLOCK.getOptional(Identifier.fromNamespaceAndPath("ultramarine", "white_marble_railing")).orElse(Blocks.DARK_OAK_FENCE).defaultBlockState();
         // The rotated template envelopes also protect walls in a different district or chunk,
         // whose blocks may not have been placed when this district runs its finishing pass.
@@ -71,14 +74,15 @@ public final class MountainTerraceRailings {
                 if (run.material() != COURTYARD || (run.x() != minX && run.x() != maxX && run.z() != minZ && run.z() != maxZ))
                     continue;
                 long column = ChunkPos.pack(run.x(), run.z());
-                if (!entrances.contains(column) && !rails.contains(column)
+                if (!opening(entrances, run.x(), y - 1, run.z()) && !rails.contains(column)
+                        && roads.getOrDefault(column, List.of()).stream().noneMatch(c -> Math.abs(c.point().pos().getY() - (y - 1)) <= 1)
                         && !touchesWall(walls, run.x(), y, run.z())
                         && !nextToTemplate(buildings, run.x(), y, run.z())) line.add(column);
             }
             if (line.size() > budget - used) continue;
             List<MountainWorks.Run> runs = new LinkedList<>(site.runs());
             LongSet shiftedLine = new LongLinkedOpenHashSet(line);
-            List<MountainWorks.Run> caps = extend(edge, line, shiftedLine, walls, entrances, occupied, rails, buildings, y);
+            List<MountainWorks.Run> caps = extend(edge, line, shiftedLine, walls, entrances, roads.keySet(), occupied, rails, buildings, y);
             if ((long) shiftedLine.size() + caps.size() <= budget - used) {
                 line = shiftedLine;
                 runs.addAll(caps);
@@ -108,7 +112,13 @@ public final class MountainTerraceRailings {
         return used;
     }
 
-    private static List<MountainWorks.Run> extend(Edge edge, LongSet original, LongSet shifted, Long2ObjectMap<MountainWorks.Run> walls, LongSet entrances, LongSet occupied, LongSet rails, List<BoundingBox> buildings, int y) {
+    private static boolean opening(LongSet entrances, int x, int y, int z) {
+        for (int dy = -1; dy <= 1; dy++)
+            if (entrances.contains(BlockPos.asLong(x, y + dy, z))) return true;
+        return false;
+    }
+
+    private static List<MountainWorks.Run> extend(Edge edge, LongSet original, LongSet shifted, Long2ObjectMap<MountainWorks.Run> walls, LongSet entrances, LongSet roadColumns, LongSet occupied, LongSet rails, List<BoundingBox> buildings, int y) {
         Long2ObjectMap<Direction> offsets = new Long2ObjectLinkedOpenHashMap<>();
         for (long col : original) {
             ChunkPos p = ChunkPos.unpack(col);
@@ -119,7 +129,7 @@ public final class MountainTerraceRailings {
             MountainWorks.Run wall = walls.get(outer);
             // A real retaining joint already reaches the underside of the new coping stone.
             if (wall == null || wall.material() != RETAINING_JOINT || wall.high() != y - 2
-                    || occupied.contains(outer) || entrances.contains(outer) || rails.contains(outer)
+                    || occupied.contains(outer) || roadColumns.contains(outer) || opening(entrances, x, y - 1, z) || rails.contains(outer)
                     || nextToTemplate(buildings, x, y, z) || touchesWall(walls, x, y, z)) continue;
             offsets.put(col, outward);
         }
@@ -158,13 +168,30 @@ public final class MountainTerraceRailings {
     }
 
     public static void finish(WorldGenLevel level, BoundingBox bounds, PiecesContainer pieces) {
+        finish(level, bounds, pieces.pieces());
+    }
+
+    static void finish(WorldGenLevel level, BoundingBox bounds, List<StructurePiece> pieces) {
         Map<BlockPos, BlockState> candidates = new LinkedHashMap<>();
-        for (StructurePiece piece : pieces.pieces())
-            if (piece instanceof MountainWorksPiece works && works.getBoundingBox().intersects(bounds.inflatedBy(1, 0, 1)))
-                for (MountainWorks.Run run : works.railingCandidates()) {
-                    BlockPos pos = new BlockPos(run.x(), run.low(), run.z());
-                    if (!level.isOutsideBuildHeight(pos)) candidates.put(pos, run.state());
+        Map<BlockPos, BlockState> fences = new HashMap<>();
+        Set<BlockPos> lamps = new HashSet<>();
+        BoundingBox nearby = bounds.inflatedBy(1, 0, 1);
+        for (StructurePiece piece : pieces) {
+            if (!(piece instanceof MountainWorksPiece works) || !works.getBoundingBox().intersects(nearby)) continue;
+            for (MountainWorks.Run run : works.railingCandidates()) {
+                if (run.x() < nearby.minX() || run.x() > nearby.maxX() || run.z() < nearby.minZ() || run.z() > nearby.maxZ())
+                    continue;
+                for (int y = run.low(); y <= run.high(); y++) {
+                    BlockPos pos = new BlockPos(run.x(), y, run.z());
+                    if (!nearby.isInside(pos) || level.isOutsideBuildHeight(pos)) continue;
+                    if (run.material() == COURTYARD_RAIL) candidates.put(pos, run.state());
+                    else if (works.road() && run.material() == RAIL && run.state().getBlock() instanceof FenceBlock)
+                        fences.put(pos, run.state());
+                    else if (works.road() && run.material() == LIGHT) lamps.add(pos);
                 }
+            }
+        }
+        if (!fences.isEmpty()) finishFences(level, bounds, fences, lamps);
         if (candidates.isEmpty()) return;
         // Snapshot-clearance pass before changing blocks, so the iteration order can't affect connections.
         Set<BlockPos> clear = new HashSet<>();
@@ -186,6 +213,64 @@ public final class MountainTerraceRailings {
         });
     }
 
+    // A stepped fence can have two posts in one column. Judge both from the lower tread.
+    private static void finishFences(WorldGenLevel level, BoundingBox bounds, Map<BlockPos, BlockState> fences, Set<BlockPos> lamps) {
+        Set<BlockPos> remove = new HashSet<>();
+        fences.forEach((pos, state) -> {
+            if (!readable(level, bounds, pos) || !level.getBlockState(pos).is(state.getBlock())) return;
+            BlockPos base = pos;
+            while (fences.containsKey(base.below())) base = base.below();
+            for (Direction side : Direction.Plane.HORIZONTAL) {
+                BlockPos next = base.relative(side);
+                if (!readable(level, bounds, next)) return;
+                if (drop(level, bounds, base, side)) return;
+                // A bridge above shallow water still needs rails even with a low deck.
+                for (int depth = 1; depth <= MIN_DROP; depth++) {
+                    BlockPos step = next.below(depth);
+                    BlockState block = level.getBlockState(step);
+                    if (!block.getCollisionShape(level, step).isEmpty()) break;
+                    if (!block.getFluidState().isEmpty()) return;
+                }
+            }
+            remove.add(pos);
+        });
+        for (BlockPos pos : remove) {
+            if (!bounds.isInside(pos)) continue;
+            BlockPos light = pos.above();
+            if (lamps.contains(light) && bounds.isInside(light) && level.getBlockState(light).is(Blocks.LANTERN))
+                level.setBlock(light, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+        fences.forEach((pos, planned) -> {
+            if (!bounds.isInside(pos) || remove.contains(pos)) return;
+            BlockState state = level.getBlockState(pos);
+            if (!state.is(planned.getBlock())) return;
+            for (Direction side : Direction.Plane.HORIZONTAL)
+                if (remove.contains(pos.relative(side))) state = state.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side), false);
+            if (state != level.getBlockState(pos)) level.setBlock(pos, state, 2);
+        });
+    }
+
+    // Ignore foliage and thin snow. A narrow lip one step down can hide a much deeper cliff.
+    private static boolean drop(WorldGenLevel level, BoundingBox bounds, BlockPos pos, Direction side) {
+        BlockPos next = pos.relative(side);
+        if (!readable(level, bounds, next)) return false;
+        if (clearBelow(level, next, MIN_DROP)) return true;
+        BlockPos outer = next.relative(side);
+        return clearBelow(level, next, 1) && readable(level, bounds, outer) && clearBelow(level, outer, MIN_DROP + 1);
+    }
+
+    private static boolean clearBelow(WorldGenLevel level, BlockPos pos, int depth) {
+        for (int i = 1; i <= depth; i++) {
+            BlockPos step = pos.below(i);
+            if (level.isOutsideBuildHeight(step)) return false;
+            BlockState state = level.getBlockState(step);
+            if (!state.getFluidState().isEmpty() || (!state.is(BlockTags.LEAVES) && !state.getCollisionShape(level, step).isEmpty()))
+                return false;
+        }
+        return true;
+    }
+
     private static boolean canPlace(WorldGenLevel level, BoundingBox bounds, Map<BlockPos, BlockState> candidates, BlockPos pos, BlockState state) {
         BlockPos below = pos.below();
         if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) return false;
@@ -200,23 +285,8 @@ public final class MountainTerraceRailings {
             BlockState candidate = candidates.get(neighbor);
             if (candidate != null && adjacent.is(candidate.getBlock()))
                 continue; // Already finished by a prior invocation.
-            if (!adjacent.getCollisionShape(level, neighbor).isEmpty()) return false;
-            if (candidate == null && !exposed) {
-                boolean drop = true;
-                for (int depth = 1; depth <= MIN_DROP; depth++) {
-                    BlockPos step = neighbor.below(depth);
-                    if (level.isOutsideBuildHeight(step)) {
-                        drop = false;
-                        break;
-                    }
-                    BlockState block = level.getBlockState(step);
-                    if (!block.getFluidState().isEmpty() || !block.getCollisionShape(level, step).isEmpty()) {
-                        drop = false;
-                        break;
-                    }
-                }
-                exposed = drop;
-            }
+            if (!adjacent.is(BlockTags.LEAVES) && !adjacent.getCollisionShape(level, neighbor).isEmpty()) return false;
+            if (!exposed && drop(level, bounds, pos, side)) exposed = true;
         }
         return exposed;
     }

@@ -16,10 +16,22 @@
     "sect:clearwater",
     "sect:sheltered_qi",
     "sect:southern",
-    "sect:spring_chun",
+    "sect:vernal",
     "sect:gentle",
     "sect:flowing",
-    "sect:misty"
+    "sect:misty",
+    "sect:warm",
+    "sect:new",
+    "sect:harvest",
+    "sect:cinnabar_dan",
+    "sect:willow",
+    "sect:peach",
+    "sect:osmanthus",
+    "sect:brocade",
+    "sect:dawning",
+    "sect:rosy_clouds",
+    "sect:fragrant",
+    "sect:harmony"
   ],
   "roots": [
     "sect:pine",
@@ -41,7 +53,19 @@
     "sect:sandbar",
     "sect:plains",
     "sect:elm",
-    "sect:mulberry"
+    "sect:mulberry",
+    "sect:great_river",
+    "sect:stream",
+    "sect:islet",
+    "sect:bay",
+    "sect:field",
+    "sect:gardens",
+    "sect:rise_ling_hill",
+    "sect:rill",
+    "sect:inlet",
+    "sect:pool",
+    "sect:banyan",
+    "sect:water_lily"
   ],
   "suffixes": [
     {

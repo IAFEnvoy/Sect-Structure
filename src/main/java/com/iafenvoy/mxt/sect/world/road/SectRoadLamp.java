@@ -1,7 +1,9 @@
 package com.iafenvoy.mxt.sect.world.road;
 
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import com.voxelutopia.ultramarine.data.registry.BlockRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.tags.BlockTags;
@@ -20,6 +22,10 @@ import org.jspecify.annotations.NonNull;
 public final class SectRoadLamp extends StructurePiece {
     public static final int SPACING = 8;
     private final boolean wallOnly, bridge, shoulder;
+
+    public static BlockState stoneLamp() {
+        return BlockRegistry.STONE_LAMP.get().defaultBlockState().setValue(BlockStateProperties.LIT, true);
+    }
 
     public SectRoadLamp(BlockPos deck) {
         this(deck, false);
@@ -85,7 +91,7 @@ public final class SectRoadLamp extends StructurePiece {
             if (!base.canBeReplaced() || !light.canBeReplaced() || !base.getFluidState().isEmpty() || !light.getFluidState().isEmpty())
                 return;
             level.setBlock(ground.above(), Blocks.CHISELED_STONE_BRICKS.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
-            level.setBlock(ground.above(2), Blocks.LANTERN.defaultBlockState(), SectGroundPiece.pavingUpdates(level));
+            level.setBlock(ground.above(2), stoneLamp(), SectGroundPiece.pavingUpdates(level));
             return;
         }
     }
