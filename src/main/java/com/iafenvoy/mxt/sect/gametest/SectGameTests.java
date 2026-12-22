@@ -80,6 +80,7 @@ public final class SectGameTests {
             new Test("cultivation_realm_mountain_recovery", CultivationRealmGameTests::mountainRecovery),
             new Test("cultivation_realm_highland_settlements", CultivationRealmGameTests::highlandSettlements),
             new Test("cultivation_realm_compass", CultivationRealmGameTests::compass),
+            new Test("public_geography", CultivationRealmGameTests::publicGeography),
             new Test("cultivation_realm_planning_survey", CultivationRealmGameTests::planningSurvey),
             new Test("cultivation_realm_atlas_priority", CultivationRealmGameTests::atlasPriority),
             new Test("cultivation_realm_atlas", CultivationRealmGameTests::atlas),

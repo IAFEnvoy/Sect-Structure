@@ -25,7 +25,10 @@ import java.util.*;
  */
 public final class AtlasNaming {
     private static final Cache<MinecraftServer, AtlasNaming> SERVERS = CacheBuilder.newBuilder().weakKeys().build();
-    private final Cache<ContinentId, AtlasName> continents = CacheBuilder.newBuilder().maximumSize(2048).build();
+    private record ContinentKey(long seed, Identifier dimension, ContinentId id, String settings) {}
+    private final Cache<ContinentKey, AtlasName> continents = CacheBuilder.newBuilder().maximumSize(2048).build();
+    private record DomainKey(long seed, ContinentId id, List<CultivationRealmPlan.Theme> themes) {}
+    private final Cache<DomainKey, List<AtlasName>> domains = CacheBuilder.newBuilder().maximumSize(128).build();
     private final ResourceManager resources;
     private final AtlasNameRules rules;
 
@@ -44,12 +47,22 @@ public final class AtlasNaming {
         return updated;
     }
 
+    public static void invalidate(ServerLevel level) {
+        SERVERS.invalidate(level.getServer());
+    }
+
+    public List<AtlasName> domains(long seed, ContinentId id, List<CultivationRealmPlan.Theme> themes) {
+        return this.domains.asMap().computeIfAbsent(new DomainKey(seed, id, List.copyOf(themes)),
+                key -> List.copyOf(this.rules.domains(seed, id.dimension().identifier(), id, key.themes())));
+    }
+
     public AtlasNameRules rules() {
         return this.rules;
     }
 
     public AtlasName continent(long seed, Identifier dimension, ContinentId id, CultivationRealmPlan plan) {
-        return this.continents.asMap().computeIfAbsent(id, key -> this.rules.continent(seed, dimension, key, plan));
+        ContinentKey key = new ContinentKey(seed, dimension, id, plan.atlasCacheSuffix());
+        return this.continents.asMap().computeIfAbsent(key, ignored -> this.rules.continent(seed, dimension, id, plan));
     }
 
     private static AtlasNameRules read(ServerLevel level, ResourceManager resources) {

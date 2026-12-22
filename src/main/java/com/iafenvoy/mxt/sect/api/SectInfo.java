@@ -18,6 +18,10 @@ import java.util.Locale;
  */
 public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos position, AtlasName name, Status status,
                        boolean fallback) {
+    public SectInfo {
+        position = position.immutable();
+    }
+
     /**
      * Current physical size, or the planned tier before generation.
      */
@@ -25,6 +29,7 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
         return this.fallback ? Tier.SMALL : this.tier;
     }
 
+    /** Persist alongside ContinentId; a start chunk alone is not dimension-qualified. */
     public record Id(Identifier structure, ChunkPos startChunk) implements Comparable<Id> {
         public static final Codec<Id> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.fieldOf("structure").forGetter(Id::structure),

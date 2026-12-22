@@ -6,6 +6,11 @@ import com.google.common.hash.Hashing;
 import com.google.gson.JsonElement;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectInfo;
+import com.iafenvoy.mxt.sect.api.DomainId;
+import com.iafenvoy.mxt.sect.api.DomainInfo;
+import com.iafenvoy.mxt.sect.api.DomainTheme;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.DomainLayout;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import com.iafenvoy.mxt.sect.atlas.model.*;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
 import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
@@ -77,9 +82,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator.supports;
 import static com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain.plan;
@@ -90,7 +99,17 @@ import static com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain.plan
  */
 @EventBusSubscriber
 public final class ContinentMapService {
+    // Chunk load notifications can be queued before a same-instance rollback.
+    private static final Cache<ServerLevel, Object> EPOCHS = CacheBuilder.newBuilder().weakKeys().build();
     private static final Map<ServerLevel, ContinentMapService> SERVICES = new IdentityHashMap<>();
+    private final CultivationRealmPlan queryPlan; // confined to the single atlas worker
+    private record Point(int x, int z) {}
+    public record GeographyReading(CultivationRealmPlan.Column column, @Nullable Site plate) {}
+    private record Filter(DomainId domain, List<SectInfo> snapshot) {}
+    private final Map<Point, CompletableFuture<GeographyReading>> pendingPoints = new HashMap<>();
+    private final Map<Filter, CompletableFuture<List<SectInfo>>> pendingFilters = new HashMap<>();
+    private final Cache<ContinentId, DomainLayout> layouts = CacheBuilder.newBuilder().maximumSize(64).build();
+    private final Map<ContinentId, CompletableFuture<DomainLayout>> pendingLayouts = new HashMap<>();
     private final ServerLevel level;
     private final ExecutorService worker, cartographer;
     private final CultivationRealmChunkGenerator surveyGenerator;
@@ -134,6 +153,7 @@ public final class ContinentMapService {
         for (String layout : List.of("county", "small", "medium", "large", "large_district", "enormous", "enormous_district"))
             sets.get(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id(layout))).flatMap(set -> StructureSet.DIRECT_CODEC.encodeStart(registryOps, set.value()).result()).ifPresent(json -> rules.append('/').append(json));
         this.settlementSuffix = geographySuffix + "_" + Hashing.sha256().hashString(rules, StandardCharsets.UTF_8).toString().substring(0, 16);
+        this.queryPlan = plan.independentSurvey();
         this.priority = generator.priority();
         this.worker = this.priority.atlasWorker("Sect atlas");
         this.cartographer = this.priority.atlasWorker("Sect atlas raster");
@@ -159,16 +179,100 @@ public final class ContinentMapService {
     public static void onServerStopping(ServerStoppingEvent event) {
         for (ServerLevel level : List.copyOf(SERVICES.keySet())) {
             if (level.getServer() != event.getServer()) continue;
-            ContinentMapService service = SERVICES.remove(level);
-            service.sectDirectory.stop();
-            service.worker.shutdownNow();
-            service.cartographer.shutdownNow();
-            service.pendingSheets.values().forEach(future -> future.cancel(false));
-            service.pendingSheets.clear();
-            service.pendingPlans.values().forEach(future -> future.cancel(false));
-            service.pendingPlans.clear();
-            CountyRoadPlans.close(level.getChunkSource().getGeneratorState());
+            invalidate(level);
         }
+    }
+
+    @SubscribeEvent
+    public static void unload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) invalidate(level);
+    }
+
+    public static void invalidate(ServerLevel level) {
+        EPOCHS.put(level, new Object());
+        PlateMapService.invalidate(level);
+        AtlasNaming.invalidate(level);
+        ContinentMapService service = SERVICES.remove(level);
+        if (service == null) return;
+        service.worker.shutdownNow();
+        service.cartographer.shutdownNow();
+        CountyRoadPlans.close(level.getChunkSource().getGeneratorState());
+        service.sectDirectory.stop();
+        cancel(service.pendingPoints);
+        cancel(service.pendingFilters);
+        cancel(service.pendingLayouts);
+        cancel(service.pendingSheets);
+        cancel(service.pendingPlans);
+    }
+
+    private static void cancel(Map<?, ? extends CompletableFuture<?>> pending) {
+        List<? extends CompletableFuture<?>> requests = List.copyOf(pending.values());
+        pending.clear();
+        requests.forEach(future -> future.cancel(false));
+    }
+
+    public static CompletableFuture<List<DomainInfo>> domains(ServerLevel level, Site site) {
+        ContinentMapService atlas = service(level);
+        ContinentId id = ContinentId.of(site, level.dimension());
+        return atlas.layout(id, site).thenApply(layout -> {
+            if (SERVICES.get(level) != atlas) throw new CancellationException();
+            List<AtlasName> names = AtlasNaming.get(level).domains(atlas.seed, id, layout.themes());
+            return IntStream.range(0, names.size()).mapToObj(i -> {
+                CultivationRealmPlan.DomainCenter center = layout.centers().get(i);
+                return new DomainInfo(new DomainId(id, i), names.get(i), DomainTheme.valueOf(layout.themes().get(i).name()),
+                        center.x(), center.z(), center.radius());
+            }).toList();
+        });
+    }
+
+    private CompletableFuture<DomainLayout> layout(ContinentId id, Site site) {
+        DomainLayout cached = this.layouts.getIfPresent(id);
+        if (cached != null) return CompletableFuture.completedFuture(cached);
+        return this.submit(this.pendingLayouts, id, () -> this.queryPlan.domainLayout(site))
+                .thenApply(value -> {
+                    this.layouts.put(id, value);
+                    return value;
+                });
+    }
+
+    public static CompletableFuture<GeographyReading> column(ServerLevel level, int x, int z) {
+        ContinentMapService atlas = service(level);
+        return atlas.submit(atlas.pendingPoints, new Point(x, z), () ->
+                new GeographyReading(atlas.queryPlan.sample(x, z), atlas.queryPlan.plateAt(x, z))).copy();
+    }
+
+    public static CompletableFuture<List<SectInfo>> inDomain(ServerLevel level, DomainId domain) {
+        ContinentMapService atlas = service(level);
+        return sects(level, domain.continent()).thenCompose(entries -> {
+            if (SERVICES.get(level) != atlas) throw new CancellationException();
+            if (entries.isEmpty()) return CompletableFuture.completedFuture(List.of());
+            return atlas.submit(atlas.pendingFilters, new Filter(domain, entries), () -> entries.stream().filter(entry -> {
+                int x = entry.position().getX(), z = entry.position().getZ();
+                if (atlas.queryPlan.domainIndexAt(x, z) != domain.index()) return false;
+                Site site = atlas.queryPlan.siteAt(x, z);
+                return site != null && site.gridX() == domain.continent().x() && site.gridZ() == domain.continent().z();
+            }).toList());
+        });
+    }
+
+    private <K, V> CompletableFuture<V> submit(Map<K, CompletableFuture<V>> pending, K key,
+                                                Supplier<V> work) {
+        CompletableFuture<V> running = pending.get(key);
+        if (running != null) return running;
+        if (pending.size() >= 32)
+            return CompletableFuture.failedFuture(new RejectedExecutionException("Geography queue full"));
+        CompletableFuture<V> result = new CompletableFuture<>();
+        pending.put(key, result);
+        MinecraftServer server = this.level.getServer();
+        CompletableFuture.supplyAsync(() -> {
+            WorldgenPriority.checkpoint();
+            return work.get();
+        }, this.worker).whenComplete((value, failure) -> server.execute(() -> {
+            if (pending.remove(key) != result) return;
+            if (failure != null) result.completeExceptionally(failure);
+            else result.complete(value);
+        }));
+        return result;
     }
 
     private static ContinentMapService service(ServerLevel level) {
@@ -227,10 +331,15 @@ public final class ContinentMapService {
         ContinentMapService atlas = service(level);
         AtlasSettlementPlan saved = atlas.savedPlan(id);
         if (saved != null)
-            return CompletableFuture.completedFuture(atlas.sectDirectory.snapshot(id, saved.displayedSects()));
+            return CompletableFuture.completedFuture(atlas.sectDirectory.publicSnapshot(id, saved.displayedSects(), saved.plan().sects()));
         Ready known = atlas.ready.getIfPresent(id);
         CompletableFuture<List<SectForecast.Candidate>> pending = known == null ? atlas.sectDirectory.request(site) : CompletableFuture.completedFuture(known.predicted);
-        return pending.thenApply(predicted -> atlas.sectDirectory.snapshot(id, predicted));
+        return pending.thenApply(predicted -> {
+            if (SERVICES.get(level) != atlas) throw new CancellationException();
+            AtlasSettlementPlan latest = atlas.savedPlan(id);
+            return atlas.sectDirectory.publicSnapshot(id, latest == null ? predicted : latest.displayedSects(),
+                    latest == null ? predicted : latest.plan().sects());
+        });
     }
 
     public static void use(ServerPlayer p, ItemStack stack) {
@@ -428,7 +537,7 @@ public final class ContinentMapService {
                 .toList();
         AtlasSheet sheet = new AtlasSheet(map.id(), (int) origin.centerX(), (int) origin.centerZ(), origin.reach(),
                 naming.continent(this.seed, dimension, map.id(), plan),
-                naming.rules().domains(this.seed, dimension, map.id(), map.raster().themes()), neighbors, this.biomeIds);
+                naming.domains(this.seed, map.id(), map.raster().themes()), neighbors, this.biomeIds);
         PacketDistributor.sendToPlayer(player, new AtlasSheetS2CPayload(sheet, map.raster().packed()));
     }
 
@@ -701,6 +810,7 @@ public final class ContinentMapService {
     @SubscribeEvent
     public static void chunkLoaded(ChunkEvent.Load event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !supports(level)) return;
+        Object epoch = EPOCHS.getIfPresent(level);
         LevelChunk chunk = event.getChunk();
         CultivationRealmPlan plan = plan(level);
         int x = chunk.getPos().getMiddleBlockX(), z = chunk.getPos().getMiddleBlockZ();
@@ -712,6 +822,7 @@ public final class ContinentMapService {
         MinecraftServer server = level.getServer();
         if (!server.isStopped())
             server.executeIfPossible(() -> {
+                if (EPOCHS.getIfPresent(level) != epoch || server.getLevel(level.dimension()) != level) return;
                 ContinentMapService atlas = service(level);
                 // Recording the loaded chunk is cheap. Queue speculative work by continent instead
                 // of racing a teleport with a full raster and a settlement survey on its first chunk.

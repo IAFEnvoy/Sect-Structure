@@ -93,11 +93,15 @@ public final class PlateMapService {
         return new PlateMapS2CPayload(x, z, chart.reach(), chart.land(), chart.edges(), continents);
     }
 
+    static void invalidate(ServerLevel level) {
+        PlateMapService service = SERVICES.remove(level);
+        if (service != null) service.worker.shutdownNow();
+    }
+
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         for (ServerLevel level : event.getServer().getAllLevels()) {
-            PlateMapService service = SERVICES.remove(level);
-            if (service != null) service.worker.shutdownNow();
+            invalidate(level);
         }
     }
 }

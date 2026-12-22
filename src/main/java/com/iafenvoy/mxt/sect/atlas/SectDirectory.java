@@ -104,6 +104,24 @@ final class SectDirectory {
         requests.forEach(future -> future.completeExceptionally(new CancellationException("Server is stopping")));
     }
 
+    // The chart keys its markers and reserved names by physical structure. Keep that convention
+    // internally, but retain a unique forecast root's logical ID across a downgrade to small.
+    List<SectInfo> publicSnapshot(ContinentId continent, List<SectForecast.Candidate> displayed,
+                                  List<SectForecast.Candidate> original) {
+        List<SectInfo> entries = this.snapshot(continent, displayed);
+        if (entries.isEmpty()) return entries;
+        Map<ChunkPos, Tier> tiers = new HashMap<>();
+        for (SectForecast.Candidate candidate : original) tiers.merge(candidate.root(), candidate.tier(), (a, b) -> Tier.SMALL);
+        for (SectInfo entry : entries) if (entry.tier() != Tier.SMALL) tiers.remove(entry.id().startChunk());
+        return entries.stream().map(entry -> {
+            ChunkPos root = entry.id().startChunk();
+            Tier planned = tiers.getOrDefault(root, Tier.SMALL);
+            if (planned == Tier.SMALL) return entry;
+            return new SectInfo(new Id(planned.structure(), root), continent, planned, entry.position(),
+                    entry.name(), entry.status(), true);
+        }).toList();
+    }
+
     List<SectInfo> snapshot(ContinentId continent, List<SectForecast.Candidate> predicted) {
         AtlasSectSurvey survey = this.level.getDataStorage().get(AtlasSectSurvey.type(continent, this.surveySuffix));
         Long2ObjectMap<List<AtlasSectSurvey.Start>> readings = survey == null ? Long2ObjectMap.ofEntries() : survey.readings();

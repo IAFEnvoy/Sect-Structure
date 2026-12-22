@@ -3,8 +3,10 @@ package com.iafenvoy.mxt.sect.gametest.structure;
 import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 public final class LightingGameTests {
     private LightingGameTests() {
@@ -24,7 +26,7 @@ public final class LightingGameTests {
 
     public static void arena(GameTestHelper helper) {
         helper.runAfterDelay(20, () -> {
-            var level = helper.getLevel();
+            ServerLevel level = helper.getLevel();
             for (int x : new int[]{7, 15}) {
                 for (int z : new int[]{5, 11}) {
                     BlockPos lamp = helper.absolutePos(new BlockPos(x, 5, z));
@@ -55,7 +57,7 @@ public final class LightingGameTests {
 
     public static void street(GameTestHelper helper) {
         BlockPos pos = helper.absolutePos(new BlockPos(1, 4, 3));
-        var state = helper.getLevel().getBlockState(pos);
+        BlockState state = helper.getLevel().getBlockState(pos);
         helper.assertTrue(state == SectRoadLamp.stoneLamp() && state.getLightEmission(helper.getLevel(), pos) == 14,
                 "Street fixture must be a lit stone lamp");
         checkFloor(helper, 2, 6, 3, 0, 14);
@@ -64,12 +66,12 @@ public final class LightingGameTests {
     private static void checkFloor(GameTestHelper helper, int left, int right, int y, int back, int front) {
         // Let the server propagate block light. Skylight must never mask an unlit aisle.
         helper.runAfterDelay(20, () -> {
-            var level = helper.getLevel();
+            ServerLevel level = helper.getLevel();
             int checked = 0;
             for (int x = left; x <= right; x++) {
                 for (int z = back; z <= front; z++) {
                     BlockPos pos = helper.absolutePos(new BlockPos(x, y, z));
-                    var state = level.getBlockState(pos);
+                    BlockState state = level.getBlockState(pos);
                     if (state.is(Blocks.JIGSAW) || !state.getCollisionShape(level, pos).isEmpty()) continue;
                     int light = level.getBrightness(LightLayer.BLOCK, pos);
                     helper.assertTrue(light >= 5, "Block light " + light + " at " + x + ", " + y + ", " + z);

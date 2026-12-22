@@ -14,6 +14,10 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public record AtlasName(Map<String, String> translations) {
+    public AtlasName {
+        translations = Map.copyOf(translations);
+    }
+
     public static final String DEFAULT_LANGUAGE = "en_us";
     public static final int MAX_LANGUAGES = 128, MAX_LENGTH = 160;
     private static final Pattern LOCALE = Pattern.compile("[a-z0-9]+(?:_[a-z0-9]+)*");

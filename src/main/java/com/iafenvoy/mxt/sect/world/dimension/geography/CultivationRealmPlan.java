@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /**
  * Seeded geography in block coordinates. All queries, including overview maps, are independent of chunks.
@@ -85,6 +86,23 @@ public final class CultivationRealmPlan {
         if (coast < 0) return null;
         DomainGrid grid = land.domains.get();
         return grid.center(land.domainAt(dx, dz, coast).id());
+    }
+
+    /** Same final grid as sample(), without heights or water profiles. */
+    public int domainIndexAt(int x, int z) {
+        Continent land = this.continentAt(x, z);
+        if (land == null) return -1;
+        int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
+        double coast = land.coast(dx, dz);
+        return coast < 0 ? -1 : land.domainAt(dx, dz, coast).id();
+    }
+
+    public record DomainLayout(List<Theme> themes, List<DomainCenter> centers) {}
+
+    public DomainLayout domainLayout(Site site) {
+        DomainGrid grid = this.continentForAtlas(site).domains.get();
+        return new DomainLayout(grid.themes(), IntStream.range(0, site.domainCount())
+                .mapToObj(grid::center).toList());
     }
 
     public @Nullable Theme themeAt(int x, int z) {

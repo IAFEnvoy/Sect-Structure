@@ -556,3 +556,7 @@ D8 水系用种子 `41777` 可同时复查干支流划界、贴岸高度和瀑�
 - 宗门黑石墙裙的工坊有两套模板，检查 facilities/forge 和 training/sword 的全部变种。后者第 3 版墙线为 x=2、10 与 z=1、12，重点检查 y=4、5，群青木门上半格留空。lighting_sword_workshop 与 lighting_arena 分别检查落地墙体、室内亮度及木擂台四角灯笼的方块光。
 - 山地宗门的院栏和固定道路护栏要在地表路铺设后检查。只按 X/Z 排除道路会把下层路当成上层院坪的出口。用 mountain_terrace_railings 验证跨区块边缘、先低一格再陡降的窄肩、平地栅栏及其灯笼清理、浅水桥栏保留。
 - 种子 7626035539291324666 的 sect:enormous 起点区块 [276, -225]，Z=-3672、X=4300..4327 的集市庭院在 Y=78。检查上方缺栏时先对比规划里的 DECK、RAIL 和 COURTYARD。桥肩要按地块施工上界和建筑包围盒最高点留净空，桥墩仍避开整个地块。checkMarketOverpass 逐列核对这 28 格桥肩、护栏和下层庭院。
+
+## 公共地理查询回归
+
+`./gradlew.bat build runGameTestServer '-Pneo_version=26.1.2.130' '-PgameTests=sect:public_geography'` 可验证真实生成器配置、界域编号与命名。26.1.2 的平坦 GameTest 没有挂载灵域；直接断言 `getLevel` 非空可触发 `test.error.unknown` 的空参数二次异常，掩盖原始错误。该环境走解码生成器分支，不等于测过主世界挂载或回档。多个测试名称直接用逗号拼接只跑了一个，分别运行并检查 `All ... required tests passed`。种子 531 的首次界域网格计算实测约 277–330 ms，热网格 1000 次约 1.5–1.9 ms；远处首次采样应走异步入口。

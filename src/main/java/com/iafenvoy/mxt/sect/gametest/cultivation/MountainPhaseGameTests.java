@@ -2236,7 +2236,7 @@ public final class MountainPhaseGameTests {
             }
         }
         int lit = 0;
-        for (var lamp : lamps.entrySet()) {
+        for (Map.Entry<BlockPos, BlockState> lamp : lamps.entrySet()) {
             if (!rails.containsKey(lamp.getKey().below())) continue;
             helper.assertTrue(lamp.getValue().is(Blocks.LANTERN) && !lamp.getValue().getValue(BlockStateProperties.HANGING),
                     "Expected standing lantern on fence at " + lamp.getKey());

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectApi;
+import com.iafenvoy.mxt.sect.api.DomainId;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
@@ -260,6 +261,91 @@ public final class CultivationRealmGameTests {
         helper.succeed();
     }
 
+    public static void publicGeography(GameTestHelper helper) {
+        ServerLevel vanilla = helper.getLevel();
+        helper.assertTrue(!SectApi.supports(vanilla) && SectApi.locationAt(vanilla, 0, 0).isEmpty(), "Vanilla support");
+        ServerLevel level = vanilla.getServer().getLevel(SectResourceKeys.CULTIVATION_DIMENSION);
+        if (level == null) {
+            // Vanilla GameTest drops data-pack dimensions. Decode the real generator as an overworld preset.
+            CultivationRealmChunkGenerator generator = defaultGenerator(helper);
+            Registry<NormalNoise.NoiseParameters> noises = vanilla.registryAccess().lookupOrThrow(Registries.NOISE);
+            long seed = 531;
+            CultivationRealmPlan plan = CultivationRealmTerrain.plan(RandomState.create(generator.generatorSettings().value(), noises, seed).sampler());
+            ContinentId id = new ContinentId(0, 0, Level.OVERWORLD);
+            CultivationRealmPlan.Site site = Objects.requireNonNull(plan.site(0, 0));
+            int before = vanilla.getChunkSource().getLoadedChunksCount();
+            int x = (int) site.centerX(), z = (int) site.centerZ();
+            long start = System.nanoTime();
+            plan.domainIndexAt(x, z);
+            long hot = System.nanoTime();
+            for (int i = 0; i < 1000; i++) plan.domainIndexAt(x + i % 100, z - i / 100);
+            Sect.LOGGER.info("Grid: first {} ms; 1000 lookups {} ms", (hot-start)/1e6, (System.nanoTime()-hot)/1e6);
+            CultivationRealmPlan.DomainLayout layout = plan.domainLayout(site);
+            AtlasNaming naming = AtlasNaming.get(vanilla);
+            List<AtlasName> names = naming.domains(seed, id, layout.themes());
+            helper.assertTrue(names.equals(naming.rules().domains(seed, id.dimension().identifier(), id,
+                    plan.independentSurvey().atlasThemes(site))), "Atlas names changed");
+            for (int i = names.size() - 1; i >= 0; i--) {
+                DomainId domain = new DomainId(id, i);
+                var encoded = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, domain).getOrThrow().getAsJsonObject();
+                helper.assertTrue(domain.equals(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow()), "Domain codec");
+                encoded.addProperty("index", -1);
+                helper.assertTrue(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).error().isPresent(), "Negative domain");
+                CultivationRealmPlan.DomainCenter center = layout.centers().get(i);
+                helper.assertTrue(center.radius() > 0 && plan.domainIndexAt((int) center.x(), (int) center.z()) == i, "Domain center " + i);
+            }
+            SectApi.invalidate(vanilla);
+            helper.assertTrue(AtlasNaming.get(vanilla) != naming && names.equals(AtlasNaming.get(vanilla).domains(seed, id, layout.themes())), "Name refresh");
+            helper.assertTrue(before == vanilla.getChunkSource().getLoadedChunksCount(), "Loaded chunks");
+            helper.succeed();
+            return;
+        }
+        helper.assertTrue(SectApi.supports(level), "Generator not recognized");
+        int before = level.getChunkSource().getLoadedChunksCount();
+        CultivationRealmPlan plan = CultivationRealmTerrain.plan(level);
+        CultivationRealmPlan.Site site = Objects.requireNonNull(plan.site(0, 0));
+        ContinentId id = ContinentId.of(site, level.dimension());
+        AtlasNameRules rules = AtlasNaming.get(level).rules();
+        Identifier dimension = level.dimension().identifier();
+        AtlasName name = SectApi.continentName(level, id).orElseThrow();
+        helper.assertTrue(name.equals(rules.continent(level.getSeed(), dimension, id, plan)), "Atlas continent mismatch");
+        CompletableFuture<List<com.iafenvoy.mxt.sect.api.DomainInfo>> stale = SectApi.domains(level, id);
+        SectApi.invalidate(level);
+        helper.assertTrue(stale.isCompletedExceptionally(), "Stale survey survived");
+        CompletableFuture<List<com.iafenvoy.mxt.sect.api.DomainInfo>> first = SectApi.domains(level, id);
+        CompletableFuture<List<com.iafenvoy.mxt.sect.api.DomainInfo>> second = SectApi.domains(level, id);
+        long start = System.nanoTime();
+        int x = (int) site.centerX(), z = (int) site.centerZ();
+        SectApi.locationAt(level, x, z).orElseThrow();
+        long hot = System.nanoTime();
+        for (int i = 0; i < 1000; i++) SectApi.domainAt(level, x + i % 100, z - i / 100);
+        Sect.LOGGER.info("Public geography: first column {} ms; 1000 domain lookups {} ms", (hot-start)/1e6, (System.nanoTime()-hot)/1e6);
+        for (int i = -site.reach() - 1024; i <= site.reach() + 1024; i += 79) {
+            CultivationRealmPlan.Column col = plan.sample(x + i, z);
+            com.iafenvoy.mxt.sect.api.LocationInfo loc = SectApi.locationAt(level, x + i, z).orElseThrow();
+            helper.assertTrue(loc.domain().equals(SectApi.domainAt(level, x + i, z))
+                    && loc.domain().map(d -> d.index()).orElse(-1) == col.domain()
+                    && loc.island() == col.island() && loc.ocean() == col.ocean()
+                    && loc.continent().isPresent() == (plan.chartableAt(x + i, z) != null), "Column mismatch " + i);
+        }
+        helper.assertTrue(before == level.getChunkSource().getLoadedChunksCount(), "Loaded chunks");
+        List<AtlasName> names = rules.domains(level.getSeed(), dimension, id, plan.atlasThemes(site));
+        helper.runAfterDelay(40, () -> {
+            helper.assertTrue(first.isDone() && second.isDone(), "Domain survey unfinished");
+            List<com.iafenvoy.mxt.sect.api.DomainInfo> domains = first.getNow(List.of());
+            helper.assertTrue(domains.equals(second.getNow(List.of())) && domains.size() == names.size(), "Repeated survey");
+            for (int i = 0; i < domains.size(); i++) {
+                com.iafenvoy.mxt.sect.api.DomainInfo info = domains.get(i);
+                var encoded = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, info.id()).getOrThrow().getAsJsonObject();
+                helper.assertTrue(info.id().index() == i && info.name().equals(names.get(i))
+                        && info.id().equals(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow()), "Domain identity");
+                encoded.addProperty("index", -1);
+                helper.assertTrue(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).error().isPresent(), "Accepted sentinel");
+            }
+            helper.succeed();
+        });
+    }
+
     public static void planningSurvey(GameTestHelper helper) {
         for (long seed : new long[]{17, 531}) {
             CultivationRealmPlan plan = new CultivationRealmPlan(seed);
@@ -294,6 +380,7 @@ public final class CultivationRealmGameTests {
     private static CultivationRealmPlan.Column assertPlanningColumn(GameTestHelper helper, CultivationRealmPlan plan,
                                                                     CultivationRealmPlan.ColumnSurvey survey, int x, int z) {
         CultivationRealmPlan.Column expected = plan.sample(x, z);
+        helper.assertTrue(expected.domain() == plan.domainIndexAt(x, z), "Grid changed ownership");
         helper.assertTrue(expected.equals(survey.sample(x, z)), "Survey changed a seeded column at " + x + "," + z);
         return expected;
     }
