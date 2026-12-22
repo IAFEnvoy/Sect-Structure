@@ -12,6 +12,14 @@ tasks.named('wrapper', Wrapper).configure {
 version = mod_version
 group = mod_group_id
 
+// Opt-in integration fixture; never package its mock publisher or commands.
+if (providers.gradleProperty('siteTests').isPresent()) {
+    sourceSets.main.java.srcDir('src/siteTest/java')
+}
+tasks.named('jar', Jar) {
+    exclude 'com/iafenvoy/mxt/sect/world/site/SiteFixture*'
+}
+
 sourceSets.main.resources {
     srcDir('src/generated/resources')
 

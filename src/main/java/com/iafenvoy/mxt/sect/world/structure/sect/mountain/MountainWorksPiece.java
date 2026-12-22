@@ -3,6 +3,7 @@ package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
+import com.iafenvoy.mxt.sect.world.site.RuinSkin;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -273,6 +274,7 @@ public final class MountainWorksPiece extends StructurePiece {
         List<BlockPos> lamps = new ArrayList<>();
         for (MountainWorks.Run run : local) {
             if (run.material() == MountainWorks.Material.COURTYARD_RAIL) continue;
+            if (run.material() == MountainWorks.Material.LIGHT && RuinSkin.omitLight(run.state())) continue;
             if (!blockedDecks.isEmpty() && switch (run.material()) {
                 case DECK, WALKWAY -> blockedDecks.contains(pos.set(run.x(), run.high(), run.z()).asLong());
                 case PIER -> blockedDecks.contains(pos.set(run.x(), run.high() + 1, run.z()).asLong());

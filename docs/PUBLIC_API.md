@@ -3,7 +3,7 @@
 适用 Minecraft 26.1.2、Java 25。入口 `com.iafenvoy.mxt.sect.api.SectApi`。`ContinentId`、`AtlasName` 沿用 `com.iafenvoy.mxt.sect.atlas`；其余返回模型在 `api` 包。不要调用生成器内部接口。把构建产物放入调用方 `libs/`，在 NeoForge 开发项目使用：
 
 ```groovy
-dependencies { implementation files('libs/sect-1.0-beta.4.jar') }
+dependencies { implementation files('libs/sect-1.0.jar') }
 ```
 
 另在模组元数据声明对 `sect` 的运行依赖，安装 Sect 和所需依赖，不要打包第二份 Sect。请使用包含本 API 的构建，同版本旧 JAR 可能没有这些方法。
@@ -78,3 +78,112 @@ public final class PlayerGeography {
     }
 }
 ```
+
+
+## 外部山门状态与废弃建筑
+
+适用于含 `SectSiteId` 的 Sect 1.0 构建，Minecraft 26.1.2 / NeoForge 26.1.2.130 / JDK 25。使用 `com.iafenvoy.mxt.sect.api` 包。选择**服务端发布快照**而不是注册生成线程回调。无需存在任何外部模组。普通生成、选址和预测不引用外部历史。
+
+### 身份和状态
+
+- `SectSiteId(ContinentId continent, SectInfo.Id start)`，提供 `CODEC` 和 `static SectSiteId of(SectInfo info)`。使用预测主起点与原结构 ID，不能用分区起点、建筑中心、名称或外部宗派身份代替。存档维度、布局和大陆格由 `ContinentId` 提供。只在同一存档及生成规则内复用。
+- `SectSiteState.DEFAULT` 走当前默认行为，`OCCUPIED` 是正常建筑，`ABANDONED` 使用废弃外观。没有随机废弃。状态代表当前逻辑用途，绝不是已经落地的方块状态。
+- `SectSiteAppearance(SectSiteState state, Optional<AtlasName> displayName, Optional<Identifier> appearanceProfile, long decorationSeed)` 不可变。`SectSiteAppearance.DEFAULT` 不覆盖名称。显示名必须符合 `AtlasName.CODEC`，含 `en_us`。`SectInfo.name()` 和 `SectApi.sectName` 保持原名；`siteDisplayName` 使用当前覆盖名，缺省返回原名。已有大陆舆图主宗门标记在下次发出时使用覆盖名，不主动推送全量目录；已打开的图可重新打开。未改动搜索、门匾、图标或其他界面。
+- 实际降级时 `SectRetreats` 将预测的原结构 ID 带到提交阶段；优先匹配原 ID，缺失时可匹配同根的物理小型 ID。显示层按物理小型 ID 查询时可以回退到同根唯一记录；不要同时发布物理和原始两个别名。旧存档缺少原规划时无法无损还原历史。
+
+### SectApi 静态方法
+
+```java
+void publishSites(ServerLevel level, Identifier publisher, Map<SectSiteId, SectSiteAppearance> entries)
+void updateSite(ServerLevel level, Identifier publisher, SectSiteId site, SectSiteAppearance appearance)
+void clearSites(ServerLevel level, Identifier publisher)
+void clearSites(ServerLevel level)
+SectSiteAppearance siteAppearance(ServerLevel level, SectSiteId site)
+boolean isAbandoned(ServerLevel level, SectSiteId site)
+AtlasName siteDisplayName(ServerLevel level, SectInfo original)
+```
+
+所有入口在服务端主线程调用。`publishSites` 原子替换同一发布者在该世界的整张表，未提供的旧项删除。`updateSite` 保留同一发布者的其他条目。`clearSites(level, publisher)` 等价于发布空表；无发布者参数的版本清除该世界所有逻辑状态，仅供世界生命周期管理方使用。冲突时对每个 ID 按完整 `namespace:path` 字符串升序取第一项，显式 `DEFAULT` 也参与；同名发布者是同一来源，后一次替换生效。撤销单项需重新发布不含此项的表。
+
+批量传入当前世界的主起点，错误维度、布局或非主结构会拒绝整批，不会自动勘测或验证山门是否存在。读取缺省为 `DEFAULT`。写入会复制并合并快照，开销随总条目数增长，**不要逐条循环调用 updateSite 导入整陆**。使用自己的命名空间，准备好整批数据再发布。发布失败应由调用方决定保留旧表或主动清空。
+
+```java
+import com.iafenvoy.mxt.sect.api.*;
+import com.iafenvoy.mxt.sect.atlas.AtlasName;
+import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerLevel;
+import java.util.Map;
+import java.util.Optional;
+
+public final class SitePublisher {
+    private static final Identifier SOURCE = Identifier.parse("example:history");
+
+    public static void replace(ServerLevel level, Map<SectSiteId, SectSiteAppearance> snapshot) {
+        if (SectApi.supports(level)) SectApi.publishSites(level, SOURCE, snapshot);
+    }
+
+    public static void abandon(ServerLevel level, ContinentId continent, SectInfo.Id original) {
+        var id = new SectSiteId(continent, original);
+        SectApi.updateSite(level, SOURCE, id, new SectSiteAppearance(SectSiteState.ABANDONED,
+                Optional.empty(), Optional.of(Identifier.parse("sect:abandoned")), 41777L));
+    }
+
+    public static AtlasName transfer(ServerLevel level, SectInfo info, AtlasName newName) {
+        SectApi.updateSite(level, SOURCE, SectSiteId.of(info), new SectSiteAppearance(
+                SectSiteState.OCCUPIED, Optional.of(newName), Optional.empty(), 0L));
+        return SectApi.siteDisplayName(level, info);
+    }
+
+    public static void withdraw(ServerLevel level) {
+        SectApi.clearSites(level, SOURCE);
+    }
+}
+```
+
+### 数据包与外观
+
+注册表 `sect:ruin_profile`。例如以下完整文件 `data/example/sect/ruin_profile/overgrown.json` 对应 `example:overgrown`，重启世界后在 `appearanceProfile` 指定它。未指定时选 `sect:abandoned`，显式指定不存在的 ID 时物理建筑按正常生成，逻辑状态不变。非法 JSON 或数值超界属于数据包加载错误，不属于运行时缺省。
+
+```json
+{
+  "weathering": 0.65,
+  "moss": 0.8,
+  "collapse": 0.18,
+  "extinguish": true,
+  "timber": "minecraft:spruce_planks"
+}
+```
+
+| 内置 ID | weathering | moss | collapse | extinguish |
+| --- | ---: | ---: | ---: | --- |
+| `sect:weathered` | 0.25 | 0.40 | 0 | true |
+| `sect:abandoned` | 0.56 | 0.65 | 0.16 | true |
+| `sect:ruined` | 0.85 | 0.80 | 0.38 | true |
+
+前三项均在 0～1。`weathering` 控制候选石砖、磨制安山岩、石砖楼梯和深色橡木板的老化；`moss` 是局部苔化倾向，不代表所有方块的覆盖率。`collapse` 按世界坐标 3×4×3 格分组，仅破坏 `#sect:ruin_eaves` 中的装饰檐瓦。`extinguish` 移除模板中的原版灯笼和普通火把、替换赭黄蛙明灯、熄灭可处理的 `lit` 方块并跳过山地工程灯。`timber` 可选，默认 `minecraft:spruce_planks`，还允许 `minecraft:oak_planks` 和 `minecraft:dark_oak_planks`。不接受任意流体或容器作为替换物。
+
+保护标签 `data/sect/tags/block/ruin_protected.json`，示例：
+
+```json
+{
+  "replace": false,
+  "values": ["minecraft:dark_oak_planks", "minecraft:lantern"]
+}
+```
+
+同理可扩展 `data/sect/tags/block/ruin_eaves.json`，只应加入单格、非承重、非挡水的檐饰。保护优先；带 NBT、方块实体和非空流体的模板项不做替换。没有整区扫描、额外容器、战利品或 NPC 生成。施工只在 Sect 灵域生成器实际提交的主起点及大型分区启用；单独 `/place template`、其他生成器或绕过提交路径的 `/place structure` 不能用于验证。
+
+### 生成与回档时序
+
+1. NeoForge 26.1.2.130 中，专用服和内置服都在 `loadLevel()` 返回后才发 `ServerStartingEvent`。主世界 `LevelEvent.Load` 在 `setInitialSpawn` 之前，此后才建立其余维度并执行 `prepareLevels()`。出生区起点可能早于 `ServerStartingEvent`。主世界使用 Sect 时尤其要注意这一点。
+2. Sect 在 `LevelEvent.Load` 的 `HIGHEST` 优先级绑定世界。建议外部模组在该事件普通优先级按单个 `ServerLevel` 发布**已经准备好**的初始快照。不能假设其他维度已存在。若前史要异步预测，不能在事件里阻塞等待 Sect；需提前准备输入或接受已开始生成的起点为正常建筑。后续 `ServerStartingEvent` 或异步完成后回主线程发布仅影响尚未锁定的起点。若没有有效初始快照，不能保证出生区按未完成的历史生成。
+3. 预测、间距、地形和拼装不读取状态。实际提交后、写入区块前按世界生成状态对象找到只读索引，按主起点常数次查表；不读外部存档，不调外部模组，不等 Future。独立的坐标散列使用实际生成种子、维度、结构 ID、根区块和 `decorationSeed`。名称不参与。并行分区以首个成功插入的决定为准，若在生成过程中主动改表，边界取决于首次提交时机。
+4. 废弃起点的 `sect:ruin` NBT 保存最终种子及配置值。正常和旧起点没有此字段，读取时不重新选外观。大型和超大型分区以 `campus_root` 共享正常或废弃决定，存于维度 SavedData `sect:campus_appearances`，每个已生成山门一个决定。只保存物理决定，不保存外部历史。标签、模板和算法仍来自当前环境；生成途中改标签或替换模板会影响剩余区块。旧版已生成部分分区但没有共享记录时，无法自动判断未生成部分，迁移前请将此类山门显式保持正常。
+5. 易主、灭亡、清空发布者都不回写方块。停服与卸载清理内存。原地回档须先停止旧任务、排空生成和写入，再按上述 `invalidate` 流程恢复区块和维度 SavedData。`SectApi.invalidate` 同时重绑山门服务并清空全部发布者，完成后重新发布目标时间线。不要在外部历史任务完成后把旧时间线结果重新发布。仅恢复历史或只恢复区块均不能保证物理一致；没有自动 Rewind 钩子。
+
+### 隔离验证
+
+- `./gradlew.bat runGameTestServer -PsiteTests -PgameTests=sect:site_appearance -Pneo_version=26.1.2.130`：仅在显式启用时编译 `src/siteTest/java` 的测试和模拟发布器。
+- `./gradlew.bat runClient -PsiteTests -Pneo_version=26.1.2.130`：仅在隔离开发档使用，允许作弊，进入使用 Sect 生成器的维度。执行 `/sectruins`，等待输出起源大陆待生成候选数量和前六个预测坐标。**先执行命令再传送**，挑选远离出生区、未生成过的候选，使用旁观模式传送到坐标上方。命令影响该大陆全部 PLANNED 条目，不是单座；实际规划可能被否决或修正，已有结构起点不会变化。退出后模拟状态不保留。
+- 同种子另一新档不执行命令，对照俯视布局、檐口缺损、台阶通行、室内照明及地基。对于大型宗门先接近一侧，保存退出后不重新执行命令，从另一侧靠近检查分区接缝。正式 JAR 不包含此命令。

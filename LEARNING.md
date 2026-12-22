@@ -560,3 +560,9 @@ D8 水系用种子 `41777` 可同时复查干支流划界、贴岸高度和瀑�
 ## 公共地理查询回归
 
 `./gradlew.bat build runGameTestServer '-Pneo_version=26.1.2.130' '-PgameTests=sect:public_geography'` 可验证真实生成器配置、界域编号与命名。26.1.2 的平坦 GameTest 没有挂载灵域；直接断言 `getLevel` 非空可触发 `test.error.unknown` 的空参数二次异常，掩盖原始错误。该环境走解码生成器分支，不等于测过主世界挂载或回档。多个测试名称直接用逗号拼接只跑了一个，分别运行并检查 `All ... required tests passed`。种子 531 的首次界域网格计算实测约 277–330 ms，热网格 1000 次约 1.5–1.9 ms；远处首次采样应走异步入口。
+
+## 山门外观与世界创建时序
+
+26.1.2.130 的 DedicatedServer 与 IntegratedServer 都在 `loadLevel()` 之后调用 `handleServerStarting`；主世界 `LevelEvent.Load` 早于 `setInitialSpawn`。`ServerStartingEvent` 不能保证首次出生区外观。不要在生成线程或 `LevelEvent.Load` 阻塞等舆图 future。
+
+运行 `./gradlew.bat runGameTestServer -PsiteTests -PgameTests=sect:site_appearance -Pneo_version=26.1.2.130`。实测种子 `-7495830396461031125`、根区块 `(-1212,432)` 的中型候选会回退到小型。比较正常和废弃起点时只剔除 `sect:ruin`，其余 NBT 应一致。正式 `sect:sect/halls/hall_1` 模板局部 Y=3、X=8..23、Z=8..15 是连续石砖面，可跨区块正反顺序放置并比对。`StructureTemplate.fillFromWorld` 的 ignoreBlocks 须传 `List.of()` 而不是 null。

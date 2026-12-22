@@ -761,7 +761,7 @@ public final class MountainRoadworks {
             int origin = this.alongX ? this.start.getX() : this.start.getZ();
             int span = (this.alongX ? this.end.getX() : this.end.getZ()) - origin;
             int length = Math.abs(span);
-            int progress = Math.clamp(((this.alongX ? x : z) - origin) * Integer.signum(span), 0, length);
+            int progress = Math.clamp((long) ((this.alongX ? x : z) - origin) * Integer.signum(span), 0, length);
             int rise = this.end.getY() - this.start.getY();
             int y = this.start.getY() + Integer.signum(rise) * ((Math.abs(rise) * progress + length / 2) / length);
             return new Point(point.pos().atY(y), point.layer(), point.grade(), point.bank());

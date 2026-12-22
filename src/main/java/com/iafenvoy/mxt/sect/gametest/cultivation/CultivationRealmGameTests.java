@@ -4,6 +4,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.api.DomainInfo;
+import com.iafenvoy.mxt.sect.api.LocationInfo;
 import com.iafenvoy.mxt.sect.api.SectApi;
 import com.iafenvoy.mxt.sect.api.DomainId;
 import com.iafenvoy.mxt.sect.api.SectInfo;
@@ -287,7 +289,7 @@ public final class CultivationRealmGameTests {
                     plan.independentSurvey().atlasThemes(site))), "Atlas names changed");
             for (int i = names.size() - 1; i >= 0; i--) {
                 DomainId domain = new DomainId(id, i);
-                var encoded = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, domain).getOrThrow().getAsJsonObject();
+                JsonObject encoded = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, domain).getOrThrow().getAsJsonObject();
                 helper.assertTrue(domain.equals(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow()), "Domain codec");
                 encoded.addProperty("index", -1);
                 helper.assertTrue(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).error().isPresent(), "Negative domain");
@@ -309,11 +311,11 @@ public final class CultivationRealmGameTests {
         Identifier dimension = level.dimension().identifier();
         AtlasName name = SectApi.continentName(level, id).orElseThrow();
         helper.assertTrue(name.equals(rules.continent(level.getSeed(), dimension, id, plan)), "Atlas continent mismatch");
-        CompletableFuture<List<com.iafenvoy.mxt.sect.api.DomainInfo>> stale = SectApi.domains(level, id);
+        CompletableFuture<List<DomainInfo>> stale = SectApi.domains(level, id);
         SectApi.invalidate(level);
         helper.assertTrue(stale.isCompletedExceptionally(), "Stale survey survived");
-        CompletableFuture<List<com.iafenvoy.mxt.sect.api.DomainInfo>> first = SectApi.domains(level, id);
-        CompletableFuture<List<com.iafenvoy.mxt.sect.api.DomainInfo>> second = SectApi.domains(level, id);
+        CompletableFuture<List<DomainInfo>> first = SectApi.domains(level, id);
+        CompletableFuture<List<DomainInfo>> second = SectApi.domains(level, id);
         long start = System.nanoTime();
         int x = (int) site.centerX(), z = (int) site.centerZ();
         SectApi.locationAt(level, x, z).orElseThrow();
@@ -322,9 +324,9 @@ public final class CultivationRealmGameTests {
         Sect.LOGGER.info("Public geography: first column {} ms; 1000 domain lookups {} ms", (hot-start)/1e6, (System.nanoTime()-hot)/1e6);
         for (int i = -site.reach() - 1024; i <= site.reach() + 1024; i += 79) {
             CultivationRealmPlan.Column col = plan.sample(x + i, z);
-            com.iafenvoy.mxt.sect.api.LocationInfo loc = SectApi.locationAt(level, x + i, z).orElseThrow();
+            LocationInfo loc = SectApi.locationAt(level, x + i, z).orElseThrow();
             helper.assertTrue(loc.domain().equals(SectApi.domainAt(level, x + i, z))
-                    && loc.domain().map(d -> d.index()).orElse(-1) == col.domain()
+                    && loc.domain().map(DomainId::index).orElse(-1) == col.domain()
                     && loc.island() == col.island() && loc.ocean() == col.ocean()
                     && loc.continent().isPresent() == (plan.chartableAt(x + i, z) != null), "Column mismatch " + i);
         }
@@ -332,11 +334,11 @@ public final class CultivationRealmGameTests {
         List<AtlasName> names = rules.domains(level.getSeed(), dimension, id, plan.atlasThemes(site));
         helper.runAfterDelay(40, () -> {
             helper.assertTrue(first.isDone() && second.isDone(), "Domain survey unfinished");
-            List<com.iafenvoy.mxt.sect.api.DomainInfo> domains = first.getNow(List.of());
+            List<DomainInfo> domains = first.getNow(List.of());
             helper.assertTrue(domains.equals(second.getNow(List.of())) && domains.size() == names.size(), "Repeated survey");
             for (int i = 0; i < domains.size(); i++) {
-                com.iafenvoy.mxt.sect.api.DomainInfo info = domains.get(i);
-                var encoded = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, info.id()).getOrThrow().getAsJsonObject();
+                DomainInfo info = domains.get(i);
+                JsonObject encoded = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, info.id()).getOrThrow().getAsJsonObject();
                 helper.assertTrue(info.id().index() == i && info.name().equals(names.get(i))
                         && info.id().equals(DomainId.CODEC.parse(JsonOps.INSTANCE, encoded).getOrThrow()), "Domain identity");
                 encoded.addProperty("index", -1);

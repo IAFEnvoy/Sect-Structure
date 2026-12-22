@@ -3,6 +3,7 @@ package com.iafenvoy.mxt.sect.atlas;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.api.SectApi;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.api.SectInfo.Id;
 import com.iafenvoy.mxt.sect.api.SectInfo.Status;
@@ -148,6 +149,14 @@ final class SectDirectory {
         return result.values().stream().sorted().map(site -> this.entry(continent, site, assignments, names)).toList();
     }
 
+    // Only replace the name on an already-authorized chart marker, never its physical kind or root.
+    private AtlasMarker marker(SectInfo info, Optional<AtlasFootprint> footprint) {
+        AtlasName name = SectApi.siteDisplayName(this.level, info);
+        if (name == info.name()) return AtlasMarker.sect(info, footprint);
+        return AtlasMarker.sect(new SectInfo(info.id(), info.continent(), info.tier(), info.position(), name,
+                info.status(), info.fallback()), footprint);
+    }
+
     List<AtlasMarker> markers(ContinentId continent, List<SectForecast.Candidate> predicted) {
         AtlasSectSurvey survey = this.level.getDataStorage().get(AtlasSectSurvey.type(continent, this.surveySuffix));
         Long2ObjectMap<List<AtlasSectSurvey.Start>> readings = survey == null ? Long2ObjectMap.ofEntries() : survey.readings();
@@ -156,7 +165,7 @@ final class SectDirectory {
             Optional<AtlasFootprint> footprint = readings.getOrDefault(info.id().startChunk().pack(), List.of()).stream()
                     .filter(start -> !start.district() && start.tier() == info.tier()).findFirst()
                     .flatMap(AtlasSectSurvey.Start::footprint);
-            markers.add(AtlasMarker.sect(info, footprint));
+            markers.add(this.marker(info, footprint));
         }
         readings.forEach((root, starts) -> starts.stream().filter(AtlasSectSurvey.Start::district)
                 .map(start -> AtlasMarker.district(root, start.position(), start.tier(), start.footprint(), start.campusRoot()))
@@ -177,7 +186,7 @@ final class SectDirectory {
         List<AtlasMarker> changes = new ArrayList<>(TIERS.length);
         for (Tier tier : TIERS) {
             Optional<CultivationSettlements.PlannedSect> site = planned.stream().filter(sect -> sect.tier() == tier).findFirst();
-            changes.add(site.map(sect -> AtlasMarker.sect(this.entry(continent, new Site(tier, root, sect.position(), Status.PLANNED), assignments, names), Optional.empty()))
+            changes.add(site.map(sect -> this.marker(this.entry(continent, new Site(tier, root, sect.position(), Status.PLANNED), assignments, names), Optional.empty()))
                     .orElseGet(() -> AtlasMarker.removeSect(root, tier)));
         }
         return changes;
@@ -235,7 +244,7 @@ final class SectDirectory {
         assignments.reserve(names, this.seed, this.dimension, primary.stream().map(start -> new Id(start.tier().structure(), root)).toList());
         for (Tier tier : TIERS) {
             Optional<AtlasSectSurvey.Start> start = primary.stream().filter(s -> s.tier() == tier).findFirst();
-            changes.add(start.map(value -> AtlasMarker.sect(this.entry(continent, new Site(tier, root, value.position(),
+            changes.add(start.map(value -> this.marker(this.entry(continent, new Site(tier, root, value.position(),
                     Status.GENERATED), assignments, names), value.footprint())).orElseGet(() -> AtlasMarker.removeSect(root, tier)));
         }
         return changes;

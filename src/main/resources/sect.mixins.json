@@ -13,6 +13,7 @@
     "ServerLevelMixin",
     "WorldGenRegionMixin",
     "JigsawPlacementMixin",
+    "StructureTemplateMixin",
     "StructureStartMixin"
   ],
   "injectors": {

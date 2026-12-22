@@ -7,7 +7,9 @@ import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.site.SiteSnapshots;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -15,6 +17,7 @@ import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -154,5 +157,39 @@ public final class SectApi {
     public static void invalidate(ServerLevel level) {
         requireThread(level);
         ContinentMapService.invalidate(level);
+        SiteSnapshots.rebind(level);
+    }
+
+    /** Atomically replace one publisher's entries. The lowest textual publisher ID wins per site. */
+    public static void publishSites(ServerLevel level, Identifier publisher, Map<SectSiteId, SectSiteAppearance> entries) {
+        requireThread(level);
+        SiteSnapshots.publish(level, publisher, entries);
+    }
+
+    public static void updateSite(ServerLevel level, Identifier publisher, SectSiteId site, SectSiteAppearance appearance) {
+        requireThread(level);
+        SiteSnapshots.update(level, publisher, site, appearance);
+    }
+
+    public static void clearSites(ServerLevel level, Identifier publisher) {
+        publishSites(level, publisher, Map.of());
+    }
+
+    public static void clearSites(ServerLevel level) {
+        requireThread(level);
+        SiteSnapshots.clear(level);
+    }
+
+    public static SectSiteAppearance siteAppearance(ServerLevel level, SectSiteId site) {
+        requireThread(level);
+        return SiteSnapshots.current(level, site);
+    }
+
+    public static boolean isAbandoned(ServerLevel level, SectSiteId site) {
+        return siteAppearance(level, site).state() == SectSiteState.ABANDONED;
+    }
+
+    public static AtlasName siteDisplayName(ServerLevel level, SectInfo original) {
+        return siteAppearance(level, SectSiteId.of(original)).displayName().orElse(original.name());
     }
 }

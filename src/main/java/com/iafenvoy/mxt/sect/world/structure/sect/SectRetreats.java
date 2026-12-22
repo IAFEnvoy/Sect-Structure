@@ -51,7 +51,8 @@ public final class SectRetreats {
     public static Optional<CultivationSettlements.Choice> plan(ChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, ChunkPos root, LevelHeightAccessor height, StructureTemplateManager templates, SectForecast forecast) {
         RandomState random = state.randomState();
         CultivationRealmPlan geography = CultivationRealmTerrain.plan(random.sampler());
-        if (forecast.at(root, geography) == null) return Optional.empty();
+        SectForecast.Candidate planned = forecast.at(root, geography);
+        if (planned == null) return Optional.empty();
         CultivationRealmPlan.Site mainland = geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
         if (mainland == null) return Optional.empty();
 
@@ -69,7 +70,7 @@ public final class SectRetreats {
                 if (layout.isEmpty()) continue;
                 PiecesContainer pieces = layout.get();
                 if (withinReferences(root, pieces.calculateBoundingBox()))
-                    return Optional.of(new CultivationSettlements.Choice(small, pieces.pieces().getFirst().getLocatorPosition().immutable(), pieces));
+                    return Optional.of(new CultivationSettlements.Choice(small, pieces.pieces().getFirst().getLocatorPosition().immutable(), pieces, Optional.of(planned.structure())));
             }
         }
         return Optional.empty();

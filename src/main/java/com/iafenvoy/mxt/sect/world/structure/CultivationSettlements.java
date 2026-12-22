@@ -6,6 +6,7 @@ import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.site.SiteSnapshots;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.county.CountySiting;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
@@ -88,7 +89,7 @@ public final class CultivationSettlements {
                 StructureStart start = chunk.getStartForStructure(entry.structure().value());
                 return start != null && start.isValid();
             })) continue;
-            this.at(set, chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
+            this.at(set, chunk.getPos(), chunk, templates).ifPresent(choice -> this.commit(chunk, choice));
         }
         if (chunk.getAllStarts().values().stream().noneMatch(start -> start.isValid() && this.isPrimary(start.getStructure())))
             this.fallback(chunk.getPos(), chunk, templates).ifPresent(choice -> {
@@ -96,16 +97,19 @@ public final class CultivationSettlements {
                 if (chunk.getAllStarts().values().stream().filter(StructureStart::isValid)
                         .flatMap(start -> start.getPieces().stream()).filter(piece -> !(piece instanceof SectTerraceEdge))
                         .map(StructurePiece::getBoundingBox)
-                        .noneMatch(existing -> occupied.stream().anyMatch(existing::intersects))) commit(chunk, choice);
+                        .noneMatch(existing -> occupied.stream().anyMatch(existing::intersects))) this.commit(chunk, choice);
             });
-        this.county(chunk.getPos(), chunk, templates).ifPresent(choice -> commit(chunk, choice));
+        this.county(chunk.getPos(), chunk, templates).ifPresent(choice -> this.commit(chunk, choice));
     }
 
-    private static void commit(ChunkAccess chunk, Choice choice) {
+    private void commit(ChunkAccess chunk, Choice choice) {
         StructureStart old = chunk.getStartForStructure(choice.structure());
         if (old != null && old.isValid()) return;
         int references = old == null ? 0 : old.getReferences();
-        chunk.setStartForStructure(choice.structure(), new StructureStart(choice.structure(), chunk.getPos(), references, choice.pieces()));
+        StructureStart start = new StructureStart(choice.structure(), chunk.getPos(), references, choice.pieces());
+        if (choice.structure() instanceof SectJigsawStructure || choice.structure() instanceof LargeSectStructure)
+            SiteSnapshots.bind(this.state, start, this.registries.lookupOrThrow(Registries.STRUCTURE).getKey(choice.structure()), choice.original());
+        chunk.setStartForStructure(choice.structure(), start);
     }
 
     private boolean isPrimary(Structure structure) {
@@ -230,7 +234,10 @@ public final class CultivationSettlements {
     public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
     }
 
-    public record Choice(Structure structure, BlockPos position, PiecesContainer pieces) {
+    public record Choice(Structure structure, BlockPos position, PiecesContainer pieces, Optional<Identifier> original) {
+        public Choice(Structure structure, BlockPos position, PiecesContainer pieces) {
+            this(structure, position, pieces, Optional.empty());
+        }
     }
 
     private record Key(StructureSet set, ChunkPos root, int minY, int height, StructureTemplateManager templates) {
