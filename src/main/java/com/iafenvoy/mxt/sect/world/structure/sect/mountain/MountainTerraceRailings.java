@@ -10,11 +10,11 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.block.FenceBlock;
-import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceBlock;
+import net.minecraft.world.level.block.PipeBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -246,7 +246,8 @@ public final class MountainTerraceRailings {
             BlockState state = level.getBlockState(pos);
             if (!state.is(planned.getBlock())) return;
             for (Direction side : Direction.Plane.HORIZONTAL)
-                if (remove.contains(pos.relative(side))) state = state.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side), false);
+                if (remove.contains(pos.relative(side)))
+                    state = state.setValue(PipeBlock.PROPERTY_BY_DIRECTION.get(side), false);
             if (state != level.getBlockState(pos)) level.setBlock(pos, state, 2);
         });
     }

@@ -55,7 +55,8 @@ public record RuinSkin(long seed, Optional<RuinProfile> profile) {
     }
 
     private BlockState age(BlockPos pos, BlockState state, RuinProfile p) {
-        if (state.isAir() || state.hasBlockEntity() || !state.getFluidState().isEmpty() || state.is(PROTECTED)) return state;
+        if (state.isAir() || state.hasBlockEntity() || !state.getFluidState().isEmpty() || state.is(PROTECTED))
+            return state;
         if (p.extinguish()) {
             if (state.is(Blocks.LANTERN) || state.is(Blocks.SOUL_LANTERN) || state.is(Blocks.TORCH)
                     || state.is(Blocks.WALL_TORCH)) return Blocks.AIR.defaultBlockState();
@@ -67,8 +68,10 @@ public record RuinSkin(long seed, Optional<RuinProfile> profile) {
         if (state.is(EAVES) && this.roll(patch) < p.collapse()) return Blocks.AIR.defaultBlockState();
         if (this.roll(pos.asLong() ^ 0x6597adf3L) >= p.weathering()) return state;
         boolean moss = this.roll(patch ^ 0x528d723bL) < p.moss();
-        if (state.is(Blocks.STONE_BRICKS)) return (moss ? Blocks.MOSSY_STONE_BRICKS : Blocks.CRACKED_STONE_BRICKS).defaultBlockState();
-        if (state.is(Blocks.POLISHED_ANDESITE)) return (moss ? Blocks.MOSSY_COBBLESTONE : Blocks.ANDESITE).defaultBlockState();
+        if (state.is(Blocks.STONE_BRICKS))
+            return (moss ? Blocks.MOSSY_STONE_BRICKS : Blocks.CRACKED_STONE_BRICKS).defaultBlockState();
+        if (state.is(Blocks.POLISHED_ANDESITE))
+            return (moss ? Blocks.MOSSY_COBBLESTONE : Blocks.ANDESITE).defaultBlockState();
         if (state.is(Blocks.DARK_OAK_PLANKS)) return p.timber().block.defaultBlockState();
         if (state.is(Blocks.STONE_BRICK_STAIRS) && moss) return Blocks.MOSSY_STONE_BRICK_STAIRS.withPropertiesOf(state);
         return state;

@@ -2,13 +2,16 @@ package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
+import com.iafenvoy.mxt.sect.naming.SectNameRules;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
+import com.iafenvoy.saturn.data.naming.CompiledNamePool;
+import com.iafenvoy.saturn.data.naming.NameAllocator;
+import com.iafenvoy.saturn.data.naming.NamePool;
+import com.iafenvoy.saturn.data.naming.Naming;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
+import com.iafenvoy.saturn.registry.SaturnResourceKeys;
 import it.unimi.dsi.fastutil.HashCommon;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -18,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -50,9 +54,10 @@ public final class MountainCampus {
         long seed = HashCommon.murmurHash3(context.seed() ^ root.pack() ^ 0x2ed9648e5c0869dbL);
         Registry<SectPeak> peakDefinitions = context.registryAccess().lookupOrThrow(SectResourceKeys.SECT_PEAK);
         Registry<StructureTemplatePool> templatePools = context.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
-        Registry<Pool> vocabulary = context.registryAccess().lookupOrThrow(SectResourceKeys.ATLAS_NAME_POOL);
-        Pool commonPeakPool = AtlasNaming.readPoolEntry(vocabulary, "peaks");
-        Name sectName = AtlasNameRules.drawSect(AtlasNaming.readPool(vocabulary, "sects"), context.seed(), dimension, structure, root);
+        Registry<NamePool> vocabulary = context.registryAccess().lookupOrThrow(SaturnResourceKeys.NAME_POOL);
+        NamePool commonPeakPool = vocabulary.get(Sect.id("peaks")).orElseThrow().value();
+        CompiledNamePool sectPool = NamePool.from(vocabulary, TagKey.create(SaturnResourceKeys.NAME_POOL, Sect.id("sects"))).compile(Sect.id("sects")).getOrThrow();
+        Name sectName = SectNameRules.drawSect(sectPool, context.seed(), dimension, structure, root);
         boolean rootFirst = (HashCommon.murmurHash3(seed ^ 0x6e4f1b2a9c7d5311L) & 1L) != 0;
         int plannedPeaks = 1 + MountainSect.drawSchools(Math.max(1, maxPeaks - 1), schools, peakDefinitions, sectName, RandomSource.create(seed ^ 0x2c98e372bb318f51L)).size();
         List<Identifier> roster = MountainSect.drawSchools(maxPeaks, schools, peakDefinitions, sectName, RandomSource.create(seed));
@@ -138,16 +143,17 @@ public final class MountainCampus {
         for (int dy = -1; dy <= 1; dy++) openings.add(BlockPos.asLong(x, y + dy, z));
     }
 
-    private static Optional<Plan> assemble(Structure.GenerationContext context, TerrainView terrain, ChunkPos root, int reach, long seed, MountainPeaks.Selection budget, MountainEarthworks.Plan earth, MountainRoadworks.Plan road, MountainRoadMaterials materials, Pool commonPeakPool, Registry<SectPeak> peakDefinitions, Name sectName, boolean rootFirst) {
+    private static Optional<Plan> assemble(Structure.GenerationContext context, TerrainView terrain, ChunkPos root, int reach, long seed, MountainPeaks.Selection budget, MountainEarthworks.Plan earth, MountainRoadworks.Plan road, MountainRoadMaterials materials, NamePool commonPeakPool, Registry<SectPeak> peakDefinitions, Name sectName, boolean rootFirst) {
         BlockPos center = root.getMiddleBlockPosition(0);
         Map<ChunkPos, Pieces> map = new LinkedHashMap<>();
         map.put(root, new Pieces());
         addRuns(root, map, earth.humps(), false);
         long roadHeadroom = budget.roadBudget() - earth.roadsReserved() - road.volume();
         addRuns(root, map, road.runs(), true);
-        Set<Name> names = new HashSet<>();
+        NameAllocator names = NameAllocator.terms();
         Set<Identifier> nameModifiers = new HashSet<>();
-        RandomSource random = RandomSource.create(seed ^ 0x55770fe44314090bL);
+        int nameIndex = 0;
+        long nameSeed = seed ^ 0x55770fe44314090bL;
         BlockPos gate = earth.network().facilities().topology().gate().pos().below();
         List<MountainEarthworks.Site> served = road.sites().stream().filter(site -> !road.unserved().contains(site.node())).toList();
         LongSet roadColumns = new LongOpenHashSet();
@@ -169,8 +175,7 @@ public final class MountainCampus {
             MountainEarthworks.Building b = site.building();
             Pieces buildingSector = b == null ? null : map.computeIfAbsent(owner(root, b.bounds().getCenter().getX(), b.bounds().getCenter().getZ()), ignored -> new Pieces());
             List<MountainWorks.Run> siteRuns = site.runs().stream()
-                    .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !openings.contains(BlockPos.asLong(
-                            run.x(), run.low() - (run.material() == MountainWorks.Material.COURTYARD_RAIL ? 1 : 0), run.z())))
+                    .filter(run -> (run.material() != MountainWorks.Material.COURTYARD_CAP && run.material() != MountainWorks.Material.COURTYARD_RAIL) || !openings.contains(BlockPos.asLong(run.x(), run.low() - (run.material() == MountainWorks.Material.COURTYARD_RAIL ? 1 : 0), run.z())))
                     .map(run -> (run.material() == MountainWorks.Material.PAVING || run.material() == MountainWorks.Material.COURTYARD || run.material() == MountainWorks.Material.PLINTH) ? new MountainWorks.Run(run.x(), run.z(), run.low(), run.high(), run.material(), paving) : run).toList();
             for (MountainWorks.Run run : siteRuns) {
                 Pieces sector = b != null && b.bounds().intersects(run.x(), run.z(), run.x(), run.z()) ? buildingSector : map.computeIfAbsent(owner(root, run.x(), run.z()), ignored -> new Pieces());
@@ -181,10 +186,16 @@ public final class MountainCampus {
                 if (b.school() != null) {
                     BlockPos groupCenter = site.node().pos();
                     boolean flat = !terrain.qualifiesForPeakName(groupCenter.getX(), groupCenter.getZ());
-                    Pool pool = peakPool(commonPeakPool, peakDefinitions, b.school());
-                    name = drawUniqueName(pool, random, flat, rootFirst, names, nameModifiers);
-                    names.add(name);
-                    nameModifiers.add(nameModifier(name, rootFirst));
+                    NamePool pool = peakPool(commonPeakPool, peakDefinitions, b.school());
+                    // A campus prefers a distinct modifier even across different schools.
+                    Map<String, List<NamePool.Term>> slots = new HashMap<>(pool.slots());
+                    List<NamePool.Term> unused = slots.get("prefix").stream().filter(term -> !nameModifiers.contains(term.term())).toList();
+                    if (!unused.isEmpty()) slots.put("prefix", unused);
+                    if (flat) slots.put("suffix", List.of(new NamePool.Term(Sect.id("hall"), 1)));
+                    CompiledNamePool compiled = new NamePool(slots, pool.patterns()).compile(b.school()).getOrThrow();
+                    Name selected = names.allocate(compiled, Naming.key(nameSeed, nameIndex++));
+                    nameModifiers.add(selected.term("prefix"));
+                    name = SectNameRules.peak(selected, rootFirst);
                 }
                 MountainHall piece = MountainHall.onPlatform(context.structureTemplateManager(), b.id(), b.origin().below(), b.rotation(), name, b.school());
                 buildingSector.buildings.add(piece);
@@ -257,54 +268,10 @@ public final class MountainCampus {
         return Optional.of(new Plan(districts, reservations));
     }
 
-    private static Pool peakPool(Pool common, Registry<SectPeak> definitions, Identifier school) {
+    private static NamePool peakPool(NamePool common, Registry<SectPeak> definitions, Identifier school) {
         return definitions.get(SectPeak.key(school))
                 .map(holder -> holder.value().mergedNamePool(common))
                 .orElseThrow(() -> new IllegalStateException("Missing sect_peak definition " + school));
-    }
-
-    private static Name drawName(Pool pool, long seed, boolean plains, boolean rootFirst) {
-        Name name = pool.drawPeak(seed, rootFirst);
-        return plains ? new Name(name.prefix(), name.root(), Sect.id("hall"), name.qualifier()) : name;
-    }
-
-    /**
-     * Keeps the extra, randomly selected peak character unique across one campus.
-     * The fixed school character is allowed to repeat only when the data pack has
-     * no unused modifier left; in that exhausted case a qualifier still keeps the
-     * rendered names distinct.
-     */
-    private static Name drawUniqueName(Pool pool, RandomSource random, boolean plains, boolean rootFirst, Set<Name> names, Set<Identifier> modifiers) {
-        Name candidate = null;
-        int attempts = Math.max(16, pool.prefixes().size() * 4);
-        for (int retry = 0; retry < attempts; retry++) {
-            candidate = drawName(pool, random.nextLong(), plains, rootFirst);
-            if (!names.contains(candidate) && !modifiers.contains(nameModifier(candidate, rootFirst))) return candidate;
-        }
-
-        // Deterministically use an unused modifier if random retries happened to miss it.
-        for (Identifier modifier : pool.prefixes()) {
-            if (modifiers.contains(modifier)) continue;
-            Name replacement = withNameModifier(candidate, modifier, rootFirst);
-            if (!names.contains(replacement)) return replacement;
-        }
-
-        // The modifier pool is exhausted. Keep the existing visible form and use
-        // the established qualifier convention as the final collision breaker.
-        int qualifier = names.size() + 1;
-        Name numbered = new Name(candidate.prefix(), candidate.root(), candidate.suffix(), Integer.toString(qualifier));
-        while (names.contains(numbered)) {
-            numbered = new Name(candidate.prefix(), candidate.root(), candidate.suffix(), Integer.toString(++qualifier));
-        }
-        return numbered;
-    }
-
-    private static Identifier nameModifier(Name name, boolean rootFirst) {
-        return rootFirst ? name.root() : name.prefix();
-    }
-
-    private static Name withNameModifier(Name name, Identifier modifier, boolean rootFirst) {
-        return rootFirst ? new Name(name.prefix(), modifier, name.suffix(), name.qualifier()) : new Name(modifier, name.root(), name.suffix(), name.qualifier());
     }
 
     private static void addRuns(ChunkPos root, Map<ChunkPos, Pieces> map, List<MountainWorks.Run> runs, boolean roads) {

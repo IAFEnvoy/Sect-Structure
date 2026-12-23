@@ -1,6 +1,12 @@
 {
-  "format": "{prefix} {root} {suffix}",
-  "qualified_format": "{prefix} {root} {suffix} ({qualifier})",
+  "formats": {
+    "sect:standard": "{prefix} {root} {suffix}",
+    "sect:modified": "{modifier} {prefix} {root} {suffix}"
+  },
+  "qualified_formats": {
+    "sect:standard": "{prefix} {root} {suffix} ({qualifier})",
+    "sect:modified": "{modifier} {prefix} {root} {suffix} ({qualifier})"
+  },
   "terms": {
     "sect:torch": "Torch",
     "sect:chan": "Zen",

@@ -3,7 +3,5 @@
   "map_icon": { "id": "minecraft:anvil" },
   "primary_template": "sect:sect/peaks/artifact",
   "auxiliary_template": "sect:sect/sect_treasury",
-  "name_pool": {
-    "roots": ["sect:artifact"]
-  }
+  "name_pool": {"slots": {"root": ["sect:artifact"]}}
 }

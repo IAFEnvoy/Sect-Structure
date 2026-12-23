@@ -1,0 +1,88 @@
+{
+  "slots": {
+    "prefix": [
+      "sect:red",
+      "sect:golden",
+      "sect:yellow",
+      "sect:cinnabar_dan",
+      "sect:parched",
+      "sect:scorching",
+      "sect:burning",
+      "sect:amber",
+      "sect:umber",
+      "sect:ochre_zhe",
+      "sect:sunset",
+      "sect:blazing",
+      "sect:wildfire",
+      "sect:flaming",
+      "sect:smoldering",
+      "sect:fierce_sun",
+      "sect:flowing",
+      "sect:twilight",
+      "sect:everlasting_chang",
+      "sect:lone",
+      "sect:broken",
+      "sect:ruined",
+      "sect:azure_cang",
+      "sect:ancient",
+      "sect:falling",
+      "sect:arid",
+      "sect:scorched",
+      "sect:withered",
+      "sect:wind",
+      "sect:fiery",
+      "sect:daystar",
+      "sect:copper"
+    ],
+    "root": [
+      "sect:dunes",
+      "sect:rock",
+      "sect:gravel",
+      "sect:plains",
+      "sect:ridge_ji_ridge",
+      "sect:mesa",
+      "sect:wash",
+      "sect:rampart",
+      "sect:ravine",
+      "sect:cliff",
+      "sect:spire",
+      "sect:shadows",
+      "sect:glow",
+      "sect:escarpment",
+      "sect:spring_quan",
+      "sect:sea",
+      "sect:hill_qiu",
+      "sect:desert",
+      "sect:terrace",
+      "sect:fort",
+      "sect:pass",
+      "sect:vale",
+      "sect:city",
+      "sect:well",
+      "sect:marsh",
+      "sect:bank",
+      "sect:slope",
+      "sect:gorge",
+      "sect:way",
+      "sect:river_he",
+      "sect:mountains",
+      "sect:rise_ling_hill"
+    ],
+    "suffix": [
+      {
+        "term": "sect:province",
+        "weight": 1
+      },
+      {
+        "term": "sect:realm",
+        "weight": 1
+      }
+    ]
+  },
+  "patterns": [
+    {
+      "id": "sect:standard",
+      "pattern": "{prefix} {root} {suffix}"
+    }
+  ]
+}

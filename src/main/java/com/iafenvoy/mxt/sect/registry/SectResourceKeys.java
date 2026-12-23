@@ -1,9 +1,8 @@
 package com.iafenvoy.mxt.sect.registry;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.world.site.RuinProfile;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
 import com.iafenvoy.mxt.sect.world.MaterialSet;
+import com.iafenvoy.mxt.sect.world.site.RuinProfile;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
@@ -14,6 +13,5 @@ public final class SectResourceKeys {
     public static final ResourceKey<Registry<RuinProfile>> RUIN_PROFILE = ResourceKey.createRegistryKey(Sect.id("ruin_profile"));
     public static final ResourceKey<Level> CULTIVATION_DIMENSION = ResourceKey.create(Registries.DIMENSION, Sect.id("cultivation"));
     public static final ResourceKey<Registry<MaterialSet>> MATERIAL_SET = ResourceKey.createRegistryKey(Sect.id("material_set"));
-    public static final ResourceKey<Registry<AtlasNameRules.Pool>> ATLAS_NAME_POOL = ResourceKey.createRegistryKey(Sect.id("atlas_name_pool"));
     public static final ResourceKey<Registry<SectPeak>> SECT_PEAK = ResourceKey.createRegistryKey(Sect.id("sect_peak"));
 }

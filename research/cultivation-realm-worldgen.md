@@ -212,38 +212,40 @@ flowchart LR
 
 ### 舆图命名
 
-服务端根据世界种子、维度和地点编号选出前缀、词根、后缀的 ID，再按语言文件组合文本。舆图和物品接收同一组译名，按玩家的游戏语言显示。某种语言缺少组成地名的词条时，会使用可用的语言回退，最终回退到英文。[内置英语词条](../src/main/resources/data/sect/atlas_lang/en_us.json) · [内置中文词条](../src/main/resources/data/sect/atlas_lang/zh_cn.json)
+服务端根据世界种子、维度和地点编号选出前缀、词根、后缀的 ID，再按语言文件组合文本。舆图和物品接收同一组译名，按玩家的游戏语言显示。某种语言缺少组成地名的词条时，会使用可用的语言回退，最终回退到英文。[内置英语词条](../src/main/resources/data/sect/name_lang/en_us.json) · [内置中文词条](../src/main/resources/data/sect/name_lang/zh_cn.json)
 
-词库使用 `sect:atlas_name_pool` 数据包注册表。内置标签为 `#sect:continent`、`#sect:sects`、`#sect:counties`、`#sect:villages`，以及 `#sect:domains/temperate`、`#sect:domains/frozen`、`#sect:domains/desert` 和 `#sect:domains/forbidden`。以下示例给宗门追加一个前缀和一个后缀。[内置词库](../src/main/resources/data/sect/sect/atlas_name_pool) · [内置标签](../src/main/resources/data/sect/tags/sect/atlas_name_pool)
+词库使用 `saturn:name_pool` 数据包注册表。内置标签为 `#sect:continent`、`#sect:sects`、`#sect:counties`、`#sect:villages`，以及 `#sect:domains/temperate`、`#sect:domains/frozen`、`#sect:domains/desert` 和 `#sect:domains/forbidden`。以下示例给宗门追加一个前缀和一个后缀。[内置词库](../src/main/resources/data/sect/saturn/name_pool) · [内置标签](../src/main/resources/data/sect/tags/saturn/name_pool)
 
-1. 在 `data/example/sect/atlas_name_pool/sect_additions.json` 声明词条 ID 和权重。`prefixes`、`roots`、`suffixes` 只需填写要追加的部分。
+1. 在 `data/example/saturn/name_pool/sect_additions.json` 声明词条 ID 和权重。`slots.prefix`、`slots.root`、`slots.suffix` 只需填写要追加的部分。
 
    ```json
    {
-     "prefixes": ["example:seaward"],
-     "suffixes": [{"term": "example:tower", "weight": 2}]
+     "slots": {
+       "prefix": ["example:seaward"],
+       "suffix": [{"term": "example:tower", "weight": 2}]
+     }
    }
    ```
 
-2. 在 `data/sect/tags/sect/atlas_name_pool/sects.json` 把该条目追加到标签。需要整组替换时使用标准标签的 `replace` 字段，替换后的标签须包含前缀、词根和后缀。
+2. 在 `data/sect/tags/saturn/name_pool/sects.json` 把该条目追加到标签。需要整组替换时使用标准标签的 `replace` 字段，替换后的标签须包含前缀、词根和后缀。
 
    ```json
    {"values": ["example:sect_additions"]}
    ```
 
-3. 将语言文件放在 `data/<命名空间>/atlas_lang/<语言代码>.json`。例如在 `data/example/atlas_lang/en_us.json` 填写英文内容，在同目录的 `zh_cn.json`、`fr_fr.json` 等文件填写其他语言。每种语言可用 `format` 和 `qualified_format` 调整词序、空格和编号的位置。
+3. 将语言文件放在 `data/<命名空间>/name_lang/<语言代码>.json`。例如在 `data/example/name_lang/en_us.json` 填写英文内容，在同目录的 `zh_cn.json`、`fr_fr.json` 等文件填写其他语言。每种语言可用 `formats` 和 `qualified_formats` 调整词序、空格和编号的位置。
 
    ```json
    {
      "terms": {"example:seaward": "Seaward", "example:tower": "Tower"},
-     "format": "{prefix} {root} {suffix}",
-     "qualified_format": "{prefix} {root} {suffix} ({qualifier})"
+     "formats": {"sect:standard": "{prefix} {root} {suffix}"},
+     "qualified_formats": {"sect:standard": "{prefix} {root} {suffix} ({qualifier})"}
    }
    ```
 
-县城和村庄词池还支持可选的 `modifiers` 数组。它与前缀一样引用翻译词条 ID。合并后若有修饰词，约三分之二的名称会在前缀前加一项，如“上柳湾村”，其余保留“柳湾村”这样的短名。合并后为空时沿用原来的三段式。山峰、宗门和界域不抽取修饰词。县村名称按种子和起点区块计算，修改词库可能改变已有地点在舆图上显示的名称。
+县城和村庄词池还支持`slots.modifier` 和权重为 2 的 `sect:modified` 模板。它与前缀一样引用翻译词条 ID。合并后若有修饰词，约三分之二的名称会在前缀前加一项，如“上柳湾村”，其余保留“柳湾村”这样的短名。若移除修饰词槽，也需删除引用它的模板。山峰、宗门和界域不抽取修饰词。县村名称按种子和起点区块计算，修改词库可能改变已有地点在舆图上显示的名称。
 
-标签按条目顺序合并，重复词条 ID 只收录一次，重复后缀保留首次出现的权重。每组最多 256 个前缀、256 个词根、256 个修饰词和 32 个后缀。服务端直接使用当前数据包中的词库和翻译。修改语言文件或已有注册表条目的标签后，运行 `/reload` 并重新打开舆图。新增或修改词池注册表条目需要重新进入存档或重启服务端。
+标签按成员 Identifier 自然顺序合并，同槽同 ID 同权重只收录一次，权重冲突会报错。模板 ID、默认格式、各槽绑定和编号共同构成存档名称。服务端直接使用当前数据包中的词库和翻译。修改语言文件或已有注册表条目的标签后，运行 `/reload` 并重新打开舆图。新增或修改词池注册表条目需要重新进入存档或重启服务端。
 
 宗门保留已分配的前缀、词根和后缀，新分配的宗门使用当前词池。修改已有词条的译文会更新显示文字。大陆、界域、县城和村庄按当前词池计算，增删词条可能改变这些地点的名称。
 

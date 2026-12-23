@@ -1,0 +1,84 @@
+{
+  "slots": {
+    "prefix": [
+      "sect:silent_ji",
+      "sect:pale_cang",
+      "sect:black_hei",
+      "sect:gloomy",
+      "sect:lost",
+      "sect:deep_shen",
+      "sect:hidden",
+      "sect:obsidian",
+      "sect:desolate",
+      "sect:twilight",
+      "sect:severed",
+      "sect:ruined",
+      "sect:broken",
+      "sect:forsaken",
+      "sect:sealed",
+      "sect:buried",
+      "sect:ashen",
+      "sect:blood",
+      "sect:nether",
+      "sect:ghost",
+      "sect:bewitched",
+      "sect:demonic",
+      "sect:eclipsed",
+      "sect:withered",
+      "sect:ominous",
+      "sect:lone",
+      "sect:everlasting_yong",
+      "sect:sunken",
+      "sect:empty",
+      "sect:uncanny",
+      "sect:dim",
+      "sect:dead"
+    ],
+    "root": [
+      "sect:mist_wu",
+      "sect:grove",
+      "sect:abyss",
+      "sect:ruins",
+      "sect:vale",
+      "sect:wastes",
+      "sect:pit",
+      "sect:ridge_ling_ridge",
+      "sect:rift",
+      "sect:stone_yan",
+      "sect:soul",
+      "sect:bone",
+      "sect:ritual_dais",
+      "sect:bog",
+      "sect:marsh",
+      "sect:sea",
+      "sect:well",
+      "sect:tomb",
+      "sect:barrow",
+      "sect:rise_ling_hill",
+      "sect:city",
+      "sect:palace",
+      "sect:spire",
+      "sect:pass",
+      "sect:altar",
+      "sect:cavern",
+      "sect:cave",
+      "sect:mountains",
+      "sect:river_he",
+      "sect:cliff",
+      "sect:pool",
+      "sect:den"
+    ],
+    "suffix": [
+      {
+        "term": "sect:forbidden_land",
+        "weight": 1
+      }
+    ]
+  },
+  "patterns": [
+    {
+      "id": "sect:standard",
+      "pattern": "{prefix} {root} {suffix}"
+    }
+  ]
+}

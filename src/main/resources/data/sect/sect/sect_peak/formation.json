@@ -3,7 +3,5 @@
   "map_icon": { "id": "minecraft:lodestone" },
   "primary_template": "sect:sect/peaks/formation",
   "auxiliary_template": "sect:sect/peaks/pavilion",
-  "name_pool": {
-    "roots": ["sect:formation"]
-  }
+  "name_pool": {"slots": {"root": ["sect:formation"]}}
 }

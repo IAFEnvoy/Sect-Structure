@@ -4,7 +4,7 @@
 
 - 本仓库是宗门世界生成模组。使用 JDK 25 和仓库的 Gradle Wrapper。Minecraft、NeoForge 和依赖版本以 [gradle.properties](gradle.properties) 与 [build.gradle](build.gradle) 为准。
 - 生成逻辑位于 [world](src/main/java/com/iafenvoy/mxt/sect/world)，原版接入点位于 [mixin](src/main/java/com/iafenvoy/mxt/sect/mixin)。物品、命令、网络载荷、配置和客户端界面分别位于 `item`、`command`、`network`、`config` 和 `screen/gui/atlas`，舆图勘测及存档位于 `atlas`。正式 NBT 放在 [structure](src/main/resources/data/sect/structure)，拼图池、选址和处理器配置放在 [worldgen 数据](src/main/resources/data/sect/worldgen)。
-- 灵域地理位于 `world/dimension/geography`，结构按 `county`、`sect`、`placement` 和 `enclosure` 分包。舆图的数据模型、命名规则和存档分别位于 `atlas/model`、`atlas/naming` 和 `atlas/storage`。
+- 灵域地理位于 `world/dimension/geography`，结构按 `county`、`sect`、`placement` 和 `enclosure` 分包。舆图的数据模型、命名规则和存档分别位于 `atlas/model`、`naming` 和 `atlas/storage`。
 - 先读对应的 [生成设计](docs/sect-worldgen-design.md) 和 [拼图池模板说明](docs/sect-pool-prompts.md)。接口、权重和启用中的模板以当前 NBT 与池 JSON 为准。[LEARNING.md](LEARNING.md) 记录已经复现的故障和验证方法。
 
 ## 工具与素材

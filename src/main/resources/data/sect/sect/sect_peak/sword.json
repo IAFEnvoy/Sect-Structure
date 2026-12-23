@@ -4,9 +4,7 @@
   "map_icon": { "id": "minecraft:iron_sword" },
   "primary_template": "sect:sect/peaks/sword",
   "auxiliary_template": "sect:sect/peaks/training_yard",
-  "name_pool": {
-    "roots": ["sect:sword"]
-  },
+  "name_pool": {"slots": {"root": ["sect:sword"]}},
   "matches": [
     {
       "prefixes": ["sect:sword"],

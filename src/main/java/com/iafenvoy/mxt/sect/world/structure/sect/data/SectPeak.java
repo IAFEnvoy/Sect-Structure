@@ -1,8 +1,8 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.data;
 
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
+import com.iafenvoy.saturn.data.naming.NamePool;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.resources.Identifier;
@@ -17,7 +17,7 @@ import java.util.List;
  */
 public record SectPeak(int weight, int matchedWeight, ItemStackTemplate mapIcon,
                        Identifier primaryTemplate, Identifier auxiliaryTemplate,
-                       Pool namePool, List<NameMatch> matches) {
+                       NamePool namePool, List<NameMatch> matches) {
     private static final int MAX_MATCHES = 32;
     public static final Codec<SectPeak> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.intRange(1, 100_000).fieldOf("weight").forGetter(SectPeak::weight),
@@ -25,11 +25,11 @@ public record SectPeak(int weight, int matchedWeight, ItemStackTemplate mapIcon,
             ItemStackTemplate.CODEC.fieldOf("map_icon").forGetter(SectPeak::mapIcon),
             Identifier.CODEC.fieldOf("primary_template").forGetter(SectPeak::primaryTemplate),
             Identifier.CODEC.fieldOf("auxiliary_template").forGetter(SectPeak::auxiliaryTemplate),
-            Pool.CODEC.fieldOf("name_pool").forGetter(SectPeak::namePool),
+            NamePool.CODEC.fieldOf("name_pool").forGetter(SectPeak::namePool),
             NameMatch.CODEC.listOf(0, MAX_MATCHES).optionalFieldOf("matches", List.of()).forGetter(SectPeak::matches)
     ).apply(i, SectPeak::new));
 
-    public Pool mergedNamePool(Pool common) {
+    public NamePool mergedNamePool(NamePool common) {
         return common.merge(this.namePool);
     }
 
@@ -49,9 +49,9 @@ public record SectPeak(int weight, int matchedWeight, ItemStackTemplate mapIcon,
         ).apply(i, NameMatch::new));
 
         private boolean matches(Name name) {
-            return (!this.prefixes.isEmpty() && this.prefixes.contains(name.prefix()))
-                    || (!this.roots.isEmpty() && this.roots.contains(name.root()))
-                    || (!this.suffixes.isEmpty() && this.suffixes.contains(name.suffix()));
+            return (!this.prefixes.isEmpty() && this.prefixes.contains(name.term("prefix")))
+                    || (!this.roots.isEmpty() && this.roots.contains(name.term("root")))
+                    || (!this.suffixes.isEmpty() && this.suffixes.contains(name.term("suffix")));
         }
     }
 }

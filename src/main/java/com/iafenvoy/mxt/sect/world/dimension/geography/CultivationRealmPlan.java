@@ -88,7 +88,9 @@ public final class CultivationRealmPlan {
         return grid.center(land.domainAt(dx, dz, coast).id());
     }
 
-    /** Same final grid as sample(), without heights or water profiles. */
+    /**
+     * Same final grid as sample(), without heights or water profiles.
+     */
     public int domainIndexAt(int x, int z) {
         Continent land = this.continentAt(x, z);
         if (land == null) return -1;
@@ -97,7 +99,8 @@ public final class CultivationRealmPlan {
         return coast < 0 ? -1 : land.domainAt(dx, dz, coast).id();
     }
 
-    public record DomainLayout(List<Theme> themes, List<DomainCenter> centers) {}
+    public record DomainLayout(List<Theme> themes, List<DomainCenter> centers) {
+    }
 
     public DomainLayout domainLayout(Site site) {
         DomainGrid grid = this.continentForAtlas(site).domains.get();
@@ -247,7 +250,8 @@ public final class CultivationRealmPlan {
         if (land == null) return -1;
         int dx = (int) (x - land.site.centerX), dz = (int) (z - land.site.centerZ);
         double coast = land.coast(dx, dz);
-        if (coast < 0) return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz)).waterLevel() > 0 ? -1 : 1;
+        if (coast < 0)
+            return this.seaColumn(land, dx, dz, coast, land.mainland.isLake(dx, dz)).waterLevel() > 0 ? -1 : 1;
         CultivationWaters.Profile water = land.waters.get().at(dx, dz, coast);
         if (water == null) return 1;
         return water.wet() ? -1 : water.blend();

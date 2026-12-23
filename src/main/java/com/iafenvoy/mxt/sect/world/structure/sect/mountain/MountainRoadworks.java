@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.world.MaterialSet;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import it.unimi.dsi.fastutil.longs.*;
 import it.unimi.dsi.fastutil.objects.Object2IntLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
@@ -98,14 +98,16 @@ public final class MountainRoadworks {
     private static Long2IntMap siteTops(MountainEarthworks.Plan earth) {
         Long2IntMap tops = new Long2IntOpenHashMap();
         for (MountainEarthworks.Site site : earth.sites()) {
-            for (MountainWorks.Run run : site.runs()) tops.mergeInt(ChunkPos.pack(run.x(), run.z()), run.high(), Math::max);
+            for (MountainWorks.Run run : site.runs())
+                tops.mergeInt(ChunkPos.pack(run.x(), run.z()), run.high(), Math::max);
             if (site.building() == null) continue;
             BoundingBox box = site.building().bounds();
             for (int z = box.minZ(); z <= box.maxZ(); z++)
                 for (int x = box.minX(); x <= box.maxX(); x++)
                     tops.mergeInt(ChunkPos.pack(x, z), box.maxY(), Math::max);
         }
-        for (MountainWorks.Run run : earth.humps()) tops.mergeInt(ChunkPos.pack(run.x(), run.z()), run.high(), Math::max);
+        for (MountainWorks.Run run : earth.humps())
+            tops.mergeInt(ChunkPos.pack(run.x(), run.z()), run.high(), Math::max);
         return tops;
     }
 
@@ -280,13 +282,16 @@ public final class MountainRoadworks {
                         int nx = x + side.getStepX(), nz = z + side.getStepZ();
                         long outside = ChunkPos.pack(nx, nz);
                         if (!view.contains(nx, nz)) continue;
-                        if (protectedSites.contains(outside) && (!elevated || siteTops.getOrDefault(outside, Integer.MAX_VALUE) >= y - HEADROOM)) continue;
+                        if (protectedSites.contains(outside) && (!elevated || siteTops.getOrDefault(outside, Integer.MAX_VALUE) >= y - HEADROOM))
+                            continue;
                         List<Lane> adjacent = columns.get(outside);
-                        if (adjacent != null && (!elevated || adjacent.stream().anyMatch(other -> other.y() + TUNNEL_HEIGHT >= y))) continue;
+                        if (adjacent != null && (!elevated || adjacent.stream().anyMatch(other -> other.y() + TUNNEL_HEIGHT >= y)))
+                            continue;
                         if (groundEdge) {
                             int ox = nx + side.getStepX(), oz = nz + side.getStepZ();
                             if (!view.contains(ox, oz) || view.sample(nx, nz) > y - 3 || view.sample(ox, oz) > y - 3
-                                    || protectedSites.contains(ChunkPos.pack(ox, oz)) || columns.containsKey(ChunkPos.pack(ox, oz))) continue;
+                                    || protectedSites.contains(ChunkPos.pack(ox, oz)) || columns.containsKey(ChunkPos.pack(ox, oz)))
+                                continue;
                         }
                         if (!guardExtensions.add(outside)) continue;
                         boolean stone = stoneApproach || cliff == null && lane.layer() == Layer.GROUND;

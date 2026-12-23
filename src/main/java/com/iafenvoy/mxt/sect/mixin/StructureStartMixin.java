@@ -1,11 +1,14 @@
 package com.iafenvoy.mxt.sect.mixin;
 
 import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
+import com.iafenvoy.mxt.sect.world.site.RuinSkin;
 import com.iafenvoy.mxt.sect.world.structure.StructureProtection;
 import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
@@ -15,19 +18,17 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
-import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
-import com.iafenvoy.mxt.sect.world.site.RuinSkin;
 
 @Mixin(StructureStart.class)
 public abstract class StructureStartMixin implements RuinSkin.Start {
-    @Unique private volatile RuinSkin sect$appearance = RuinSkin.NORMAL;
+    @Unique
+    private volatile RuinSkin sect$appearance = RuinSkin.NORMAL;
 
     @Override
     public void sect$skin(RuinSkin skin) {

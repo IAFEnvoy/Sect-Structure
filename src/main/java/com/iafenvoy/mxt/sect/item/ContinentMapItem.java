@@ -1,9 +1,9 @@
 package com.iafenvoy.mxt.sect.item;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -25,7 +25,7 @@ public final class ContinentMapItem extends Item {
 
     @Override
     public @NonNull Component getName(@NonNull ItemStack stack) {
-        AtlasName name = stack.get(SectDataComponents.ATLAS_NAME);
+        LocalizedName name = stack.get(SectDataComponents.ATLAS_NAME);
         return name == null ? super.getName(stack) : Component.translatable("atlas.sect.named_chart", name.displayName());
     }
 

@@ -1,8 +1,8 @@
-package com.iafenvoy.mxt.sect.atlas.naming;
+package com.iafenvoy.mxt.sect.naming;
 
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.resources.Identifier;
@@ -14,23 +14,23 @@ import java.util.*;
 /**
  * Reserved names survive unloading, failed forecasts, and changes to a site's physical layout.
  */
-public final class AtlasSectNames extends SavedData {
-    private static final Codec<AtlasSectNames> CODEC = Reservation.CODEC.listOf().xmap(AtlasSectNames::new, names -> names.reserved.entrySet().stream().map(e -> new Reservation(e.getKey(), e.getValue())).toList());
+public final class ReservedSectNames extends SavedData {
+    private static final Codec<ReservedSectNames> CODEC = Reservation.CODEC.listOf().xmap(ReservedSectNames::new, names -> names.reserved.entrySet().stream().map(e -> new Reservation(e.getKey(), e.getValue())).toList());
     private final Map<SectInfo.Id, Name> reserved = new HashMap<>();
 
-    private AtlasSectNames() {
+    private ReservedSectNames() {
         this(List.of());
     }
 
-    private AtlasSectNames(List<Reservation> names) {
+    private ReservedSectNames(List<Reservation> names) {
         for (Reservation name : names) this.reserved.put(name.id, name.name);
     }
 
-    public static SavedDataType<AtlasSectNames> type(ContinentId id, String seedSuffix) {
-        return new SavedDataType<>(id.storageId("sect_names" + seedSuffix + "_v1"), AtlasSectNames::new, CODEC);
+    public static SavedDataType<ReservedSectNames> type(ContinentId id, String seedSuffix) {
+        return new SavedDataType<>(id.storageId("sect_names" + seedSuffix + "_v1"), ReservedSectNames::new, CODEC);
     }
 
-    public void reserve(AtlasNameRules rules, long seed, Identifier dimension, Collection<SectInfo.Id> ids) {
+    public void reserve(SectNameRules rules, long seed, Identifier dimension, Collection<SectInfo.Id> ids) {
         Map<SectInfo.Id, Name> additions = rules.newSectNames(seed, dimension, this.reserved, ids);
         if (additions.isEmpty()) return;
         this.reserved.putAll(additions);
@@ -44,7 +44,7 @@ public final class AtlasSectNames extends SavedData {
     private record Reservation(SectInfo.Id id, Name name) {
         private static final Codec<Reservation> CODEC = RecordCodecBuilder.create(i -> i.group(
                 SectInfo.Id.CODEC.fieldOf("id").forGetter(Reservation::id),
-                Name.CODEC.fieldOf("name").forGetter(Reservation::name)
+                SectNameRules.SAVED_NAME.fieldOf("name").forGetter(Reservation::name)
         ).apply(i, Reservation::new));
     }
 }

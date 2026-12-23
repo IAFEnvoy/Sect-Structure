@@ -1,6 +1,7 @@
 package com.iafenvoy.mxt.sect.world.site;
 
 import com.google.gson.JsonParser;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import com.iafenvoy.mxt.sect.Sect;
@@ -102,7 +103,12 @@ public final class SiteFixture {
             };
             var normal = generate.get().createTag(serialization, root);
             helper.assertTrue(!normal.contains("sect:ruin"), "Unpublished start changed");
-            SectApi.updateSite(level, publisher, id, RUINS);
+            var original = new SectInfo(id.start(), id.continent(), SectInfo.Tier.MEDIUM, BlockPos.ZERO,
+                    new LocalizedName(Map.of("en_us", "Original")), SectInfo.Status.PLANNED, false);
+            var renamed = new LocalizedName(Map.of("en_us", "Ruins", "zh_cn", "故址"));
+            SectApi.updateSite(level, publisher, id, new SectSiteAppearance(SectSiteState.ABANDONED,
+                    Optional.of(renamed), RUINS.appearanceProfile(), RUINS.decorationSeed()));
+            helper.assertTrue(SectApi.siteDisplayName(level, original).equals(renamed), "Missing external localized name");
             SectApi.updateSite(level, Sect.id("a"), id, new SectSiteAppearance(SectSiteState.OCCUPIED, Optional.empty(), Optional.empty(), 2));
             helper.assertTrue(normal.equals(generate.get().createTag(serialization, root)), "Occupied changed layout");
             SectApi.clearSites(level, Sect.id("a"));
@@ -110,6 +116,7 @@ public final class SiteFixture {
             helper.assertTrue(abandoned.contains("sect:ruin"), "Medium to small fallback lost logical ID");
             var restored = StructureStart.loadStaticStart(serialization, abandoned, seed);
             SectApi.publishSites(level, publisher, Map.of());
+            helper.assertTrue(SectApi.siteDisplayName(level, original).equals(original.name()), "Original name lost");
             helper.assertTrue(!SectApi.isAbandoned(level, id) && restored.createTag(serialization, root).equals(abandoned), "Live edit rewrote start");
             var skin = RuinSkin.CODEC.parse(net.minecraft.nbt.NbtOps.INSTANCE, abandoned.getCompoundOrEmpty("sect:ruin")).getOrThrow();
             abandoned.remove("sect:ruin");

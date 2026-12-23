@@ -1,6 +1,12 @@
 {
-  "format": "{prefix}{root}{suffix}",
-  "qualified_format": "{prefix}{root}·{qualifier}{suffix}",
+  "formats": {
+    "sect:standard": "{prefix}{root}{suffix}",
+    "sect:modified": "{modifier}{prefix}{root}{suffix}"
+  },
+  "qualified_formats": {
+    "sect:standard": "{prefix}{root}·{qualifier}{suffix}",
+    "sect:modified": "{modifier}{prefix}{root}·{qualifier}{suffix}"
+  },
   "terms": {
     "sect:torch": "炬",
     "sect:chan": "禅",

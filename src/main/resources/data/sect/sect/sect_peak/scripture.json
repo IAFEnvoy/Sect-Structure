@@ -4,9 +4,7 @@
   "map_icon": { "id": "minecraft:enchanted_book" },
   "primary_template": "sect:sect/peaks/scripture",
   "auxiliary_template": "sect:sect/peaks/pavilion",
-  "name_pool": {
-    "roots": ["sect:sutra"]
-  },
+  "name_pool": {"slots": {"root": ["sect:sutra"]}},
   "matches": [
     {
       "prefixes": ["sect:scroll"],

@@ -4,18 +4,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.api.DomainInfo;
-import com.iafenvoy.mxt.sect.api.LocationInfo;
-import com.iafenvoy.mxt.sect.api.SectApi;
-import com.iafenvoy.mxt.sect.api.DomainId;
-import com.iafenvoy.mxt.sect.api.SectInfo;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
+import com.iafenvoy.mxt.sect.api.*;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasTranslations;
 import com.iafenvoy.mxt.sect.gametest.GameTestSupport;
+import com.iafenvoy.mxt.sect.naming.SectNameRules;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.network.payload.PlateMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
@@ -32,12 +25,10 @@ import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreats;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainPeaks;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainTopology;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorks;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.SectHeightMap;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.TerrainView;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.*;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
+import com.iafenvoy.saturn.data.naming.*;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.Lifecycle;
@@ -99,17 +90,17 @@ import java.util.stream.StreamSupport;
 @SuppressWarnings("NullableProblems")
 public final class CultivationRealmGameTests {
     public static void names(GameTestHelper helper) {
-        AtlasNameRules rules = AtlasNaming.get(helper.getLevel()).rules();
+        SectNameRules rules = SectNaming.get(helper.getLevel()).rules();
 
         long seed = 41777;
         Identifier dimension = Sect.id("cultivation");
         Set<String> countySuffixes = new HashSet<>();
-        Set<AtlasName> villageNames = new HashSet<>();
+        Set<LocalizedName> villageNames = new HashSet<>();
         for (int x = -16; x <= 16; x++) {
             ChunkPos root = new ChunkPos(x, 7);
-            AtlasName county = rules.county(seed, dimension, root);
+            LocalizedName county = rules.county(seed, dimension, root);
             countySuffixes.add(county.localized("zh_cn").substring(county.localized("zh_cn").length() - 1));
-            AtlasName village = rules.village(seed, dimension, root);
+            LocalizedName village = rules.village(seed, dimension, root);
             helper.assertTrue(village.localized("zh_cn").endsWith("村") && village.localized("en_us").endsWith(" Village"),
                     "Village names must use the village vocabulary");
             villageNames.add(village);
@@ -121,7 +112,7 @@ public final class CultivationRealmGameTests {
             int modified = 0;
             for (int i = 0; i < 2560; i++) {
                 ChunkPos pos = new ChunkPos(i - 1280, -i);
-                AtlasName name = village ? rules.village(seed, dimension, pos) : rules.county(seed, dimension, pos);
+                LocalizedName name = village ? rules.village(seed, dimension, pos) : rules.county(seed, dimension, pos);
                 String zh = name.localized("zh_cn"), en = name.localized("en_us");
                 chinese.add(zh);
                 english.add(en);
@@ -133,28 +124,32 @@ public final class CultivationRealmGameTests {
         }
         Identifier structure = Sect.id("large");
         ContinentId origin = new ContinentId(0, 0);
-        AtlasName continent = rules.continent(seed, dimension, origin);
+        LocalizedName continent = rules.continent(seed, dimension, origin);
         helper.assertTrue(!continent.localized("en_us").equals(continent.localized("zh_cn")),
                 "Missing paired localization");
         helper.assertTrue(continent.localized("zh_cn").endsWith("大陆"), "A continent must end in 大陆");
         helper.assertTrue(continent.localized("pt_br").equals(continent.localized("en_us")),
                 "A missing translation must fall back to English");
-        AtlasTranslations.Words french = new AtlasTranslations.Words(Map.of(Sect.id("jade_qing"), "Jade", Sect.id("cloud"), "Nuage",
-                Sect.id("pavilion"), "Pavillon"), Optional.of("{suffix} {root} de {prefix}"), Optional.empty());
-        Map<String, AtlasTranslations.Words> languages = new HashMap<>(rules.translations().languages());
+        NameTranslations.Words french = new NameTranslations.Words(Map.of(Sect.id("jade_qing"), "Jade", Sect.id("cloud"), "Nuage",
+                Sect.id("pavilion"), "Pavillon"), Map.of(Sect.id("standard"), new NameFormat("{suffix} {root} de {prefix}")), Map.of());
+        Map<String, NameTranslations.Words> languages = new HashMap<>(rules.translations().languages());
         languages.put("fr_fr", french);
-        AtlasNameRules translated = new AtlasNameRules(rules.continent(), rules.domains(), rules.sects(), rules.counties(), rules.villages(),
-                new AtlasTranslations(languages));
-        Name selected = new Name(Sect.id("jade_qing"), Sect.id("cloud"), Sect.id("pavilion"), "");
-        AtlasName frenchName = translated.present(Name.CODEC.parse(JsonOps.INSTANCE, Name.CODEC.encodeStart(JsonOps.INSTANCE, selected)
+        SectNameRules translated = new SectNameRules(rules.continent(), rules.domains(), rules.sects(), rules.counties(), rules.villages(),
+                new NameTranslations(languages));
+        Name selected = SectNameRules.standard(Sect.id("jade_qing"), Sect.id("cloud"), Sect.id("pavilion"), "");
+        JsonElement legacy = JsonParser.parseString("""
+                {"prefix":"sect:jade_qing","root":"sect:cloud","suffix":"sect:pavilion","qualifier":"12"}
+                """);
+        helper.assertTrue(SectNameRules.SAVED_NAME.parse(JsonOps.INSTANCE, legacy).getOrThrow().equals(selected.qualify("12")), "Legacy name reassigned");
+        LocalizedName frenchName = translated.present(Name.CODEC.parse(JsonOps.INSTANCE, Name.CODEC.encodeStart(JsonOps.INSTANCE, selected)
                 .getOrThrow()).getOrThrow());
         helper.assertTrue(frenchName.localized("fr_fr").equals("Pavillon Nuage de Jade")
                         && frenchName.localized("zh_cn").equals("青云阁"),
                 "A newly added language must translate a name already encoded as term IDs");
         ByteBuf nameBuffer = Unpooled.buffer();
         try {
-            AtlasName.STREAM_CODEC.encode(nameBuffer, frenchName);
-            helper.assertTrue(AtlasName.STREAM_CODEC.decode(nameBuffer).equals(frenchName), "Atlas name lost a translation on the wire");
+            LocalizedName.STREAM_CODEC.encode(nameBuffer, frenchName);
+            helper.assertTrue(LocalizedName.STREAM_CODEC.decode(nameBuffer).equals(frenchName), "Atlas name lost a translation on the wire");
         } finally {
             nameBuffer.release();
         }
@@ -162,18 +157,18 @@ public final class CultivationRealmGameTests {
         themes.set(0, CultivationRealmPlan.Theme.FROZEN);
         themes.set(1, CultivationRealmPlan.Theme.DESERT);
         themes.add(CultivationRealmPlan.Theme.FORBIDDEN);
-        List<AtlasName> domains = rules.domains(seed, dimension, origin, themes);
-        List<AtlasName> ordinary = domains.subList(0, 39);
+        List<LocalizedName> domains = rules.domains(seed, dimension, origin, themes);
+        List<LocalizedName> ordinary = domains.subList(0, 39);
         helper.assertTrue(ordinary.stream().allMatch(n -> n.localized("zh_cn").endsWith("州") || n.localized("zh_cn").endsWith("域"))
                         && ordinary.stream().anyMatch(n -> n.localized("zh_cn").endsWith("州"))
                         && ordinary.stream().anyMatch(n -> n.localized("zh_cn").endsWith("域")),
                 "Ordinary domains must use both 州 and 域");
         helper.assertTrue(domains.getLast().localized("zh_cn").endsWith("禁地"), "A forbidden domain must end in 禁地");
 
-        ArrayList<AtlasName> names = new ArrayList<>();
+        ArrayList<LocalizedName> names = new ArrayList<>();
         HashMap<String, Integer> titles = new HashMap<>();
         for (int i = 0; i < 4096; i++) {
-            AtlasName name = rules.sect(seed, dimension, structure, i - 2048, -i);
+            LocalizedName name = rules.sect(seed, dimension, structure, i - 2048, -i);
             names.add(name);
             titles.merge(name.localized("zh_cn").substring(name.localized("zh_cn").length() - 1), 1, Integer::sum);
         }
@@ -185,15 +180,12 @@ public final class CultivationRealmGameTests {
                 "Default weighted titles out of range: " + titles);
         Sect.LOGGER.info("Cultivation realm naming test sampled {} titles: {}", names.size(), titles);
 
-        AtlasNameRules.Pool only = new AtlasNameRules.Pool(
-                List.of(Sect.id("jade_qing")), List.of(Sect.id("cloud")),
-                List.of(new AtlasNameRules.Title(Sect.id("realm"), 1)));
-        AtlasNameRules.Pool pavilion = new AtlasNameRules.Pool(only.prefixes(), only.roots(),
-                List.of(new AtlasNameRules.Title(Sect.id("pavilion"), 1)));
-        AtlasNameRules limited = new AtlasNameRules(only, new AtlasNameRules.Domains(only, only, only, only), pavilion, only, only, rules.translations());
+        CompiledNamePool only = testPool("cloud", "realm", "jade_qing");
+        CompiledNamePool pavilion = testPool("cloud", "pavilion", "jade_qing");
+        SectNameRules limited = new SectNameRules(only, new SectNameRules.Domains(only, only, only, only), pavilion, only, only, rules.translations());
         helper.assertTrue(limited.county(seed, dimension, new ChunkPos(0, 0)).localized("zh_cn").equals("青云域"),
                 "A custom settlement pool without modifiers must retain its original format");
-        List<AtlasName> unique = limited.domains(seed, dimension, origin, Collections.nCopies(40, CultivationRealmPlan.Theme.TEMPERATE));
+        List<LocalizedName> unique = limited.domains(seed, dimension, origin, Collections.nCopies(40, CultivationRealmPlan.Theme.TEMPERATE));
         helper.assertTrue(unique.stream().map(name -> name.localized("zh_cn")).distinct().count() == 40
                         && unique.stream().map(name -> name.localized("en_us")).distinct().count() == 40
                         && unique.stream().allMatch(n -> n.localized("zh_cn").endsWith("域")),
@@ -203,16 +195,20 @@ public final class CultivationRealmGameTests {
         helper.succeed();
     }
 
+    private static CompiledNamePool testPool(String root, String suffix, String... prefixes) {
+        return new NamePool(Map.of("prefix", Arrays.stream(prefixes).map(id -> new NamePool.Term(Sect.id(id), 1)).toList(),
+                "root", List.of(new NamePool.Term(Sect.id(root), 1)), "suffix", List.of(new NamePool.Term(Sect.id(suffix), 1))),
+                List.of(new NamePool.Template(Sect.id("standard"), SectNameRules.STANDARD, 1))).compile(Sect.id("test")).getOrThrow();
+    }
+
     public static void exclusiveNames(GameTestHelper helper) {
         long seed = 41777;
         Identifier dimension = Sect.id("cultivation");
-        AtlasNameRules rules = AtlasNaming.get(helper.getLevel()).rules();
+        SectNameRules rules = SectNaming.get(helper.getLevel()).rules();
         CultivationRealmPlan plan = new CultivationRealmPlan(seed);
         ContinentId origin = new ContinentId(0, 0);
-        AtlasNameRules.Title title = new AtlasNameRules.Title(Sect.id("continent"), 1);
-        AtlasNameRules.Pool single = new AtlasNameRules.Pool(List.of(Sect.id("crimson")),
-                List.of(Sect.id("peak")), List.of(title));
-        AtlasNameRules limited = new AtlasNameRules(single, rules.domains(), single, rules.counties(), rules.villages(), rules.translations());
+        CompiledNamePool single = testPool("peak", "continent", "crimson");
+        SectNameRules limited = new SectNameRules(single, rules.domains(), single, rules.counties(), rules.villages(), rules.translations());
         List<ContinentId> sites = plan.nearbySites(0, 0).stream().map(ContinentId::of).toList();
         ArrayList<ContinentId> expected = new ArrayList<>();
         for (int z = -9; z <= 9; z++)
@@ -221,10 +217,10 @@ public final class CultivationRealmGameTests {
         helper.assertTrue(expected.stream().anyMatch(id -> Math.max(Math.abs(id.x()), Math.abs(id.z())) == 9)
                         && sites.equals(expected),
                 "The continent search must include the ninth ring and stop at its edges");
-        for (AtlasNameRules naming : List.of(rules, limited)) {
-            List<AtlasName> first = sites.stream().map(id -> naming.continent(seed, dimension, id, plan)).toList();
+        for (SectNameRules naming : List.of(rules, limited)) {
+            List<LocalizedName> first = sites.stream().map(id -> naming.continent(seed, dimension, id, plan)).toList();
             CultivationRealmPlan secondPlan = new CultivationRealmPlan(seed);
-            List<AtlasName> reversed = sites.reversed().stream().map(id -> naming.continent(seed, dimension, id, secondPlan)).toList();
+            List<LocalizedName> reversed = sites.reversed().stream().map(id -> naming.continent(seed, dimension, id, secondPlan)).toList();
             helper.assertTrue(first.equals(reversed.reversed()), "Continent names depend on discovery order");
             helper.assertTrue(first.stream().map(name -> name.localized("zh_cn")).distinct().count() == sites.size()
                             && first.stream().map(name -> name.localized("en_us")).distinct().count() == sites.size()
@@ -235,9 +231,8 @@ public final class CultivationRealmGameTests {
         }
 
         // Force an English-only collision between different Chinese names, across multiple sect tiers.
-        AtlasNameRules.Pool sectWords = new AtlasNameRules.Pool(List.of(Sect.id("jade_qing"), Sect.id("jade_bi")),
-                List.of(Sect.id("cloud")), List.of(new AtlasNameRules.Title(Sect.id("pavilion"), 1)));
-        AtlasNameRules naming = new AtlasNameRules(single, rules.domains(), sectWords, rules.counties(), rules.villages(), rules.translations());
+        CompiledNamePool sectWords = testPool("cloud", "pavilion", "jade_qing", "jade_bi");
+        SectNameRules naming = new SectNameRules(single, rules.domains(), sectWords, rules.counties(), rules.villages(), rules.translations());
         ArrayList<SectInfo.Id> starts = new ArrayList<>();
         for (SectInfo.Tier tier : SectInfo.Tier.values())
             for (int i = -12; i <= 12; i++) starts.add(new SectInfo.Id(tier.structure(), new ChunkPos(i, -i)));
@@ -256,9 +251,9 @@ public final class CultivationRealmGameTests {
                         && first.values().stream().map(naming::present).noneMatch(name -> name.localized("zh_cn").equals(naming.present(additions.get(newcomer)).localized("zh_cn"))
                         || name.localized("en_us").equals(naming.present(additions.get(newcomer)).localized("en_us"))),
                 "Newly surveyed sect reused an existing name or renamed an old site");
-        AtlasNameRules reloaded = new AtlasNameRules(single, rules.domains(), single, rules.counties(), rules.villages(), rules.translations());
+        SectNameRules reloaded = new SectNameRules(single, rules.domains(), single, rules.counties(), rules.villages(), rules.translations());
         Map<SectInfo.Id, Name> updates = reloaded.newSectNames(seed, dimension, first, starts);
-        helper.assertTrue(updates.size() == 1 && updates.containsKey(newcomer) && updates.get(newcomer).suffix().equals(title.term()),
+        helper.assertTrue(updates.size() == 1 && updates.containsKey(newcomer) && updates.get(newcomer).term("suffix").equals(Sect.id("continent")),
                 "Updated vocabulary must only apply to newly surveyed sects");
         helper.succeed();
     }
@@ -281,10 +276,10 @@ public final class CultivationRealmGameTests {
             plan.domainIndexAt(x, z);
             long hot = System.nanoTime();
             for (int i = 0; i < 1000; i++) plan.domainIndexAt(x + i % 100, z - i / 100);
-            Sect.LOGGER.info("Grid: first {} ms; 1000 lookups {} ms", (hot-start)/1e6, (System.nanoTime()-hot)/1e6);
+            Sect.LOGGER.info("Grid: first {} ms; 1000 lookups {} ms", (hot - start) / 1e6, (System.nanoTime() - hot) / 1e6);
             CultivationRealmPlan.DomainLayout layout = plan.domainLayout(site);
-            AtlasNaming naming = AtlasNaming.get(vanilla);
-            List<AtlasName> names = naming.domains(seed, id, layout.themes());
+            SectNaming naming = SectNaming.get(vanilla);
+            List<LocalizedName> names = naming.domains(seed, id, layout.themes());
             helper.assertTrue(names.equals(naming.rules().domains(seed, id.dimension().identifier(), id,
                     plan.independentSurvey().atlasThemes(site))), "Atlas names changed");
             for (int i = names.size() - 1; i >= 0; i--) {
@@ -297,7 +292,7 @@ public final class CultivationRealmGameTests {
                 helper.assertTrue(center.radius() > 0 && plan.domainIndexAt((int) center.x(), (int) center.z()) == i, "Domain center " + i);
             }
             SectApi.invalidate(vanilla);
-            helper.assertTrue(AtlasNaming.get(vanilla) != naming && names.equals(AtlasNaming.get(vanilla).domains(seed, id, layout.themes())), "Name refresh");
+            helper.assertTrue(SectNaming.get(vanilla) != naming && names.equals(SectNaming.get(vanilla).domains(seed, id, layout.themes())), "Name refresh");
             helper.assertTrue(before == vanilla.getChunkSource().getLoadedChunksCount(), "Loaded chunks");
             helper.succeed();
             return;
@@ -307,9 +302,9 @@ public final class CultivationRealmGameTests {
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(level);
         CultivationRealmPlan.Site site = Objects.requireNonNull(plan.site(0, 0));
         ContinentId id = ContinentId.of(site, level.dimension());
-        AtlasNameRules rules = AtlasNaming.get(level).rules();
+        SectNameRules rules = SectNaming.get(level).rules();
         Identifier dimension = level.dimension().identifier();
-        AtlasName name = SectApi.continentName(level, id).orElseThrow();
+        LocalizedName name = SectApi.continentName(level, id).orElseThrow();
         helper.assertTrue(name.equals(rules.continent(level.getSeed(), dimension, id, plan)), "Atlas continent mismatch");
         CompletableFuture<List<DomainInfo>> stale = SectApi.domains(level, id);
         SectApi.invalidate(level);
@@ -321,7 +316,7 @@ public final class CultivationRealmGameTests {
         SectApi.locationAt(level, x, z).orElseThrow();
         long hot = System.nanoTime();
         for (int i = 0; i < 1000; i++) SectApi.domainAt(level, x + i % 100, z - i / 100);
-        Sect.LOGGER.info("Public geography: first column {} ms; 1000 domain lookups {} ms", (hot-start)/1e6, (System.nanoTime()-hot)/1e6);
+        Sect.LOGGER.info("Public geography: first column {} ms; 1000 domain lookups {} ms", (hot - start) / 1e6, (System.nanoTime() - hot) / 1e6);
         for (int i = -site.reach() - 1024; i <= site.reach() + 1024; i += 79) {
             CultivationRealmPlan.Column col = plan.sample(x + i, z);
             LocationInfo loc = SectApi.locationAt(level, x + i, z).orElseThrow();
@@ -331,7 +326,7 @@ public final class CultivationRealmGameTests {
                     && loc.continent().isPresent() == (plan.chartableAt(x + i, z) != null), "Column mismatch " + i);
         }
         helper.assertTrue(before == level.getChunkSource().getLoadedChunksCount(), "Loaded chunks");
-        List<AtlasName> names = rules.domains(level.getSeed(), dimension, id, plan.atlasThemes(site));
+        List<LocalizedName> names = rules.domains(level.getSeed(), dimension, id, plan.atlasThemes(site));
         helper.runAfterDelay(40, () -> {
             helper.assertTrue(first.isDone() && second.isDone(), "Domain survey unfinished");
             List<DomainInfo> domains = first.getNow(List.of());
@@ -610,8 +605,8 @@ public final class CultivationRealmGameTests {
         helper.assertTrue(forbidden.size() == themes.stream().filter(t -> t == CultivationRealmPlan.Theme.FORBIDDEN).count()
                         && new HashSet<>(forbidden.values()).size() == 5,
                 "Forbidden lands did not use all five vanilla Nether biomes");
-        AtlasNameRules rules = AtlasNaming.get(helper.getLevel()).rules();
-        List<AtlasName> names = rules.domains(seed, Sect.id("cultivation"), ContinentId.of(largeSite), themes);
+        SectNameRules rules = SectNaming.get(helper.getLevel()).rules();
+        List<LocalizedName> names = rules.domains(seed, Sect.id("cultivation"), ContinentId.of(largeSite), themes);
         helper.assertTrue(names.stream().map(name -> name.localized("zh_cn")).distinct().count() == 100
                         && names.stream().map(name -> name.localized("en_us")).distinct().count() == 100,
                 "The 100-domain continent lost unique atlas names");

@@ -36,3 +36,10 @@ type="required"
 versionRange="[0,)"
 ordering="AFTER"
 side="BOTH"
+
+[[dependencies.${mod_id}]]
+modId="saturn"
+type="required"
+versionRange="[${saturn_version},)"
+ordering="AFTER"
+side="BOTH"

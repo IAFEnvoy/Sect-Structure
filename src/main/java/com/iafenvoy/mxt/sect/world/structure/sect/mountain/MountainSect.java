@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;

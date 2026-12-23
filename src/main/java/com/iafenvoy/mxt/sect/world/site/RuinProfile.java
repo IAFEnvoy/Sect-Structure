@@ -1,13 +1,15 @@
 package com.iafenvoy.mxt.sect.world.site;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import org.jspecify.annotations.NonNull;
 
-/** Store the numeric parameters, not a potentially changed registry reference, in the start. */
+/**
+ * Store the numeric parameters, not a potentially changed registry reference, in the start.
+ */
 public record RuinProfile(double weathering, double moss, double collapse, boolean extinguish, Timber timber) {
     // Restrict replacements to solid planks: a data pack cannot turn a beam into a fluid or container.
     public enum Timber implements StringRepresentable {

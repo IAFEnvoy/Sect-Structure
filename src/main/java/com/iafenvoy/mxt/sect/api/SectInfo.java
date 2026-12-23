@@ -1,8 +1,8 @@
 package com.iafenvoy.mxt.sect.api;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
@@ -16,7 +16,7 @@ import java.util.Locale;
 /**
  * A named primary sect on a continent. Its ID survives corrections to the surveyed position.
  */
-public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos position, AtlasName name, Status status,
+public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos position, LocalizedName name, Status status,
                        boolean fallback) {
     public SectInfo {
         position = position.immutable();
@@ -29,7 +29,9 @@ public record SectInfo(Id id, ContinentId continent, Tier tier, BlockPos positio
         return this.fallback ? Tier.SMALL : this.tier;
     }
 
-    /** Persist alongside ContinentId; a start chunk alone is not dimension-qualified. */
+    /**
+     * Persist alongside ContinentId; a start chunk alone is not dimension-qualified.
+     */
     public record Id(Identifier structure, ChunkPos startChunk) implements Comparable<Id> {
         public static final Codec<Id> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Identifier.CODEC.fieldOf("structure").forGetter(Id::structure),

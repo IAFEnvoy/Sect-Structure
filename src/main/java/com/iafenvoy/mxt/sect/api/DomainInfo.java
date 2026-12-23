@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.api;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 
-public record DomainInfo(DomainId id, AtlasName name, DomainTheme theme, long centerX, long centerZ,
+public record DomainInfo(DomainId id, LocalizedName name, DomainTheme theme, long centerX, long centerZ,
                          double equivalentRadius) {
 }

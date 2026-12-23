@@ -1,8 +1,8 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
-import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectJigsawStructure;
 import it.unimi.dsi.fastutil.longs.LongSet;

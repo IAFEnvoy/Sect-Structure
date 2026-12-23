@@ -1,12 +1,12 @@
 package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.mojang.blaze3d.platform.NativeImage;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
@@ -73,7 +73,7 @@ public final class SectMapScreen extends Screen {
     private int left, top, side, legendWidth;
     private boolean uploaded, dragging;
 
-    public SectMapScreen(SectMapChart chart, Optional<AtlasName> name) {
+    public SectMapScreen(SectMapChart chart, Optional<LocalizedName> name) {
         super(name.<Component>map(n -> Component.translatable("sect_map.sect.named", n.displayName())).orElseGet(() -> Component.translatable("item.sect.sect_map")));
         this.chart = chart;
         // Previously drawn charts can still contain generic landmarks.

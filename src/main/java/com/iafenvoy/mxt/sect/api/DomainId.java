@@ -9,7 +9,9 @@ import net.minecraft.network.codec.StreamCodec;
 
 import java.util.Objects;
 
-/** Zero-based atlas index, scoped to one world and layout. */
+/**
+ * Zero-based atlas index, scoped to one world and layout.
+ */
 public record DomainId(ContinentId continent, int index) {
     public DomainId {
         Objects.requireNonNull(continent);

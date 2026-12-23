@@ -1,13 +1,13 @@
 package com.iafenvoy.mxt.sect.api;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.site.SiteSnapshots;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -106,10 +106,10 @@ public final class SectApi {
     }
 
     public static Optional<ContinentInfo> continent(ServerLevel level, ContinentId id) {
-        return site(level, id).map(s -> new ContinentInfo(id, AtlasNaming.get(level).continent(level.getSeed(), level.dimension().identifier(), id, CultivationRealmTerrain.plan(level)), s.centerX(), s.centerZ(), s.domainCount(), s.reach(), s.landScale()));
+        return site(level, id).map(s -> new ContinentInfo(id, SectNaming.get(level).continent(level.getSeed(), level.dimension().identifier(), id, CultivationRealmTerrain.plan(level)), s.centerX(), s.centerZ(), s.domainCount(), s.reach(), s.landScale()));
     }
 
-    public static Optional<AtlasName> continentName(ServerLevel level, ContinentId id) {
+    public static Optional<LocalizedName> continentName(ServerLevel level, ContinentId id) {
         return continent(level, id).map(ContinentInfo::name);
     }
 
@@ -121,7 +121,7 @@ public final class SectApi {
         return domains(level, id.continent()).thenApply(list -> id.index() < list.size() ? Optional.of(list.get(id.index())) : Optional.empty());
     }
 
-    public static CompletableFuture<Optional<AtlasName>> domainName(ServerLevel level, DomainId id) {
+    public static CompletableFuture<Optional<LocalizedName>> domainName(ServerLevel level, DomainId id) {
         return domain(level, id).thenApply(info -> info.map(DomainInfo::name));
     }
 
@@ -136,19 +136,19 @@ public final class SectApi {
                 .or(() -> list.stream().filter(s -> s.fallback() && s.size().structure().equals(id.structure()) && s.id().startChunk().equals(id.startChunk())).findFirst()));
     }
 
-    public static CompletableFuture<Optional<AtlasName>> sectName(ServerLevel level, ContinentId continent, SectInfo.Id id) {
+    public static CompletableFuture<Optional<LocalizedName>> sectName(ServerLevel level, ContinentId continent, SectInfo.Id id) {
         return sect(level, continent, id).thenApply(info -> info.map(SectInfo::name));
     }
 
     /**
      * Names for known structure roots, not evidence that a settlement exists.
      */
-    public static Optional<AtlasName> countyName(ServerLevel level, ChunkPos root) {
-        return supports(level) ? Optional.of(AtlasNaming.get(level).rules().county(level.getSeed(), level.dimension().identifier(), root)) : Optional.empty();
+    public static Optional<LocalizedName> countyName(ServerLevel level, ChunkPos root) {
+        return supports(level) ? Optional.of(SectNaming.get(level).rules().county(level.getSeed(), level.dimension().identifier(), root)) : Optional.empty();
     }
 
-    public static Optional<AtlasName> villageName(ServerLevel level, ChunkPos root) {
-        return supports(level) ? Optional.of(AtlasNaming.get(level).rules().village(level.getSeed(), level.dimension().identifier(), root)) : Optional.empty();
+    public static Optional<LocalizedName> villageName(ServerLevel level, ChunkPos root) {
+        return supports(level) ? Optional.of(SectNaming.get(level).rules().village(level.getSeed(), level.dimension().identifier(), root)) : Optional.empty();
     }
 
     /**
@@ -160,7 +160,9 @@ public final class SectApi {
         SiteSnapshots.rebind(level);
     }
 
-    /** Atomically replace one publisher's entries. The lowest textual publisher ID wins per site. */
+    /**
+     * Atomically replace one publisher's entries. The lowest textual publisher ID wins per site.
+     */
     public static void publishSites(ServerLevel level, Identifier publisher, Map<SectSiteId, SectSiteAppearance> entries) {
         requireThread(level);
         SiteSnapshots.publish(level, publisher, entries);
@@ -189,7 +191,7 @@ public final class SectApi {
         return siteAppearance(level, site).state() == SectSiteState.ABANDONED;
     }
 
-    public static AtlasName siteDisplayName(ServerLevel level, SectInfo original) {
+    public static LocalizedName siteDisplayName(ServerLevel level, SectInfo original) {
         return siteAppearance(level, SectSiteId.of(original)).displayName().orElse(original.name());
     }
 }

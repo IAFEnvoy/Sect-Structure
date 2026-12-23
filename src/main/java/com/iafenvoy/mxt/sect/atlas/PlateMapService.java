@@ -2,7 +2,7 @@ package com.iafenvoy.mxt.sect.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasNeighbor;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.network.payload.PlateMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectItems;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
@@ -62,7 +62,7 @@ public final class PlateMapService {
             player.sendOverlayMessage(Component.translatable("atlas.sect.busy"));
             return;
         }
-        AtlasNaming names = AtlasNaming.get(level);
+        SectNaming names = SectNaming.get(level);
         this.requests.add(player);
         int x = player.getBlockX(), z = player.getBlockZ();
         MinecraftServer server = level.getServer();
@@ -73,7 +73,7 @@ public final class PlateMapService {
                     || !player.getMainHandItem().is(SectItems.PLATE_MAP) && !player.getOffhandItem().is(SectItems.PLATE_MAP))
                 return;
             if (failure == null) {
-                if (names == AtlasNaming.get(level)) PacketDistributor.sendToPlayer(player, chart);
+                if (names == SectNaming.get(level)) PacketDistributor.sendToPlayer(player, chart);
                 else this.request(level, player);
             } else {
                 Sect.LOGGER.error("Unable to prepare plate map", failure);
@@ -82,7 +82,7 @@ public final class PlateMapService {
         }));
     }
 
-    private PlateMapS2CPayload chart(int x, int z, AtlasNaming names) {
+    private PlateMapS2CPayload chart(int x, int z, SectNaming names) {
         WorldgenPriority.checkpoint();
         PlateCartography.Chart chart = this.survey.plateChart(x, z);
         Identifier dimensionId = this.dimension.identifier();

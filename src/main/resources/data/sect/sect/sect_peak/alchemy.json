@@ -4,9 +4,7 @@
   "map_icon": { "id": "minecraft:brewing_stand" },
   "primary_template": "sect:sect/peaks/alchemy",
   "auxiliary_template": "sect:sect/peaks/herb_garden",
-  "name_pool": {
-    "roots": ["sect:cinnabar_dan"]
-  },
+  "name_pool": {"slots": {"root": ["sect:cinnabar_dan"]}},
   "matches": [
     {
       "prefixes": ["sect:torch"],

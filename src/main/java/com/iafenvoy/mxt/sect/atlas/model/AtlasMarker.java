@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.atlas.model;
 
 import com.iafenvoy.mxt.sect.api.SectInfo;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
@@ -12,7 +12,8 @@ import net.minecraft.world.level.ChunkPos;
 
 import java.util.Optional;
 
-public record AtlasMarker(int x, int z, int kind, String label, Optional<AtlasName> name, long root, boolean estimated,
+public record AtlasMarker(int x, int z, int kind, String label, Optional<LocalizedName> name, long root,
+                          boolean estimated,
                           boolean removed, Optional<AtlasFootprint> footprint,
                           Optional<Long> campusRoot) {
     public static final int PIN = 0, COUNTY = 5, VILLAGE = 8, LABEL_LIMIT = 32;
@@ -28,7 +29,7 @@ public record AtlasMarker(int x, int z, int kind, String label, Optional<AtlasNa
             ByteBufCodecs.INT, AtlasMarker::z,
             ByteBufCodecs.VAR_INT, AtlasMarker::kind,
             ByteBufCodecs.stringUtf8(LABEL_LIMIT), AtlasMarker::label,
-            ByteBufCodecs.optional(AtlasName.STREAM_CODEC), AtlasMarker::name,
+            ByteBufCodecs.optional(LocalizedName.STREAM_CODEC), AtlasMarker::name,
             ByteBufCodecs.LONG, AtlasMarker::root,
             ByteBufCodecs.BOOL, AtlasMarker::estimated,
             ByteBufCodecs.BOOL, AtlasMarker::removed,
@@ -65,7 +66,7 @@ public record AtlasMarker(int x, int z, int kind, String label, Optional<AtlasNa
         return tier == SectInfo.Tier.LARGE ? LARGE_DISTRICT : ENORMOUS_DISTRICT;
     }
 
-    public static AtlasMarker county(BlockPos center, long root, AtlasName name, boolean estimated, Optional<AtlasFootprint> footprint) {
+    public static AtlasMarker county(BlockPos center, long root, LocalizedName name, boolean estimated, Optional<AtlasFootprint> footprint) {
         return new AtlasMarker(center.getX(), center.getZ(), COUNTY, "", Optional.of(name), root, estimated, false, footprint, Optional.empty());
     }
 
@@ -73,7 +74,7 @@ public record AtlasMarker(int x, int z, int kind, String label, Optional<AtlasNa
         return new AtlasMarker(0, 0, COUNTY, "", Optional.empty(), root, false, true, Optional.empty(), Optional.empty());
     }
 
-    public static AtlasMarker village(long root, BlockPos position, AtlasFootprint bounds, AtlasName name) {
+    public static AtlasMarker village(long root, BlockPos position, AtlasFootprint bounds, LocalizedName name) {
         return new AtlasMarker(position.getX(), position.getZ(), VILLAGE, "", Optional.of(name), root, false, false,
                 Optional.of(bounds), Optional.empty());
     }

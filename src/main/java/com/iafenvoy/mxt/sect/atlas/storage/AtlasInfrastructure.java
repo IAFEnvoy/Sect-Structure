@@ -5,7 +5,7 @@ import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasFootprint;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasMarker;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasRoad;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
+import com.iafenvoy.mxt.sect.naming.SectNameRules;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.mojang.serialization.Codec;
@@ -124,11 +124,11 @@ public final class AtlasInfrastructure extends SavedData {
                 Village.CODEC.optionalFieldOf("village").forGetter(Reading::village)
         ).apply(i, Reading::new));
 
-        public Optional<AtlasMarker> marker(AtlasNameRules names, long seed, Identifier dimension) {
+        public Optional<AtlasMarker> marker(SectNameRules names, long seed, Identifier dimension) {
             return this.county.map(pos -> AtlasMarker.county(pos, this.root, names.county(seed, dimension, ChunkPos.unpack(this.root)), false, this.footprint));
         }
 
-        public Optional<AtlasMarker> villageMarker(AtlasNameRules names, long seed, Identifier dimension) {
+        public Optional<AtlasMarker> villageMarker(SectNameRules names, long seed, Identifier dimension) {
             return this.village.map(value -> AtlasMarker.village(this.root, value.position(), value.bounds(), names.village(seed, dimension, ChunkPos.unpack(this.root))));
         }
     }

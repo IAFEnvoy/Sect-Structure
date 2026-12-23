@@ -214,7 +214,7 @@ public final class MountainRoadLayout {
             boolean left = this.raisedBank(p, side), right = this.raisedBank(p, side.getOpposite());
             if (left != right) banks[i] = left ? side : side.getOpposite();
         }
-        for (int start = 1; start < banks.length - 1;) {
+        for (int start = 1; start < banks.length - 1; ) {
             int end = start + 1;
             while (end < banks.length && banks[end] == banks[start]) end++;
             if (banks[start] != null && end - start >= 4)
@@ -324,7 +324,8 @@ public final class MountainRoadLayout {
                     if (this.claims.get(k) > 0 && i + 2 * r + 1 < line.size()) return false;
                     if (this.protectedSites.contains(k)) {
                         if (i > r + 1 || this.floors.getOrDefault(k, Integer.MIN_VALUE) != p.getY()) return false;
-                    } else if (this.terrain.sample(x, z) >= p.getY() || this.terrain.fluid(x, z) >= p.getY()) return false;
+                    } else if (this.terrain.sample(x, z) >= p.getY() || this.terrain.fluid(x, z) >= p.getY())
+                        return false;
                 }
         }
         return true;
@@ -364,7 +365,7 @@ public final class MountainRoadLayout {
     // ground below both banks, whereas a descent reaches the foot of the slope.
     private List<Point> hillside(List<Point> path, LongSet junctions) {
         List<Point> result = new ArrayList<>();
-        for (int i = 0; i < path.size();) {
+        for (int i = 0; i < path.size(); ) {
             if (!this.movable(path.get(i), junctions)) {
                 result.add(path.get(i++));
                 continue;
@@ -523,7 +524,8 @@ public final class MountainRoadLayout {
                     if (dx * dx + dz * dz > r * r) continue;
                     int x = p.getX() + dx, z = p.getZ() + dz;
                     long k = ChunkPos.pack(x, z);
-                    if (!this.terrain.contains(x, z) || this.claims.get(k) > 0 || this.protectedSites.contains(k)) return false;
+                    if (!this.terrain.contains(x, z) || this.claims.get(k) > 0 || this.protectedSites.contains(k))
+                        return false;
                     int gap = p.getY() - this.terrain.sample(x, z);
                     if (this.terrain.fluid(x, z) >= p.getY() || (elevated ? gap < 1 || gap > MountainRoadworks.MAX_PIER_DEPTH
                             : gap < -2 || gap > MountainRoadworks.MAX_ROAD_FILL)) return false;

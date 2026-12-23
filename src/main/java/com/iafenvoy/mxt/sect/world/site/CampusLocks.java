@@ -12,7 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
-/** Only independently generated district starts need a shared, persistent decision. */
+/**
+ * Only independently generated district starts need a shared, persistent decision.
+ */
 final class CampusLocks extends SavedData {
     private record Entry(SectSiteId id, RuinSkin skin) {
         static final Codec<Entry> CODEC = RecordCodecBuilder.create(i -> i.group(

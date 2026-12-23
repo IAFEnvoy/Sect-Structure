@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.api;
 
-import net.minecraft.util.StringRepresentable;
 import com.mojang.serialization.Codec;
+import net.minecraft.util.StringRepresentable;
 import org.jspecify.annotations.NonNull;
 
 import java.util.Locale;

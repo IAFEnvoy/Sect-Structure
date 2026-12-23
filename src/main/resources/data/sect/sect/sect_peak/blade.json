@@ -3,7 +3,5 @@
   "map_icon": { "id": "minecraft:iron_axe" },
   "primary_template": "sect:sect/peaks/blade",
   "auxiliary_template": "sect:sect/training_yard",
-  "name_pool": {
-    "roots": ["sect:blade"]
-  }
+  "name_pool": {"slots": {"root": ["sect:blade"]}}
 }

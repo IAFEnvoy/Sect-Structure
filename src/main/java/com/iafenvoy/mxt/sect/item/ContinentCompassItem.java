@@ -2,15 +2,15 @@ package com.iafenvoy.mxt.sect.item;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.ContinentMapService;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
@@ -52,7 +52,7 @@ public final class ContinentCompassItem extends Item {
 
     @Override
     public @NonNull Component getName(@NonNull ItemStack stack) {
-        AtlasName name = stack.get(SectDataComponents.ATLAS_NAME);
+        LocalizedName name = stack.get(SectDataComponents.ATLAS_NAME);
         return name == null ? super.getName(stack) : text("named", name.displayName());
     }
 
@@ -83,7 +83,7 @@ public final class ContinentCompassItem extends Item {
             return;
         }
         setTarget(stack, level.dimension(), site);
-        AtlasName name = continentName(level, site, plan);
+        LocalizedName name = continentName(level, site, plan);
         if (!this.automatic) nameCompass(stack, name);
         String localizedName = name.localized(player.clientInformation().language());
         if (binding) {
@@ -144,11 +144,11 @@ public final class ContinentCompassItem extends Item {
             stack.set(DataComponents.LODESTONE_TRACKER, new LodestoneTracker(Optional.of(target), false));
     }
 
-    private static AtlasName continentName(ServerLevel level, Site site, CultivationRealmPlan plan) {
-        return AtlasNaming.get(level).continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan);
+    private static LocalizedName continentName(ServerLevel level, Site site, CultivationRealmPlan plan) {
+        return SectNaming.get(level).continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan);
     }
 
-    private static void nameCompass(ItemStack stack, AtlasName name) {
+    private static void nameCompass(ItemStack stack, LocalizedName name) {
         if (!name.equals(stack.get(SectDataComponents.ATLAS_NAME))) stack.set(SectDataComponents.ATLAS_NAME, name);
     }
 

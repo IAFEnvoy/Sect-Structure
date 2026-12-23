@@ -6,7 +6,9 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import java.util.Objects;
 
-/** A logical start within a save, independent of its corrected locator or current owner. */
+/**
+ * A logical start within a save, independent of its corrected locator or current owner.
+ */
 public record SectSiteId(ContinentId continent, SectInfo.Id start) {
     public static final Codec<SectSiteId> CODEC = RecordCodecBuilder.create(i -> i.group(
             ContinentId.CODEC.fieldOf("continent").forGetter(SectSiteId::continent),

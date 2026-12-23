@@ -1,7 +1,7 @@
 package com.iafenvoy.mxt.sect.world.processor;
 
-import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.iafenvoy.mxt.sect.registry.SectStructureProcessorTypes;
+import com.iafenvoy.mxt.sect.world.road.SectRoadLamp;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ServerLevelAccessor;

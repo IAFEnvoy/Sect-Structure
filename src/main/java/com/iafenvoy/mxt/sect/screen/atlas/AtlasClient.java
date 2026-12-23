@@ -1,11 +1,11 @@
 package com.iafenvoy.mxt.sect.screen.atlas;
 
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.AtlasSheet;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasSheetStore;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
@@ -59,7 +59,7 @@ public final class AtlasClient {
     }
 
     // A map opened for the first time can receive its localized item name from the server.
-    static ItemStack namedStack(Inventory inventory, int slot, ItemStack original, AtlasName atlasName) {
+    static ItemStack namedStack(Inventory inventory, int slot, ItemStack original, LocalizedName atlasName) {
         ItemStack current = inventory.getItem(slot);
         if (current == original || !atlasName.equals(current.get(SectDataComponents.ATLAS_NAME)) || atlasName.equals(original.get(SectDataComponents.ATLAS_NAME)))
             return original;

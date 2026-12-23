@@ -3,7 +3,5 @@
   "map_icon": { "id": "minecraft:paper" },
   "primary_template": "sect:sect/peaks/talisman",
   "auxiliary_template": "sect:sect/sanctuary",
-  "name_pool": {
-    "roots": ["sect:talisman"]
-  }
+  "name_pool": {"slots": {"root": ["sect:talisman"]}}
 }

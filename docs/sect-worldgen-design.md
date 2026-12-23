@@ -85,7 +85,7 @@ Phase 5、6 把院落、平原道路、广场和立体交叉编译为分区指�
 
 `scale` 调整峰位的尺寸筛选，`reach` 是主起点的规划与放置范围，`halls_per_peak` 控制职能峰附属建筑的尝试次数，也影响小兴趣点补点容量和远端片区数量；实际范围和数量受连续高地、连通性和施工预算约束。内置大型依次为 1.0、704、8，超大型为 1.7、1216、10。外围分区共享主结构的规划。`campus_scale` 默认 1.0，接受 0.85～1.5，影响峰位尺寸和可扩张范围。`max_peaks` 接受 1～10，内置大型为 6、超大型为 10，省略时默认为 4；天然可建峰不足时允许少峰，不人工抬高山肩以凑数。`mountain_peaks` 配置建筑群的职能池。
 
-职能区按 Phase 1 的建筑群选址结果命名。高地群系中，建筑群中心周围 28 格内采样高差达到 10 格时沿用命名池后缀（内置为「峰」），其余使用 `sect:hall`（堂）。同宗内可以同时存在峰和堂。标牌、存档和舆图共用名称。峰名的共用前缀和带权重后缀位于 `data/sect/sect/atlas_name_pool/peaks.json`，各职能的字根、权重和宗门名匹配规则直接位于 `data/sect/sect/sect_peak/*.json` 的 `name_pool` 与其他字段中，生成时将两者合并。词条 ID 的显示文字放在 `data/<命名空间>/atlas_lang/zh_cn.json` 和 `en_us.json` 的 `terms` 内。新分件保存抽到的词条和中文牌名，读取存档时沿用已保存的牌名。 [炼丹峰定义](../src/main/resources/data/sect/sect/sect_peak/alchemy.json) · [共用峰名字库](../src/main/resources/data/sect/sect/atlas_name_pool/peaks.json)
+职能区按 Phase 1 的建筑群选址结果命名。高地群系中，建筑群中心周围 28 格内采样高差达到 10 格时沿用命名池后缀（内置为「峰」），其余使用 `sect:hall`（堂）。同宗内可以同时存在峰和堂。标牌、存档和舆图共用名称。峰名的共用前缀和带权重后缀位于 `data/sect/saturn/name_pool/peaks.json`，各职能的字根、权重和宗门名匹配规则直接位于 `data/sect/sect/sect_peak/*.json` 的 `name_pool` 与其他字段中，生成时将两者合并。词条 ID 的显示文字放在 `data/<命名空间>/name_lang/zh_cn.json` 和 `en_us.json` 的 `terms` 内。新分件保存抽到的词条和中文牌名，读取存档时沿用已保存的牌名。 [炼丹峰定义](../src/main/resources/data/sect/sect/sect_peak/alchemy.json) · [共用峰名字库](../src/main/resources/data/sect/saturn/name_pool/peaks.json)
 
 宗门导览图 `sect:sect_map` 用空地图、羽毛和墨囊无序合成。空白图在宗门内右键绘制并打开舆图界面，图面和标记随物品保存。手持及展示框显示卷轴纹理，再次右键可打开导览图。界面可缩放、拖动，并显示本维度中的玩家位置。各峰用不同图标和峰名标记，放大后也能查看小广场和擂台。道路用折线连起各节点，连续弯道以二次贝塞尔曲线衔接，山门通往大殿、祖师殿和各峰的路线用较粗线宽，木桥和栈道用红棕色。底图每隔 16 格海拔绘制一条细等高线，新绘制的导览图采样时计入宗门整地。首次制图优先读已生成的结构分件，未探索的分区复用结构规划。 [导览图配方](../src/main/resources/data/sect/recipe/sect_map.json)
 

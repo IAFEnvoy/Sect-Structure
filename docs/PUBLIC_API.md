@@ -1,9 +1,13 @@
 # Sect 服务端地理 API
 
-适用 Minecraft 26.1.2、Java 25。入口 `com.iafenvoy.mxt.sect.api.SectApi`。`ContinentId`、`AtlasName` 沿用 `com.iafenvoy.mxt.sect.atlas`；其余返回模型在 `api` 包。不要调用生成器内部接口。把构建产物放入调用方 `libs/`，在 NeoForge 开发项目使用：
+适用 Minecraft 26.1.2、Java 25。入口 `com.iafenvoy.mxt.sect.api.SectApi`。`ContinentId` 在 `com.iafenvoy.mxt.sect.atlas`，`LocalizedName` 在 `com.iafenvoy.saturn.data.naming`；其余返回模型在 `api` 包。不要调用生成器内部接口。先在 Saturn 根目录运行 `./gradlew publishToMavenLocal`，再把 Sect 构建产物放入调用方 `libs/`，在 NeoForge 开发项目使用：
 
 ```groovy
-dependencies { implementation files('libs/sect-1.0.jar') }
+repositories { mavenLocal() }
+dependencies {
+    implementation files('libs/sect-1.0.1.jar')
+    implementation('com.iafenvoy.saturn:saturn:1.6.1') { transitive = false }
+}
 ```
 
 另在模组元数据声明对 `sect` 的运行依赖，安装 Sect 和所需依赖，不要打包第二份 Sect。请使用包含本 API 的构建，同版本旧 JAR 可能没有这些方法。
@@ -20,12 +24,12 @@ dependencies { implementation files('libs/sect-1.0.jar') }
 |`domainAt(int x,int z)`、`domainAt(BlockPos pos)`|O<DomainId>|精确最终网格，不求完整地形列；冷网格可能很慢|
 |`locationAt(int x,int z)`、`locationAt(BlockPos pos)`|O<LocationInfo>|精确地形列，含水系；不要在 tick 扫描未知区域|
 |`locationAtAsync(int x,int z)`|F<O<LocationInfo>>|未知区域首选，使用独立缓存|
-|`continent(ContinentId id)`、`continentName(ContinentId id)`|O<ContinentInfo>、O<AtlasName>|中心、界域数、包络 reach、landScale；首次命名会检查邻陆重名，不扫描聚落|
+|`continent(ContinentId id)`、`continentName(ContinentId id)`|O<ContinentInfo>、O<LocalizedName>|中心、界域数、包络 reach、landScale；首次命名会检查邻陆重名，不扫描聚落|
 |`domains(ContinentId id)`|F<List<DomainInfo>>|按图册索引顺序一次取全名、主题、代表中心与等面积半径（格）|
-|`domain(DomainId id)`、`domainName(DomainId id)`|F<O<DomainInfo>>、F<O<AtlasName>>|共用整陆界域资料|
+|`domain(DomainId id)`、`domainName(DomainId id)`|F<O<DomainInfo>>、F<O<LocalizedName>>|共用整陆界域资料|
 |`sects(ContinentId id)`、`sects(DomainId id)`|F<List<SectInfo>>|大陆主宗门，后者按快照位置精确筛选，无域不入选|
-|`sect(ContinentId c,SectInfo.Id id)`、`sectName(ContinentId c,SectInfo.Id id)`|F<O<SectInfo>>、F<O<AtlasName>>|只查指定大陆，不扫描世界|
-|`countyName(ChunkPos root)`、`villageName(ChunkPos root)`|O<AtlasName>|已知结构起点的舆图名称，不证明聚落存在|
+|`sect(ContinentId c,SectInfo.Id id)`、`sectName(ContinentId c,SectInfo.Id id)`|F<O<SectInfo>>、F<O<LocalizedName>>|只查指定大陆，不扫描世界|
+|`countyName(ChunkPos root)`、`villageName(ChunkPos root)`|O<LocalizedName>|已知结构起点的舆图名称，不证明聚落存在|
 |`invalidate()`|void|丢弃运行时服务，见回档流程|
 
 不支持的世界返回空值或空列表。过期布局、跨维度或无效大陆不会触发规划。地理查询不请求区块、实体或整幅地图。冷启动的界域划分需要排水和地貌计算，不能把同步视为恒定低成本；常用已加载区域优先 `domainAt`，远处用 `locationAtAsync`。宗门预测、界域资料、批量筛选均使用异步接口，但读取存档、保留宗门名及组装快照仍在主线程，不能每 tick 重取名册。不要在 tick `get()` 或 `join()`。命中缓存可能立即完成；普通成功回调由服务端完成，延后注册回调则可能在注册线程执行。操作世界显式指定服务器执行器并重新检查玩家及世界生命周期。取消、关闭、队列满与计算失败应处理异常，不能当作空名册。
@@ -36,7 +40,7 @@ dependencies { implementation files('libs/sect-1.0.jar') }
 - 二者均有 `CODEC` 和 `STREAM_CODEC`。持久化示例：`var json = DomainId.CODEC.encodeStart(JsonOps.INSTANCE, id).getOrThrow(); var restored = DomainId.CODEC.parse(JsonOps.INSTANCE, json).getOrThrow();`，`JsonOps` 来自 `com.mojang.serialization`。不可信数据应处理 DataResult 错误。宗门存储 `ContinentId.CODEC` 与 `SectInfo.Id.CODEC` 两字段，后者仍为结构标识和起点区块。引用还须按存档隔离；Seed、生成设置、生成算法或布局版本改变需重新验证，不能跨世界当全局 UUID。
 - 精确位置用 `LocationInfo.continent()`，不要把旧 `continentAt` 与精确界域拼接。例：-1 对齐到 -4。`zone()` 是原始地形分区序列化名。`mainland` 表示本土地形网格，河湖可能仍有域；封闭水盆可无域。岛屿有大陆、无域。近海有大陆、无域；远海和无尽海不归属可制图大陆，仍可能有板块。`ocean` 与 `inlandWater` 区分海洋和淡水。无域时主题也为空。精确列是规划地理，不是玩家改造后的方块或实体归属。Y 不参与。
 - 宗门只返回主起点。`PLANNED` 是预测或已核对的规划，`GENERATED` 是存档调查已观察到有效起点，不保证建筑完好。位置修正不改起点 ID。唯一原规划与同根小型记录可对照时，`tier()` 保留原等级，`size()` 返回 SMALL，`fallback()` 表示可识别的降级；名称仍取地图实际结构的保留名。旧小型结构引用可按同根重查。存档未记录施工路径，无法证明同级小型回退或恢复缺失的原规划；`false` 不证明从未回退。预测被否决会消失，不代表剧情灭亡。没有可靠的首次生成/回档区分事件，当前不发布此类通知。
-- 名称用 `AtlasName.localized("zh_cn")` 或指定玩家语言，缺失时沿用舆图回退规则；不要在逻辑端推断客户端语言。完整主题序列参与界域命名，宗门查询可能写入现有名称预留 SavedData。文本不是键，资源变化不重抽已预留词条。
+- 名称用 `LocalizedName.localized("zh_cn")` 或指定玩家语言，缺失时沿用舆图回退规则；不要在逻辑端推断客户端语言。完整主题序列参与界域命名，宗门查询可能写入现有名称预留 SavedData。文本不是键，资源变化不重抽已预留词条。
 
 ## 缓存和原地回档
 
@@ -88,7 +92,7 @@ public final class PlayerGeography {
 
 - `SectSiteId(ContinentId continent, SectInfo.Id start)`，提供 `CODEC` 和 `static SectSiteId of(SectInfo info)`。使用预测主起点与原结构 ID，不能用分区起点、建筑中心、名称或外部宗派身份代替。存档维度、布局和大陆格由 `ContinentId` 提供。只在同一存档及生成规则内复用。
 - `SectSiteState.DEFAULT` 走当前默认行为，`OCCUPIED` 是正常建筑，`ABANDONED` 使用废弃外观。没有随机废弃。状态代表当前逻辑用途，绝不是已经落地的方块状态。
-- `SectSiteAppearance(SectSiteState state, Optional<AtlasName> displayName, Optional<Identifier> appearanceProfile, long decorationSeed)` 不可变。`SectSiteAppearance.DEFAULT` 不覆盖名称。显示名必须符合 `AtlasName.CODEC`，含 `en_us`。`SectInfo.name()` 和 `SectApi.sectName` 保持原名；`siteDisplayName` 使用当前覆盖名，缺省返回原名。已有大陆舆图主宗门标记在下次发出时使用覆盖名，不主动推送全量目录；已打开的图可重新打开。未改动搜索、门匾、图标或其他界面。
+- `SectSiteAppearance(SectSiteState state, Optional<LocalizedName> displayName, Optional<Identifier> appearanceProfile, long decorationSeed)` 不可变。`SectSiteAppearance.DEFAULT` 不覆盖名称。显示名必须符合 `LocalizedName.CODEC`，含 `en_us`。`SectInfo.name()` 和 `SectApi.sectName` 保持原名；`siteDisplayName` 使用当前覆盖名，缺省返回原名。已有大陆舆图主宗门标记在下次发出时使用覆盖名，不主动推送全量目录；已打开的图可重新打开。未改动搜索、门匾、图标或其他界面。
 - 实际降级时 `SectRetreats` 将预测的原结构 ID 带到提交阶段；优先匹配原 ID，缺失时可匹配同根的物理小型 ID。显示层按物理小型 ID 查询时可以回退到同根唯一记录；不要同时发布物理和原始两个别名。旧存档缺少原规划时无法无损还原历史。
 
 ### SectApi 静态方法
@@ -100,7 +104,7 @@ void clearSites(ServerLevel level, Identifier publisher)
 void clearSites(ServerLevel level)
 SectSiteAppearance siteAppearance(ServerLevel level, SectSiteId site)
 boolean isAbandoned(ServerLevel level, SectSiteId site)
-AtlasName siteDisplayName(ServerLevel level, SectInfo original)
+LocalizedName siteDisplayName(ServerLevel level, SectInfo original)
 ```
 
 所有入口在服务端主线程调用。`publishSites` 原子替换同一发布者在该世界的整张表，未提供的旧项删除。`updateSite` 保留同一发布者的其他条目。`clearSites(level, publisher)` 等价于发布空表；无发布者参数的版本清除该世界所有逻辑状态，仅供世界生命周期管理方使用。冲突时对每个 ID 按完整 `namespace:path` 字符串升序取第一项，显式 `DEFAULT` 也参与；同名发布者是同一来源，后一次替换生效。撤销单项需重新发布不含此项的表。
@@ -109,7 +113,7 @@ AtlasName siteDisplayName(ServerLevel level, SectInfo original)
 
 ```java
 import com.iafenvoy.mxt.sect.api.*;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -129,7 +133,7 @@ public final class SitePublisher {
                 Optional.empty(), Optional.of(Identifier.parse("sect:abandoned")), 41777L));
     }
 
-    public static AtlasName transfer(ServerLevel level, SectInfo info, AtlasName newName) {
+    public static LocalizedName transfer(ServerLevel level, SectInfo info, LocalizedName newName) {
         SectApi.updateSite(level, SOURCE, SectSiteId.of(info), new SectSiteAppearance(
                 SectSiteState.OCCUPIED, Optional.of(newName), Optional.empty(), 0L));
         return SectApi.siteDisplayName(level, info);

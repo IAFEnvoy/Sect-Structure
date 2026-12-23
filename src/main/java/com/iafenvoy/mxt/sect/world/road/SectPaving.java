@@ -5,8 +5,8 @@ import com.iafenvoy.mxt.sect.registry.tag.SectStructureTags;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainHall;
-import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainLandform;
+import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainWorksPiece;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -74,10 +74,10 @@ public final class SectPaving {
             case MountainWorksPiece works when works.road() ->
                     works.runsIn(chunk.getPos()).stream().anyMatch(run -> run.x() == pos.getX() && run.z() == pos.getZ()
                             && switch (run.material()) {
-                                case DECK, WALKWAY, PATH, PAVING, INFILL, PLAZA, RAIL ->
-                                        vegetationAt(pos.getY(), growth, run.low(), run.high() + PLANT_CLEARANCE, footing);
-                                default -> false;
-                            });
+                        case DECK, WALKWAY, PATH, PAVING, INFILL, PLAZA, RAIL ->
+                                vegetationAt(pos.getY(), growth, run.low(), run.high() + PLANT_CLEARANCE, footing);
+                        default -> false;
+                    });
             case MountainHall hall ->
                     vegetationAt(pos.getY(), growth, hall.getBoundingBox().minY(), hall.getBoundingBox().maxY(), footing);
             case PoolElementStructurePiece template when template.getElement() instanceof SectStreetElement street ->

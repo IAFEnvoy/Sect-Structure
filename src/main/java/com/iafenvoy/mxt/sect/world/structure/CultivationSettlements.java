@@ -97,7 +97,8 @@ public final class CultivationSettlements {
                 if (chunk.getAllStarts().values().stream().filter(StructureStart::isValid)
                         .flatMap(start -> start.getPieces().stream()).filter(piece -> !(piece instanceof SectTerraceEdge))
                         .map(StructurePiece::getBoundingBox)
-                        .noneMatch(existing -> occupied.stream().anyMatch(existing::intersects))) this.commit(chunk, choice);
+                        .noneMatch(existing -> occupied.stream().anyMatch(existing::intersects)))
+                    this.commit(chunk, choice);
             });
         this.county(chunk.getPos(), chunk, templates).ifPresent(choice -> this.commit(chunk, choice));
     }
@@ -234,7 +235,8 @@ public final class CultivationSettlements {
     public record PlannedSect(SectInfo.Tier tier, BlockPos position) {
     }
 
-    public record Choice(Structure structure, BlockPos position, PiecesContainer pieces, Optional<Identifier> original) {
+    public record Choice(Structure structure, BlockPos position, PiecesContainer pieces,
+                         Optional<Identifier> original) {
         public Choice(Structure structure, BlockPos position, PiecesContainer pieces) {
             this(structure, position, pieces, Optional.empty());
         }

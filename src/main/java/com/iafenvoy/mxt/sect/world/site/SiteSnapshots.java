@@ -13,8 +13,8 @@ import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
@@ -29,7 +29,9 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Publishers run on the server thread. Generation only sees the volatile immutable index. */
+/**
+ * Publishers run on the server thread. Generation only sees the volatile immutable index.
+ */
 @EventBusSubscriber
 public final class SiteSnapshots {
     private static final Map<ChunkGeneratorStructureState, SiteSnapshots> WORLDS = new ConcurrentHashMap<>();
@@ -122,7 +124,8 @@ public final class SiteSnapshots {
         SectSiteAppearance direct = entries.get(id);
         if (direct != null) return direct;
         // The chart records the physical SMALL marker after a downgrade. Only accept an unambiguous alias.
-        if (entries.isEmpty() || !id.start().structure().equals(SectInfo.Tier.SMALL.structure())) return SectSiteAppearance.DEFAULT;
+        if (entries.isEmpty() || !id.start().structure().equals(SectInfo.Tier.SMALL.structure()))
+            return SectSiteAppearance.DEFAULT;
         SectSiteAppearance alias = null;
         for (SectInfo.Tier tier : SectInfo.Tier.values()) {
             SectSiteAppearance value = entries.get(new SectSiteId(id.continent(), new SectInfo.Id(tier.structure(), id.start().startChunk())));
@@ -133,7 +136,9 @@ public final class SiteSnapshots {
         return alias == null ? SectSiteAppearance.DEFAULT : alias;
     }
 
-    /** Called only when committing a real start, never by forecast, fitting or structure checks. */
+    /**
+     * Called only when committing a real start, never by forecast, fitting or structure checks.
+     */
     public static void bind(ChunkGeneratorStructureState state, StructureStart start, Identifier structure, Optional<Identifier> original) {
         SiteSnapshots world = WORLDS.get(state);
         if (world == null || structure == null) return;

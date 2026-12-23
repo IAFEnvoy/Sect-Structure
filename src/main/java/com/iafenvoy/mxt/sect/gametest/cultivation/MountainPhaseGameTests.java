@@ -7,10 +7,8 @@ import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.atlas.SectMapDrawing;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Pool;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.gametest.GameTestSupport;
+import com.iafenvoy.mxt.sect.naming.SectNameRules;
 import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.registry.tag.SectBlockTags;
@@ -24,6 +22,10 @@ import com.iafenvoy.mxt.sect.world.structure.sect.LargeSectStructure;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectPeak;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.*;
+import com.iafenvoy.saturn.data.naming.CompiledNamePool;
+import com.iafenvoy.saturn.data.naming.NamePool;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
+import com.iafenvoy.saturn.registry.SaturnResourceKeys;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.Lifecycle;
@@ -157,10 +159,10 @@ public final class MountainPhaseGameTests {
         expectedWeights.forEach((id, weight) -> helper.assertTrue(
                 peaks.get(SectPeak.key(Sect.id(id))).map(holder -> holder.value().weight() == weight).orElse(false),
                 "Missing peak or incorrect weight for " + id));
-        Name special = new Name(Sect.id("torch"), Sect.id("cinnabar_dan"), Sect.id("sect"), "");
-        Name prefixOnly = new Name(Sect.id("torch"), Sect.id("cloud"), Sect.id("sect"), "");
-        Name rootOnly = new Name(Sect.id("azure_qing"), Sect.id("cinnabar_dan"), Sect.id("sect"), "");
-        Name ordinary = new Name(Sect.id("azure_qing"), Sect.id("cloud"), Sect.id("sect"), "");
+        Name special = SectNameRules.standard(Sect.id("torch"), Sect.id("cinnabar_dan"), Sect.id("sect"), "");
+        Name prefixOnly = SectNameRules.standard(Sect.id("torch"), Sect.id("cloud"), Sect.id("sect"), "");
+        Name rootOnly = SectNameRules.standard(Sect.id("azure_qing"), Sect.id("cinnabar_dan"), Sect.id("sect"), "");
+        Name ordinary = SectNameRules.standard(Sect.id("azure_qing"), Sect.id("cloud"), Sect.id("sect"), "");
         helper.assertTrue(alchemy.effectiveWeight(special) > alchemy.effectiveWeight(ordinary),
                 "A matched sect name must raise the configured peak weight");
         helper.assertTrue(alchemy.effectiveWeight(prefixOnly) > alchemy.effectiveWeight(ordinary),
@@ -173,11 +175,11 @@ public final class MountainPhaseGameTests {
         helper.assertTrue(drawn.size() == expectedWeights.size() && new HashSet<>(drawn).size() == drawn.size(),
                 "Peak draw must be capped to the available unique types");
 
-        Registry<Pool> vocabulary = helper.getLevel().registryAccess().lookupOrThrow(SectResourceKeys.ATLAS_NAME_POOL);
-        Pool pool = alchemy.mergedNamePool(AtlasNaming.readPoolEntry(vocabulary, "peaks"));
-        Name prefixFirst = pool.drawPeak(23L, false);
-        Name rootFirst = pool.drawPeak(23L, true);
-        helper.assertTrue(prefixFirst.prefix().equals(rootFirst.root()) && prefixFirst.root().equals(rootFirst.prefix()),
+        Registry<NamePool> vocabulary = helper.getLevel().registryAccess().lookupOrThrow(SaturnResourceKeys.NAME_POOL);
+        CompiledNamePool pool = alchemy.mergedNamePool(vocabulary.get(Sect.id("peaks")).orElseThrow().value()).compile(Sect.id("alchemy")).getOrThrow();
+        Name prefixFirst = SectNameRules.peak(pool.draw(23L), false);
+        Name rootFirst = SectNameRules.peak(pool.draw(23L), true);
+        helper.assertTrue(prefixFirst.term("prefix").equals(rootFirst.term("root")) && prefixFirst.term("root").equals(rootFirst.term("prefix")),
                 "A campus-wide peak name order must swap the two terms as one unit");
         helper.succeed();
     }
@@ -2187,7 +2189,7 @@ public final class MountainPhaseGameTests {
             BlockPos court = new BlockPos(x, 78, -3672);
             helper.assertTrue(courts.contains(court), "Missing lower market at " + court);
             helper.assertTrue(decks.stream().anyMatch(edge -> edge.getX() == court.getX() && edge.getZ() == court.getZ()
-                    && edge.getY() > court.getY() + 3 && decks.contains(edge.north()) && posts.contains(edge.above())),
+                            && edge.getY() > court.getY() + 3 && decks.contains(edge.north()) && posts.contains(edge.above())),
                     "Missing elevated bridge shoulder or fence over " + court);
         }
     }
@@ -2197,7 +2199,8 @@ public final class MountainPhaseGameTests {
         for (StructurePiece piece : pieces) {
             if (!(piece instanceof MountainWorksPiece works) || !works.road()) continue;
             for (MountainWorks.Run run : works.runs()) {
-                if (run.x() < 4433 || run.x() > 4481 || run.z() < -3622 || run.z() > -3604 || run.high() <= 77) continue;
+                if (run.x() < 4433 || run.x() > 4481 || run.z() < -3622 || run.z() > -3604 || run.high() <= 77)
+                    continue;
                 BlockPos p = new BlockPos(run.x(), run.high(), run.z());
                 switch (run.material()) {
                     case PAVING, DECK, WALKWAY -> treads.add(p);

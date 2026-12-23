@@ -5,16 +5,14 @@ import com.google.common.cache.CacheBuilder;
 import com.google.common.hash.Hashing;
 import com.google.gson.JsonElement;
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.api.DomainId;
 import com.iafenvoy.mxt.sect.api.DomainInfo;
 import com.iafenvoy.mxt.sect.api.DomainTheme;
-import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.DomainLayout;
-import net.neoforged.neoforge.event.level.LevelEvent;
+import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.atlas.model.*;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
 import com.iafenvoy.mxt.sect.atlas.storage.*;
+import com.iafenvoy.mxt.sect.naming.SectNameRules;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.network.payload.*;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
@@ -23,6 +21,7 @@ import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.DomainLayout;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan.Site;
 import com.iafenvoy.mxt.sect.world.road.SectStairway;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
@@ -34,6 +33,7 @@ import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectRetreats;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.mojang.serialization.JsonOps;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -72,6 +72,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -103,9 +104,16 @@ public final class ContinentMapService {
     private static final Cache<ServerLevel, Object> EPOCHS = CacheBuilder.newBuilder().weakKeys().build();
     private static final Map<ServerLevel, ContinentMapService> SERVICES = new IdentityHashMap<>();
     private final CultivationRealmPlan queryPlan; // confined to the single atlas worker
-    private record Point(int x, int z) {}
-    public record GeographyReading(CultivationRealmPlan.Column column, @Nullable Site plate) {}
-    private record Filter(DomainId domain, List<SectInfo> snapshot) {}
+
+    private record Point(int x, int z) {
+    }
+
+    public record GeographyReading(CultivationRealmPlan.Column column, @Nullable Site plate) {
+    }
+
+    private record Filter(DomainId domain, List<SectInfo> snapshot) {
+    }
+
     private final Map<Point, CompletableFuture<GeographyReading>> pendingPoints = new HashMap<>();
     private final Map<Filter, CompletableFuture<List<SectInfo>>> pendingFilters = new HashMap<>();
     private final Cache<ContinentId, DomainLayout> layouts = CacheBuilder.newBuilder().maximumSize(64).build();
@@ -191,7 +199,7 @@ public final class ContinentMapService {
     public static void invalidate(ServerLevel level) {
         EPOCHS.put(level, new Object());
         PlateMapService.invalidate(level);
-        AtlasNaming.invalidate(level);
+        SectNaming.invalidate(level);
         ContinentMapService service = SERVICES.remove(level);
         if (service == null) return;
         service.worker.shutdownNow();
@@ -216,7 +224,7 @@ public final class ContinentMapService {
         ContinentId id = ContinentId.of(site, level.dimension());
         return atlas.layout(id, site).thenApply(layout -> {
             if (SERVICES.get(level) != atlas) throw new CancellationException();
-            List<AtlasName> names = AtlasNaming.get(level).domains(atlas.seed, id, layout.themes());
+            List<LocalizedName> names = SectNaming.get(level).domains(atlas.seed, id, layout.themes());
             return IntStream.range(0, names.size()).mapToObj(i -> {
                 CultivationRealmPlan.DomainCenter center = layout.centers().get(i);
                 return new DomainInfo(new DomainId(id, i), names.get(i), DomainTheme.valueOf(layout.themes().get(i).name()),
@@ -256,7 +264,7 @@ public final class ContinentMapService {
     }
 
     private <K, V> CompletableFuture<V> submit(Map<K, CompletableFuture<V>> pending, K key,
-                                                Supplier<V> work) {
+                                               Supplier<V> work) {
         CompletableFuture<V> running = pending.get(key);
         if (running != null) return running;
         if (pending.size() >= 32)
@@ -386,7 +394,7 @@ public final class ContinentMapService {
     }
 
     private void nameChart(ItemStack stack, ContinentId id, CultivationRealmPlan plan) {
-        AtlasName name = AtlasNaming.get(this.level).continent(this.seed, this.level.dimension().identifier(), id, plan);
+        LocalizedName name = SectNaming.get(this.level).continent(this.seed, this.level.dimension().identifier(), id, plan);
         stack.set(SectDataComponents.ATLAS_NAME, name);
     }
 
@@ -528,7 +536,7 @@ public final class ContinentMapService {
     }
 
     private void sendSheet(ServerPlayer player, PreparedSheet map) {
-        AtlasNaming naming = AtlasNaming.get(this.level);
+        SectNaming naming = SectNaming.get(this.level);
         CultivationRealmPlan plan = plan(this.level);
         Identifier dimension = this.level.dimension().identifier();
         Site origin = map.site();
@@ -557,7 +565,7 @@ public final class ContinentMapService {
         AtlasRoadChunks roadChunks = level.getDataStorage().get(AtlasRoadChunks.type(id, this.geographySuffix));
         if (roadChunks != null) roadChunks.send(id, packet -> PacketDistributor.sendToPlayer(p, packet));
         LongSet recorded = new LongOpenHashSet();
-        AtlasNameRules names = AtlasNaming.get(level).rules();
+        SectNameRules names = SectNaming.get(level).rules();
         Collection<CountyRoads.Link> links = (planned == null ? result.infrastructure : planned.plan().infrastructure()).roads().values();
         sendRoutePreviews(id, this.roadPreviews(id, links, roadSurvey).values(), packet -> PacketDistributor.sendToPlayer(p, packet));
         if (infrastructure != null) {
@@ -730,7 +738,7 @@ public final class ContinentMapService {
         if (sect) entries.addAll(this.sectDirectory.verify(id, reading.root(), reading.sects()));
         long root = reading.root().pack();
         if (county && !observedCounty(survey, root))
-            entries.add(reading.county().map(position -> AtlasMarker.county(position, root, AtlasNaming.get(this.level).rules().county(this.seed, id.dimension().identifier(), reading.root()), true, Optional.empty()))
+            entries.add(reading.county().map(position -> AtlasMarker.county(position, root, SectNaming.get(this.level).rules().county(this.seed, id.dimension().identifier(), reading.root()), true, Optional.empty()))
                     .orElseGet(() -> AtlasMarker.removeCounty(root)));
     }
 
@@ -845,7 +853,7 @@ public final class ContinentMapService {
                 infrastructureReading.ifPresent(infrastructure -> {
                     if (!level.getDataStorage().computeIfAbsent(AtlasInfrastructure.type(id, atlas.geographySuffix)).record(infrastructure))
                         return;
-                    AtlasNameRules names = AtlasNaming.get(level).rules();
+                    SectNameRules names = SectNaming.get(level).rules();
                     infrastructure.marker(names, atlas.seed, level.dimension().identifier()).ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
                     infrastructure.villageMarker(names, atlas.seed, level.dimension().identifier()).ifPresent(mark -> atlas.broadcast(level, id, new AtlasMarksS2CPayload(id, List.of(mark))));
                     sendRoads(id, infrastructure.roads(), packet -> atlas.broadcast(level, id, packet));

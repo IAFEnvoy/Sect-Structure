@@ -1,13 +1,13 @@
 package com.iafenvoy.mxt.sect.item;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.SectMapDrawing;
 import com.iafenvoy.mxt.sect.atlas.model.SectMapChart;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.network.payload.SectMapS2CPayload;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectMapSurvey;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,7 +35,7 @@ public final class SectMapItem extends Item {
 
     @Override
     public @NonNull Component getName(@NonNull ItemStack stack) {
-        AtlasName name = stack.get(SectDataComponents.ATLAS_NAME);
+        LocalizedName name = stack.get(SectDataComponents.ATLAS_NAME);
         return name == null ? super.getName(stack) : Component.translatable("sect_map.sect.named", name.displayName());
     }
 
@@ -61,7 +61,7 @@ public final class SectMapItem extends Item {
             stack.set(SectDataComponents.SECT_MAP_CHART.get(), drawn);
             if (survey.id() != null) {
                 ChunkPos root = survey.id().startChunk();
-                stack.set(SectDataComponents.ATLAS_NAME, AtlasNaming.get(level).rules().sect(level.getSeed(), level.dimension().identifier(), survey.id().structure(), root.x(), root.z()));
+                stack.set(SectDataComponents.ATLAS_NAME, SectNaming.get(level).rules().sect(level.getSeed(), level.dimension().identifier(), survey.id().structure(), root.x(), root.z()));
             }
             open(player, drawn, stack);
         }, level.getServer()).whenCompleteAsync((ignored, error) -> {

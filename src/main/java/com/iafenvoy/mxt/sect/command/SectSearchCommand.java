@@ -3,12 +3,12 @@ package com.iafenvoy.mxt.sect.command;
 import com.iafenvoy.mxt.sect.Sect;
 import com.iafenvoy.mxt.sect.api.SectApi;
 import com.iafenvoy.mxt.sect.api.SectInfo;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNaming;
+import com.iafenvoy.mxt.sect.naming.SectNaming;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
@@ -52,7 +52,7 @@ public final class SectSearchCommand {
         ServerLevel level = source.getLevel();
         Vec3 origin = source.getPosition();
         BlockPos position = BlockPos.containing(origin);
-        AtlasNaming naming = AtlasNaming.get(level);
+        SectNaming naming = SectNaming.get(level);
         CultivationRealmPlan plan = CultivationRealmTerrain.plan(level);
         Stream<Match> matches = plan.nearbySites(position.getX(), position.getZ()).stream().map(site -> new Match(naming.continent(level.getSeed(), level.dimension().identifier(), ContinentId.of(site, level.dimension()), plan), (int) site.centerX(), (int) site.centerZ(), false, origin));
         return report(source, query, matches);
@@ -83,7 +83,7 @@ public final class SectSearchCommand {
 
     private static int report(CommandSourceStack source, String query, Stream<Match> matches) {
         ServerPlayer player = source.getPlayer();
-        String language = player == null ? AtlasName.DEFAULT_LANGUAGE : player.clientInformation().language();
+        String language = player == null ? LocalizedName.DEFAULT_LANGUAGE : player.clientInformation().language();
         List<Match> results = matches.filter(match -> match.name.translations().values().stream().anyMatch(name -> normalize(name).contains(query)))
                 .sorted().limit(RESULT_LIMIT).toList();
         if (results.isEmpty()) source.sendFailure(text("not_found", query));
@@ -117,8 +117,9 @@ public final class SectSearchCommand {
         return Component.translatable("commands.sect.search." + key, args);
     }
 
-    private record Match(AtlasName name, int x, int z, boolean planned, double distance) implements Comparable<Match> {
-        Match(AtlasName name, int x, int z, boolean planned, Vec3 origin) {
+    private record Match(LocalizedName name, int x, int z, boolean planned,
+                         double distance) implements Comparable<Match> {
+        Match(LocalizedName name, int x, int z, boolean planned, Vec3 origin) {
             this(name, x, z, planned, Math.hypot(x - origin.x, z - origin.z));
         }
 

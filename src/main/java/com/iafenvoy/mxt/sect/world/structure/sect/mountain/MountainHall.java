@@ -1,11 +1,12 @@
 package com.iafenvoy.mxt.sect.world.structure.sect.mountain;
 
 import com.iafenvoy.mxt.sect.atlas.model.SectMapMarker.Kind;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasNameRules.Name;
-import com.iafenvoy.mxt.sect.atlas.naming.AtlasTranslations;
+import com.iafenvoy.mxt.sect.naming.SectNameRules;
 import com.iafenvoy.mxt.sect.registry.SectStructurePieceTypes;
 import com.iafenvoy.mxt.sect.world.structure.StructureSnow;
 import com.iafenvoy.mxt.sect.world.structure.sect.data.SectTemplates;
+import com.iafenvoy.saturn.data.naming.NameTranslations;
+import com.iafenvoy.saturn.data.naming.Naming.Name;
 import com.voxelutopia.ultramarine.world.block.RoofTiles;
 import com.voxelutopia.ultramarine.world.block.SnowRoofRidge;
 import net.minecraft.core.BlockPos;
@@ -52,7 +53,7 @@ public final class MountainHall extends TemplateStructurePiece {
 
     public MountainHall(StructureTemplateManager templates, CompoundTag tag) {
         super(SectStructurePieceTypes.MOUNTAIN_HALL.get(), tag, templates, _ -> settings(Rotation.valueOf(tag.getStringOr("Rot", "NONE"))));
-        this.peakTerms = tag.read("peak_terms", Name.CODEC).orElse(null);
+        this.peakTerms = tag.read("peak_terms", SectNameRules.SAVED_NAME).orElse(null);
         this.savedName = tag.getStringOr("peak_name", "");
         this.peakSchool = tag.read("peak_school", Identifier.CODEC).orElse(null);
         this.pregraded = tag.getBooleanOr("pregraded", false);
@@ -66,7 +67,7 @@ public final class MountainHall extends TemplateStructurePiece {
     @Override
     protected void addAdditionalSaveData(@NonNull StructurePieceSerializationContext context, @NonNull CompoundTag tag) {
         super.addAdditionalSaveData(context, tag);
-        if (this.peakTerms != null) tag.store("peak_terms", Name.CODEC, this.peakTerms);
+        if (this.peakTerms != null) tag.store("peak_terms", SectNameRules.SAVED_NAME, this.peakTerms);
         if (this.peakSchool != null) tag.store("peak_school", Identifier.CODEC, this.peakSchool);
         String name = this.peakName(context.resourceManager());
         if (!name.isEmpty()) tag.putString("peak_name", name);
@@ -151,7 +152,7 @@ public final class MountainHall extends TemplateStructurePiece {
 
     private String peakName(ResourceManager resources) {
         if (!this.savedName.isEmpty() || this.peakTerms == null) return this.savedName;
-        return AtlasTranslations.signText(resources, this.peakTerms);
+        return NameTranslations.read(resources).render(this.peakTerms, "zh_cn");
     }
 
     public @NonNull Component label(ResourceManager resources) {

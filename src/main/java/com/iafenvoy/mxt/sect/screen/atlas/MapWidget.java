@@ -1,7 +1,6 @@
 package com.iafenvoy.mxt.sect.screen.atlas;
 
 import com.iafenvoy.mxt.sect.Sect;
-import com.iafenvoy.mxt.sect.atlas.AtlasName;
 import com.iafenvoy.mxt.sect.atlas.ContinentId;
 import com.iafenvoy.mxt.sect.atlas.model.*;
 import com.iafenvoy.mxt.sect.atlas.storage.AtlasBiomeSurvey;
@@ -9,6 +8,7 @@ import com.iafenvoy.mxt.sect.config.AtlasDisplaySettings.Element;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
 import com.iafenvoy.mxt.sect.world.dimension.geography.ContinentCartography;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads.Edge;
+import com.iafenvoy.saturn.data.naming.LocalizedName;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectAVLTreeMap;
@@ -461,7 +461,7 @@ final class MapWidget {
         return this.pixels[2 * (pz * ContinentCartography.WIDTH + px)];
     }
 
-    private @Nullable AtlasName domainName(int owner) {
+    private @Nullable LocalizedName domainName(int owner) {
         int index = owner - ContinentCartography.FIRST_DOMAIN;
         return index >= 0 && index < this.sheet.domains().size() ? this.sheet.domains().get(index) : null;
     }
@@ -679,7 +679,7 @@ final class MapWidget {
         int px = this.pixel(x, this.sheet.centerX()), pz = this.pixel(z, this.sheet.centerZ());
         int at = 2 * (pz * ContinentCartography.WIDTH + px);
         int owner = this.pixels[at];
-        AtlasName domain = this.domainName(owner);
+        LocalizedName domain = this.domainName(owner);
         Component name = null;
         if (domain == null) {
             name = tr(switch (owner) {
