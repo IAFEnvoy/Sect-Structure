@@ -2606,6 +2606,27 @@ public final class MountainPhaseGameTests {
                 new MountainPeaks.Coarse(List.of(a.pos(), b.pos()), points.size() - 1)), points, points.size() - 1);
     }
 
+    private static void checkPlacedOverpass(GameTestHelper helper, List<MountainWorks.Run> runs, BlockPos origin) {
+        ServerLevel level = helper.getLevel();
+        BlockPos anchor = helper.absolutePos(new BlockPos(4, 20, 4));
+        List<MountainWorks.Run> local = runs.stream().filter(r -> Math.abs(r.x() - origin.getX()) <= 3 && Math.abs(r.z() - origin.getZ()) <= 3)
+                .map(r -> new MountainWorks.Run(anchor.getX() + r.x() - origin.getX(), anchor.getZ() + r.z() - origin.getZ(), anchor.getY() + r.low() - origin.getY(), anchor.getY() + r.high() - origin.getY(), r.material(), r.state())).toList();
+        CompoundTag tag = new MountainWorksPiece(local).createTag(StructurePieceSerializationContext.fromLevel(level));
+        tag.putBoolean("road", true);
+        MountainWorksPiece piece = new MountainWorksPiece(tag);
+        BoundingBox bounds = BoundingBox.fromCorners(anchor.offset(-3, 0, -3), anchor.offset(3, 7, 3));
+        piece.postProcess(level, level.structureManager(), level.getChunkSource().getGenerator(), level.getRandom(), bounds, ChunkPos.containing(anchor), anchor);
+        for (int x = -3; x <= 3; x++)
+            for (int z = -3; z <= 3; z++) {
+                BlockPos bottom = anchor.offset(x, 0, z);
+                helper.assertTrue(!level.isEmptyBlock(bottom) && !level.isEmptyBlock(bottom.above(4)), "Clipped bridge at " + bottom);
+                helper.assertTrue(level.isEmptyBlock(bottom.above()) == (Math.abs(z) < 3)
+                                && level.isEmptyBlock(bottom.above(2)) && level.isEmptyBlock(bottom.above(3))
+                                && level.isEmptyBlock(bottom.above(5)) == (Math.abs(x) < 3),
+                        "Missing guard or blocked crossing at " + bottom);
+            }
+    }
+
     private static void cliffRoads(GameTestHelper helper, TerrainView view, MountainRoadMaterials palette) {
         LongSet reserved = new LongOpenHashSet();
         CliffFixture fixture = cliffWalkFixture(view);
@@ -2659,6 +2680,30 @@ public final class MountainPhaseGameTests {
         assertMaterial(helper, span, outer.relative(lowSide).atY(deck + 1), MountainWorks.Material.RAIL);
         assertMaterial(helper, span, inner.atY(deck + 1), MountainWorks.Material.AIR);
         assertMaterial(helper, span, inner.relative(lowSide.getOpposite()).atY(deck + 1), MountainWorks.Material.RAIL);
+
+        // Independent roads can both become bridges after the terrain pass.
+        // Cross at an off-centre pier station and check both construction orders.
+        for (int gap : new int[]{4, 9}) {
+            MountainRoutes.Route lower = section(center.getX(), center.getZ(), deck, true, grade, MountainRoutes.Layer.BRIDGE);
+            MountainRoutes.Route upper = section(center.getX() + 1, center.getZ() + 3, deck + gap, false, grade, MountainRoutes.Layer.BRIDGE);
+            for (List<MountainRoutes.Route> pair : List.of(List.of(lower, upper), List.of(upper, lower))) {
+                List<MountainWorks.Run> crossing = MountainRoadworks.paving(view, pair, palette, reserved, 100_000);
+                BlockPos origin = center.atY(deck).east();
+                if (gap == 4 && pair.getFirst() == upper) checkPlacedOverpass(helper, crossing, origin);
+                for (int x = -3; x <= 3; x++)
+                    for (int z = -3; z <= 3; z++) {
+                        BlockPos bottom = origin.offset(x, 0, z);
+                        for (int layer = 0; layer <= 1; layer++) {
+                            BlockPos tread = bottom.above(layer * gap);
+                            assertMaterial(helper, crossing, tread, MountainWorks.Material.DECK);
+                            if (Math.abs(layer == 0 ? z : x) == 3)
+                                assertMaterial(helper, crossing, tread.above(), MountainWorks.Material.RAIL);
+                            else for (int dy = 1; dy <= 3; dy++)
+                                assertMaterial(helper, crossing, tread.above(dy), MountainWorks.Material.AIR);
+                        }
+                    }
+            }
+        }
 
         List<BlockPos> landing = IntStream.rangeClosed(-6, 6).mapToObj(i -> {
             BlockPos p = center.east(i);

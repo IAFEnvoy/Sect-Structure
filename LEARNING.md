@@ -566,3 +566,7 @@ D8 水系用种子 `41777` 可同时复查干支流划界、贴岸高度和瀑�
 26.1.2.130 的 DedicatedServer 与 IntegratedServer 都在 `loadLevel()` 之后调用 `handleServerStarting`；主世界 `LevelEvent.Load` 早于 `setInitialSpawn`。`ServerStartingEvent` 不能保证首次出生区外观。不要在生成线程或 `LevelEvent.Load` 阻塞等舆图 future。
 
 运行 `./gradlew.bat runGameTestServer -PsiteTests -PgameTests=sect:site_appearance -Pneo_version=26.1.2.130`。实测种子 `-7495830396461031125`、根区块 `(-1212,432)` 的中型候选会回退到小型。比较正常和废弃起点时只剔除 `sect:ruin`，其余 NBT 应一致。正式 `sect:sect/halls/hall_1` 模板局部 Y=3、X=8..23、Z=8..15 是连续石砖面，可跨区块正反顺序放置并比对。`StructureTemplate.fillFromWorld` 的 ignoreBlocks 须传 `List.of()` 而不是 null。
+
+### 山地道路上下交叉缺口
+
+两条路线整形后都可能成为桥，不能用相同的施工类型判定同层。用 `sect:mountain_phase_6` 的双桥夹具复查：旧逻辑在 (-234,214,-11) 缺失 DECK。按实际标高保留踏面，先预留各层桥肩再裁剪开挖和桥墩。检查高差 4、9 格及路线逆序，尤其是两条护栏投影相交的四角和上层桥墩正对下层栏杆的位置。高差 4 格还经过分件 NBT 存读和实际落块验证。用 `sect:mountain_campus_bamboo` 复查集市上方的桥肩。
