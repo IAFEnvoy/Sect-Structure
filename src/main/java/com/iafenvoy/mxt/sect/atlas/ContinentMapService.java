@@ -17,6 +17,7 @@ import com.iafenvoy.mxt.sect.network.payload.*;
 import com.iafenvoy.mxt.sect.network.payload.AtlasRoadPreviewsS2CPayload.RoadPreview;
 import com.iafenvoy.mxt.sect.registry.SectDataComponents;
 import com.iafenvoy.mxt.sect.registry.SectItems;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmBiomeSource;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.WorldgenPriority;
@@ -151,7 +152,7 @@ public final class ContinentMapService {
         this.seedSuffix = generator.salt() != 0 && !fixedSeed ? effectiveSeedSuffix : "";
         String geographySuffix = plan.atlasCacheSuffix() + (fixedSeed ? effectiveSeedSuffix : this.seedSuffix);
         this.geographySuffix = geographySuffix;
-        Registry<StructureSet> sets = level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET);
+        Registry<StructureSet> sets = level.registryAccess().lookupOrThrow(SectResourceKeys.REALM_STRUCTURE_SET);
         RegistryOps<JsonElement> registryOps = level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
         StringBuilder rules = new StringBuilder().append(generator.countyRoadMaxDistance()).append('/')
                 .append(generator.countyRoadCandidateLimit()).append('/').append(generator.countyBridgeMaxLength())
@@ -159,7 +160,7 @@ public final class ContinentMapService {
         if (!generator.countyRoadForks().equals(ForkSettings.DEFAULT))
             rules.append('/').append(generator.countyRoadForks());
         for (String layout : List.of("county", "small", "medium", "large", "large_district", "enormous", "enormous_district"))
-            sets.get(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id(layout))).flatMap(set -> StructureSet.DIRECT_CODEC.encodeStart(registryOps, set.value()).result()).ifPresent(json -> rules.append('/').append(json));
+            sets.get(ResourceKey.create(SectResourceKeys.REALM_STRUCTURE_SET, Sect.id(layout))).flatMap(set -> StructureSet.DIRECT_CODEC.encodeStart(registryOps, set.value()).result()).ifPresent(json -> rules.append('/').append(json));
         this.settlementSuffix = geographySuffix + "_" + Hashing.sha256().hashString(rules, StandardCharsets.UTF_8).toString().substring(0, 16);
         this.queryPlan = plan.independentSurvey();
         this.priority = generator.priority();
@@ -580,8 +581,7 @@ public final class ContinentMapService {
         }
         result.infrastructure.counties().forEach((root, position) -> {
             if (!recorded.contains(root) && (roadSurvey == null || !roadSurvey.rejected(root)) && (planned == null || !planned.rejectedCounty(root)))
-                entries.add(AtlasMarker.county(position, root, names.county(this.seed, id.dimension().identifier(), ChunkPos.unpack(root)),
-                        true, Optional.empty()));
+                entries.add(AtlasMarker.county(position, root, names.county(this.seed, id.dimension().identifier(), ChunkPos.unpack(root)), true, Optional.empty()));
         });
         for (int i = 0; i < entries.size(); i += 256)
             PacketDistributor.sendToPlayer(p, new AtlasMarksS2CPayload(id, entries.subList(i, Math.min(i + 256, entries.size()))));

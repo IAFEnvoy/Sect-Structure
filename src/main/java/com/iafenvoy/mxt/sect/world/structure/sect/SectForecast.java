@@ -10,7 +10,6 @@ import com.iafenvoy.mxt.sect.world.structure.placement.SectClusters;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraces;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -39,8 +38,8 @@ public final class SectForecast {
     private final SectDomainSects domainSects;
     private final PlanningCache<CultivationRealmPlan.Site, SectClusters> clusters = new PlanningCache<>(16);
 
-    public static Predicate<BoundingBox> districtClearance(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, CultivationRealmPlan geography) {
-        SectPlacementLinks links = SectPlacementLinks.get(registries, state.randomState());
+    public static Predicate<BoundingBox> districtClearance(ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, CultivationRealmPlan geography) {
+        SectPlacementLinks links = SectPlacementLinks.get(state);
         long seed = state.getLevelSeed();
         return reserved -> {
             for (SectPlacementLinks.Link link : links.all()) {
@@ -59,10 +58,10 @@ public final class SectForecast {
         };
     }
 
-    public SectForecast(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes) {
+    public SectForecast(ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes) {
         this.state = state;
         this.biomes = biomes;
-        this.domainSects = SectPlacementLinks.get(registries, state.randomState()).domainSects;
+        this.domainSects = SectPlacementLinks.get(state).domainSects;
         Map<Identifier, Tier> tiers = new HashMap<>();
         for (Tier tier : Tier.values()) tiers.put(tier.structure(), tier);
         List<Grid> grids = new ArrayList<>();

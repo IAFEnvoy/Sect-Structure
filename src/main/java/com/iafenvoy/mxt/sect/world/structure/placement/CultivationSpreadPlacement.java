@@ -2,6 +2,7 @@ package com.iafenvoy.mxt.sect.world.structure.placement;
 
 import com.iafenvoy.mxt.sect.registry.SectStructurePlacementTypes;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.RealmStructureState;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.MapCodec;
@@ -43,6 +44,15 @@ public final class CultivationSpreadPlacement extends RandomSpreadStructurePlace
 
     public static boolean isCultivation(ChunkGeneratorStructureState state) {
         return state.randomState().sampler().continentalness() instanceof CultivationRealmTerrain;
+    }
+
+    public boolean isCandidate(ChunkGeneratorStructureState state, int x, int z) {
+        return super.isStructureChunk(state, x, z);
+    }
+
+    @Override
+    public boolean isStructureChunk(@NonNull ChunkGeneratorStructureState state, int x, int z) {
+        return this.isCandidate(state, x, z) && (!(state instanceof RealmStructureState realm) || realm.plannedCounty(this, x, z));
     }
 
     @Override

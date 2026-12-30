@@ -126,7 +126,7 @@ public final class CountyRoads {
     }
 
     public static Preview preview(CultivationRealmChunkGenerator generator, RegistryAccess registries, ChunkGeneratorStructureState state, LevelHeightAccessor height, StructureTemplateManager templates, CultivationRealmPlan geography, CultivationRealmPlan.Site site) {
-        CountySiting sites = new CountySiting(registries, state, generator.getBiomeSource(), new SectForecast(registries, state, generator.getBiomeSource()), geography);
+        CountySiting sites = new CountySiting(state, generator.getBiomeSource(), new SectForecast(state, generator.getBiomeSource()), geography);
         Preview rough = roadForecast(generator, registries, sites, site);
         return atGates(generator, registries, state, height, templates, sites, site, rough);
     }
@@ -258,7 +258,7 @@ public final class CountyRoads {
         if (!WorldgenPriority.surveying()) return generator.settlements(registries, state).countySites();
         // Do not let the atlas initialize the world's memoized hydrology or county siting.
         CultivationRealmPlan survey = CultivationRealmTerrain.plan(state.randomState().sampler()).independentSurvey();
-        return new CountySiting(registries, state, generator.getBiomeSource(), new SectForecast(registries, state, generator.getBiomeSource()), survey);
+        return new CountySiting(state, generator.getBiomeSource(), new SectForecast(state, generator.getBiomeSource()), survey);
     }
 
     static Preview roadForecast(CultivationRealmChunkGenerator generator, RegistryAccess registries, CountySiting sites, CultivationRealmPlan.Site site) {

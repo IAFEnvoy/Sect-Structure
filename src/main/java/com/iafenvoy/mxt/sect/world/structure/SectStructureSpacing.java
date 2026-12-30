@@ -4,8 +4,10 @@ import com.google.common.base.Suppliers;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.Sect;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.RealmStructureState;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
@@ -43,7 +45,7 @@ import java.util.function.Supplier;
 public final class SectStructureSpacing {
     private static final int VILLAGE_BUFFER = 48;
     public static final int COUNTY_SECT_BUFFER = 192;
-    private static final List<ResourceKey<StructureSet>> LOCAL_SECTS = List.of(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("small")), ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("medium")));
+    private static final List<ResourceKey<StructureSet>> LOCAL_SECTS = List.of(ResourceKey.create(SectResourceKeys.REALM_STRUCTURE_SET, Sect.id("small")), ResourceKey.create(SectResourceKeys.REALM_STRUCTURE_SET, Sect.id("medium")));
     private static final int JIGSAW_REACH = 8 * 16, ROAD_STRUCTURE_BUFFER = 4;
     private static final Cache<FootprintKey, List<BoundingBox>> FOOTPRINTS = CacheBuilder.newBuilder().maximumSize(2_048).expireAfterAccess(Duration.ofMinutes(5)).build();
     private static final Cache<FootprintKey, List<BoundingBox>> ROAD_FOOTPRINTS = CacheBuilder.newBuilder().maximumSize(16_384).expireAfterAccess(Duration.ofMinutes(5)).build();
@@ -73,7 +75,7 @@ public final class SectStructureSpacing {
         SectStructureSpacing spacing = new SectStructureSpacing(context);
         List<BoundingBox> occupied = new ArrayList<>();
         BoundingBox search = area.inflatedBy(ROAD_STRUCTURE_BUFFER, 0, ROAD_STRUCTURE_BUFFER);
-        for (Holder<StructureSet> set : state.possibleStructureSets()) {
+        for (Holder<StructureSet> set : RealmStructureState.generationSets(state)) {
             boolean village = set.is(BuiltinStructureSets.VILLAGES);
             if (set.value().structures().stream().allMatch(entry -> entry.structure().value() instanceof CityStructure || entry.structure().value() instanceof LargeSectStructure))
                 continue;
@@ -184,7 +186,7 @@ public final class SectStructureSpacing {
     }
 
     private boolean forEachNear(BoundingBox area, ResourceKey<StructureSet> key, ChunkPos ignored, BiPredicate<Holder<StructureSet>, ChunkPos> matches) {
-        Holder<StructureSet> set = this.sets.get(key).orElse(null);
+        Holder<StructureSet> set = this.context.registryAccess().get(key).orElse(null);
         if (set == null || !(set.value().placement() instanceof RandomSpreadStructurePlacement placement)) return false;
         BoundingBox search = area.inflatedBy(JIGSAW_REACH, 0, JIGSAW_REACH);
         int cellSize = placement.spacing() * 16;
@@ -218,7 +220,7 @@ public final class SectStructureSpacing {
         }
         if (outpost) {
             ChunkGeneratorStructureState state = this.placementState.get();
-            if (!state.possibleStructureSets().contains(set) || !placement.applyInteractionsWithOtherStructures(state, chunk.x(), chunk.z()))
+            if (!RealmStructureState.generationSets(state).contains(set) || !placement.applyInteractionsWithOtherStructures(state, chunk.x(), chunk.z()))
                 return List.of();
         }
         List<BoundingBox> bounds = new ArrayList<>();

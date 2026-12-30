@@ -9,7 +9,6 @@
     "feature.SnowAndFreezeFeatureMixin",
     "feature.SpringFeatureMixin",
     "feature.TreeFeatureMixin",
-    "ChunkGeneratorStructureStateMixin",
     "ServerLevelMixin",
     "WorldGenRegionMixin",
     "JigsawPlacementMixin",

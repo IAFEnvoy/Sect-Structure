@@ -6,6 +6,7 @@ import com.google.common.cache.CacheBuilder;
 import com.iafenvoy.mxt.sect.api.SectInfo;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmChunkGenerator;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.RealmStructureState;
 import com.iafenvoy.mxt.sect.world.site.SiteSnapshots;
 import com.iafenvoy.mxt.sect.world.structure.county.CityStructure;
 import com.iafenvoy.mxt.sect.world.structure.county.CountySiting;
@@ -51,10 +52,10 @@ public final class CultivationSettlements {
         this.generator = generator;
         this.registries = registries;
         this.state = state;
-        this.sets = state.possibleStructureSets().stream().filter(CultivationSettlements::managed).sorted(Comparator.comparingInt(CultivationSettlements::priority)).toList();
+        this.sets = RealmStructureState.generationSets(state).stream().filter(CultivationSettlements::managed).sorted(Comparator.comparingInt(CultivationSettlements::priority)).toList();
         this.counties = this.sets.stream().filter(set -> priority(set) == 2).toList();
-        this.forecast = new SectForecast(registries, state, generator.getBiomeSource());
-        this.countySites = new CountySiting(registries, state, generator.getBiomeSource(), this.forecast);
+        this.forecast = state instanceof RealmStructureState realm ? realm.forecast() : new SectForecast(state, generator.getBiomeSource());
+        this.countySites = state instanceof RealmStructureState realm ? realm.counties() : new CountySiting(state, generator.getBiomeSource(), this.forecast);
         this.locate = new CultivationLocate(this, state);
     }
 

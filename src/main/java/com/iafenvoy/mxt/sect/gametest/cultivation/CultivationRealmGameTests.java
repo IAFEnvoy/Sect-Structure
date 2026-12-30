@@ -1517,7 +1517,7 @@ public final class CultivationRealmGameTests {
         CultivationRealmPlan.Site continent = plan.site(0, 0);
         SectForecast survey = generator.sectForecast(registries, state);
         List<SectForecast.Candidate> candidates = survey.survey(plan.independentSurvey(), continent);
-        helper.assertTrue(candidates.equals(new SectForecast(registries, state, generator.getBiomeSource())
+        helper.assertTrue(candidates.equals(new SectForecast(state, generator.getBiomeSource())
                 .survey(plan.independentSurvey(), continent)), "Forecast changed with fresh caches");
         List<SectClusters.Cluster> clusters = survey.clusters(plan, continent).clusters();
         helper.assertTrue(plan.sectClusterMaxSize() == 4 && clusters.stream().allMatch(cluster -> cluster.members().size() <= 4)
@@ -1687,10 +1687,12 @@ public final class CultivationRealmGameTests {
                 vanillaRandom, seed, overworld.getBiomeSource(), sets.listElements().map(holder -> holder));
         for (String id : List.of("small", "medium", "large", "large_district", "enormous", "enormous_district", "county")) {
             Holder<Structure> structure = structures.getOrThrow(ResourceKey.create(Registries.STRUCTURE, Sect.id(id)));
-            Holder<StructureSet> set = sets.getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id(id)));
-            helper.assertTrue(cultivation.possibleStructureSets().contains(set)
-                            && !cultivation.getPlacementsForStructure(structure).isEmpty(),
-                    "Missing natural placement or locate entry in the Cultivation Realm for " + id);
+            Holder<StructureSet> set = registries.getOrThrow(ResourceKey.create(SectResourceKeys.REALM_STRUCTURE_SET, Sect.id(id)));
+            boolean district = id.endsWith("_district");
+            helper.assertTrue(RealmStructureState.generationSets(cultivation).contains(set)
+                            && cultivation.possibleStructureSets().contains(set) != district
+                            && cultivation.getPlacementsForStructure(structure).isEmpty() == district,
+                    "Incorrect generation or public structure index for " + id);
             helper.assertTrue(!normal.possibleStructureSets().contains(set) && normal.getPlacementsForStructure(structure).isEmpty()
                             && !flat.possibleStructureSets().contains(set) && flat.getPlacementsForStructure(structure).isEmpty(),
                     "Unexpected natural placement or locate entry outside the Cultivation Realm for " + id);
@@ -1722,13 +1724,13 @@ public final class CultivationRealmGameTests {
         // The primary now succeeds here. Exercise the rejected-primary fallback directly.
         SectForecast forecast = generator.sectForecast(registries, state);
         // Simulate a rejected primary: retain the forecast, but not the successful campus reservation.
-        MappedRegistry<StructureSet> sets = new MappedRegistry<>(Registries.STRUCTURE_SET, Lifecycle.stable());
-        registries.lookupOrThrow(Registries.STRUCTURE_SET).listElements()
+        MappedRegistry<StructureSet> sets = new MappedRegistry<>(SectResourceKeys.REALM_STRUCTURE_SET, Lifecycle.stable());
+        registries.lookupOrThrow(SectResourceKeys.REALM_STRUCTURE_SET).listElements()
                 .filter(holder -> !holder.key().identifier().equals(predicted.structure()))
                 .forEach(holder -> sets.register(holder.key(), holder.value(), RegistrationInfo.BUILT_IN));
-        RegistryAccess.RegistryEntry<StructureSet> replacement = new RegistryAccess.RegistryEntry<>(Registries.STRUCTURE_SET, sets.freeze());
+        RegistryAccess.RegistryEntry<StructureSet> replacement = new RegistryAccess.RegistryEntry<>(SectResourceKeys.REALM_STRUCTURE_SET, sets.freeze());
         RegistryAccess.ImmutableRegistryAccess isolated = new RegistryAccess.ImmutableRegistryAccess(registries.registries()
-                .map(entry -> entry.key().equals(Registries.STRUCTURE_SET) ? replacement : entry));
+                .map(entry -> entry.key().equals(SectResourceKeys.REALM_STRUCTURE_SET) ? replacement : entry));
         CultivationSettlements.Choice retreat = SectRetreats.plan(generator, isolated, state, root, height, level.getStructureManager(), forecast).orElseThrow();
         StructureStart start = new StructureStart(retreat.structure(), root, 0, retreat.pieces());
         helper.assertTrue(start.isValid(), "The rejected highland seed must place its small sect");
@@ -2025,7 +2027,7 @@ public final class CultivationRealmGameTests {
                             && filter.getPositions(vanilla, placementRandom, BlockPos.ZERO).findAny().isEmpty(),
                     "Cultivation decoration must stop at the placement filter in a vanilla generator");
         }
-        List<Holder<StructureSet>> sets = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, 41777).possibleStructureSets();
+        List<Holder<StructureSet>> sets = RealmStructureState.generationSets(generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, 41777));
         for (String name : new String[]{"small", "medium", "large", "large_district", "enormous", "enormous_district"})
             helper.assertTrue(sets.stream().anyMatch(s -> s.unwrapKey().orElseThrow().identifier().equals(Sect.id(name))), "Missing sect structure set " + name);
         checkSiting(helper, generator, random, plan);
@@ -2153,7 +2155,7 @@ public final class CultivationRealmGameTests {
         }
         Registry<StructureSet> sets = registries.lookupOrThrow(Registries.STRUCTURE_SET);
         ChunkGeneratorStructureState state = generator.createState(sets, random, 41777);
-        StructurePlacement placement = sets.getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("large"))).value().placement();
+        StructurePlacement placement = registries.getOrThrow(ResourceKey.create(SectResourceKeys.REALM_STRUCTURE_SET, Sect.id("large"))).value().placement();
         helper.assertTrue(placement.isStructureChunk(state, 405, -177) && !placement.isStructureChunk(state, 406, -177),
                 "Cultivation generation must use the same jittered root grid as the survey");
     }
@@ -2184,8 +2186,7 @@ public final class CultivationRealmGameTests {
 
     private static void checkSectCapacity(GameTestHelper helper, CultivationRealmPlan plan, CultivationRealmPlan.Site continent) {
         RegistryAccess registry = helper.getLevel().registryAccess();
-        StructureSet set = registry.lookupOrThrow(Registries.STRUCTURE_SET)
-                .getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Sect.id("small"))).value();
+        StructureSet set = registry.getOrThrow(ResourceKey.create(SectResourceKeys.REALM_STRUCTURE_SET, Sect.id("small"))).value();
         RandomSpreadStructurePlacement spread = (RandomSpreadStructurePlacement) set.placement();
         HolderSet<Biome> allowed = set.structures().getFirst().structure().value().biomes();
         Registry<Biome> biomes = registry.lookupOrThrow(Registries.BIOME);

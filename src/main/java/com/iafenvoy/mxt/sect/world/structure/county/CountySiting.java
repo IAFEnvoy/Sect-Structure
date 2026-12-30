@@ -13,7 +13,6 @@ import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
@@ -56,15 +55,15 @@ public final class CountySiting {
     private final PlanningCache<Key, Optional<BlockPos>> sites = new PlanningCache<>(4096);
     private final PlanningCache<SurveyKey, CountyBelts> surveys = new PlanningCache<>(12);
 
-    public CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects) {
-        this(registries, state, biomes, sects, CultivationRealmTerrain.plan(state.randomState().sampler()));
+    public CountySiting(ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects) {
+        this(state, biomes, sects, CultivationRealmTerrain.plan(state.randomState().sampler()));
     }
 
-    CountySiting(RegistryAccess registries, ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects, CultivationRealmPlan geography) {
+    CountySiting(ChunkGeneratorStructureState state, CultivationRealmBiomeSource biomes, SectForecast sects, CultivationRealmPlan geography) {
         this.state = state;
         this.biomes = biomes;
         this.geography = geography;
-        this.clearOfDistricts = SectForecast.districtClearance(registries, state, biomes, geography);
+        this.clearOfDistricts = SectForecast.districtClearance(state, biomes, geography);
         this.sects = sects;
         this.vanilla = state.possibleStructureSets().stream()
                 .filter(set -> set.is(BuiltinStructureSets.VILLAGES) || set.is(BuiltinStructureSets.PILLAGER_OUTPOSTS))
@@ -84,9 +83,16 @@ public final class CountySiting {
         return this.sites.computeIfAbsent(new Key(county, root), ignored -> this.select(county, root));
     }
 
+    // Survey the raw grid, never the public placement query which itself consults this survey.
+    private static boolean isCandidate(StructurePlacement placement, ChunkGeneratorStructureState state, ChunkPos root) {
+        return placement instanceof CultivationSpreadPlacement spread
+                ? spread.isCandidate(state, root.x(), root.z())
+                : placement.isStructureChunk(state, root.x(), root.z());
+    }
+
     public Optional<BlockPos> plannedAt(Holder<Structure> county, ChunkPos root) {
         for (StructurePlacement placement : this.state.getPlacementsForStructure(county)) {
-            if (!placement.isStructureChunk(this.state, root.x(), root.z())) continue;
+            if (!isCandidate(placement, this.state, root)) continue;
             if (!(placement instanceof RandomSpreadStructurePlacement spread)) return this.at(county.value(), root);
             CultivationRealmPlan.Site site = this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ());
             if (site == null) return Optional.empty();
@@ -143,7 +149,7 @@ public final class CountySiting {
                         gridZ += Math.floorMod((int) (order >>> 32), Math.min(cellStride, maxZ - z + 1));
                     }
                     ChunkPos root = placement.getPotentialStructureChunk(seed, gridX * spacing, gridZ * spacing);
-                    if (!placement.isStructureChunk(this.state, root.x(), root.z()) || !site.equals(this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ())))
+                    if (!isCandidate(placement, this.state, root) || !site.equals(this.geography.siteAt(root.getMiddleBlockX(), root.getMiddleBlockZ())))
                         continue;
                     this.at(key.county(), root).ifPresent(position -> found.put(root.pack(), position));
                 }

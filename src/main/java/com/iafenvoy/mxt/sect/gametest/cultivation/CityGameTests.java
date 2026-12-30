@@ -25,6 +25,7 @@ import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadMerge;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoadPlans;
 import com.iafenvoy.mxt.sect.world.structure.county.CountyRoads;
 import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSiting;
+import com.iafenvoy.mxt.sect.world.structure.placement.CultivationSpreadPlacement;
 import com.iafenvoy.mxt.sect.world.structure.sect.SectForecast;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerraceEdge;
 import com.iafenvoy.mxt.sect.world.terrain.SectTerrain;
@@ -107,9 +108,27 @@ public final class CityGameTests {
         CountyRoads.Preview preview = CountyRoads.preview(generator, registries, state, height, level.getStructureManager(), geography.independentSurvey(), site);
         checkCountyRatio(helper, generator, registries, state, geography, site, preview);
         checkRoadRange(helper, registries, state, height, geography, site, generator, preview);
+        CultivationSpreadPlacement grid = (CultivationSpreadPlacement) placement;
+        boolean rejected = false;
+        for (int x = -200; x <= 200 && !rejected; x += 25) {
+            ChunkPos candidate = ((RandomSpreadStructurePlacement) placement).getPotentialStructureChunk(seed, x, 0);
+            if (grid.isCandidate(state, candidate.x(), candidate.z())
+                    && site.equals(geography.siteAt(candidate.getMiddleBlockX(), candidate.getMiddleBlockZ()))
+                    && !preview.counties().containsKey(candidate.pack())) {
+                helper.assertTrue(!placement.isStructureChunk(state, candidate.x(), candidate.z()), "Unplanned county leaked into SeedMap");
+                rejected = true;
+            }
+        }
+        helper.assertTrue(rejected, "Missing rejected county fixture");
+        helper.assertTrue(state == generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed),
+                "Repeated structure queries discarded the continent cache");
         ChunkPos root = new ChunkPos(-179, -77);
         ChunkPos destination = new ChunkPos(-87, -40);
         ChunkPos branch = new ChunkPos(-112, 95);
+        Structure.GenerationContext query = new Structure.GenerationContext(registries, generator, generator.getBiomeSource(),
+                random, level.getStructureManager(), seed, root, height, county.value().biomes()::contains);
+        helper.assertTrue(county.value().findValidGenerationPoint(query).isPresent(),
+                "A placed county must survive the vanilla generation point check");
         helper.assertTrue(placement.isStructureChunk(state, root.x(), root.z()), "Reference county is outside its placement grid");
         helper.assertFalse(placement.isStructureChunk(level.getChunkSource().getGeneratorState(), root.x(), root.z()),
                 "County placement must be limited to cultivation terrain");

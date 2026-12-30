@@ -8,7 +8,9 @@
 
 先在原有宗门候选中按泊松盘间距选簇中心，再在中心附近按种子挑选抖动后的候选。同簇通常有两到三座宗门。灵域生成器的 `sect_cluster_max_size` 默认 4，可填 1～16。大型和超大型仍先按界域分配，再计入所在簇的名额。大片宗门预留更大的内部空间。
 
-县城候选沿宗门簇外缘布置。同一簇优先在不同方向各选一个合适城址，尽量绕簇形成连续的县城带。默认间距由结构集的 30 区块基准和 2.5 的比例换算，候选的泊松盘最小间距为 22 区块。城址预选采样地坪和城门落脚处，避开村庄、前哨站及宗门内部。完整布局可重试拼图，常规门外坡道失败时使用整坡引道。荒漠和冰封界域沿用各自的结构保留率。[县城结构集](../src/main/resources/data/sect/worldgen/structure_set/county.json) · [共用选址](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountySiting.java)
+灵域专用结构集使用 `sect:structure_set` 注册表。覆盖默认配置的数据包需要把七个结构集 JSON 从 `data/sect/worldgen/structure_set/` 移到 `data/sect/sect/structure_set/`，文件名和字段不变。旧路径仍由原版加载，保留副本可能让灵域结构进入其他维度。
+
+县城候选沿宗门簇外缘布置。同一簇优先在不同方向各选一个合适城址，尽量绕簇形成连续的县城带。默认间距由结构集的 30 区块基准和 2.5 的比例换算，候选的泊松盘最小间距为 22 区块。城址预选采样地坪和城门落脚处，避开村庄、前哨站及宗门内部。完整布局可重试拼图，常规门外坡道失败时使用整坡引道。荒漠和冰封界域沿用各自的结构保留率。[县城结构集](../src/main/resources/data/sect/sect/structure_set/county.json) · [共用选址](../src/main/java/com/iafenvoy/mxt/sect/world/structure/county/CountySiting.java)
 
 县城同池抽取原型、双门驿城、四门街市或四门水市。四种底座共用 97×113 格占地与 24 个沿街地块，分别用城门、铺面和集市场景区分。每扇门接 12 格模板引道和 20 格地形坡道。灵域城墙外最多 64 格按距离把高坡过渡回原始山势，范围受结构起点的区块引用限制。低处填坡集中在近墙范围。削坡可穿过天然矿层和浅空洞，保留原表层材质，并避开水面、树林、建筑和道路。[县城模板池](../src/main/resources/data/sect/worldgen/template_pool/city/county.json) · [县城护坡](../src/main/java/com/iafenvoy/mxt/sect/world/terrain/SectTerraceEdge.java)
 

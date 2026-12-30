@@ -229,7 +229,7 @@ D8 水系用种子 `41777` 可同时复查干支流划界、贴岸高度和瀑�
 
 县城底座以 `sect:city_center` 定位，让地块接点向底座包围盒内连接，让城门接点向外连接引道。原版拼图对底座内部和外部分别做碰撞检查，因此一个底座可同时承载两类接点。检查朝向时，地块的 `sect:city_lot` 朝街道回接，底座与地块接缝相邻两排踏面保持同高。灵域种子 `41777` 的区块 `(432, -96)` 已用 `/place structure sect:county` 的放置入口实测，铺面 Y=75。从两端引道之间逐格检查了七格宽路面及上方四格净空。试放前加载完整结构占地的区块。[县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java)
 
-县城能手动放置却无法定位时，查 `worldgen/structure_set/county.json` 和目标维度的生成器状态。种子 `41777` 的灵域隔离新档从 `(0, 0)` 和 `(8048, -11440)` 分别定位到 `(-1392, -864)` 和 `(5120, -9152)`。两处都有自然生成的有效起点，各保存 30 个分件，城内的安山岩铺面也已落块。客户端右键打开舆图后收到「清阴县」和两端引道，重新进档时即使城址区块未加载，仍可从存档读取县名和道路。县城和主路分别用图例开关控制。[县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java) · [舆图收录](src/main/java/com/iafenvoy/mxt/sect/atlas/storage/AtlasInfrastructure.java)
+县城能手动放置却无法定位时，查 `data/sect/sect/structure_set/county.json` 和目标维度的生成器状态。种子 `41777` 的灵域隔离新档从 `(0, 0)` 和 `(8048, -11440)` 分别定位到 `(-1392, -864)` 和 `(5120, -9152)`。两处都有自然生成的有效起点，各保存 30 个分件，城内的安山岩铺面也已落块。客户端右键打开舆图后收到「清阴县」和两端引道，重新进档时即使城址区块未加载，仍可从存档读取县名和道路。县城和主路分别用图例开关控制。[县城回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java) · [舆图收录](src/main/java/com/iafenvoy/mxt/sect/atlas/storage/AtlasInfrastructure.java)
 
 最新试玩档种子 `-7495830396461031125` 的 5,625 个已保存灵域区块内，无县城起点，有一个完整小宗门和一座以中型宗门登记的旧单屋。旧版在原点附近抽测的 16 个县城候选全被拒绝。县城地坪和坡道调整后，同种子在县城区块 `(0, 36)` 生成有效县城与原版村路连接，抽查 16 个道路区块的 354 个踏面全部落块。用村庄街道模板实际占用的列做避让，同时保留村庄建筑包围盒，可解决街道空白区域挡住寻路的问题。默认配置在该种子原点附近 `[-128,160)` 区块方形样本内得到 10 个有效县城候选和 6 处有效宗门起点。原单屋对应的 `(19, 0)` 在同种子回退测试中放置了 17 个小宗门分件。[县城与道路回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CityGameTests.java) · [宗门回退回归](src/main/java/com/iafenvoy/mxt/sect/gametest/cultivation/CultivationRealmGameTests.java)
 
@@ -570,3 +570,9 @@ D8 水系用种子 `41777` 可同时复查干支流划界、贴岸高度和瀑�
 ### 山地道路上下交叉缺口
 
 两条路线整形后都可能成为桥，不能用相同的施工类型判定同层。用 `sect:mountain_phase_6` 的双桥夹具复查：旧逻辑在 (-234,214,-11) 缺失 DECK。按实际标高保留踏面，先预留各层桥肩再裁剪开挖和桥墩。检查高差 4、9 格及路线逆序，尤其是两条护栏投影相交的四角和上层桥墩正对下层栏杆的位置。高差 4 格还经过分件 NBT 存读和实际落块验证。用 `sect:mountain_campus_bamboo` 复查集市上方的桥肩。
+
+## Meridian 1.0.5 与灵域结构索引
+
+对 ChunkGeneratorStructureState 的全局注入会触发 Meridian 的结构预测警告。让灵域生成器合并原版结构集和 sect:structure_set，保留真实的 Structure.biomes()。清空群系会使 Seed Map 丢失有效县城。分区只在 RealmStructureState.generationSets 中参与生成，公开的 possibleStructureSets 和定位索引只保留入口。
+
+县城规划内部使用 isCandidate 读取未经规划的网格，公开的 isStructureChunk 再查询 plannedAt。两者不能互相递归。用种子 6937823846792037109 检查区块 (-179, -77) 和城心 (-2832, -1232)。测试存档须启用结构生成。用 cultivation_realm_structure_dimensions、city_county_natural_generation 和 cultivation_realm_mountain_districts 分别检查维度隔离、候选及坐标确认和分区落地。

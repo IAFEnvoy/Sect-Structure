@@ -1,5 +1,6 @@
 package com.iafenvoy.mxt.sect.world.dimension;
 
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.geography.CultivationRealmPlan;
 import com.iafenvoy.mxt.sect.world.structure.CultivationLocate;
 import com.iafenvoy.mxt.sect.world.structure.CultivationSettlements;
@@ -19,10 +20,8 @@ import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.HashCommon;
 import net.minecraft.SharedConstants;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
-import net.minecraft.core.HolderSet;
-import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.*;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
@@ -56,6 +55,7 @@ import java.util.function.Supplier;
 public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerator {
     public static final int DEFAULT_COUNTY_ROAD_MAX_DISTANCE = 2048, DEFAULT_COUNTY_ROAD_CANDIDATE_LIMIT = 3, DEFAULT_COUNTY_BRIDGE_MAX_LENGTH = 128;
     public static final MapCodec<CultivationRealmChunkGenerator> CODEC = RecordCodecBuilder.<CultivationRealmChunkGenerator>mapCodec(i -> i.group(
+            RegistryOps.retrieveRegistryLookup(SectResourceKeys.REALM_STRUCTURE_SET).forGetter(g -> g.realmSets),
             CultivationRealmBiomeSource.CODEC.forGetter(CultivationRealmChunkGenerator::getBiomeSource),
             NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(g -> g.noiseSettings),
             CultivationRealmSettings.CODEC.forGetter(g -> g.geography),
@@ -66,17 +66,21 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
             ForkSettings.CODEC.optionalFieldOf("county_road_forks", ForkSettings.DEFAULT).forGetter(CultivationRealmChunkGenerator::countyRoadForks)
     ).apply(i, CultivationRealmChunkGenerator::new)).validate(generator -> hasCultivationTerrain(generator.noiseSettings.value().noiseRouter().continents())
             ? DataResult.success(generator) : DataResult.error(() -> "Cultivation noise settings must use sect:cultivation_realm_terrain in noise_router.continents"));
+    private final HolderLookup.RegistryLookup<StructureSet> realmSets;
     private final Holder<NoiseGeneratorSettings> noiseSettings;
     private final CultivationRealmSettings geography;
     private final long salt;
     private final int countyRoadMaxDistance, countyRoadCandidateLimit, countyBridgeMaxLength;
     private final ForkSettings countyRoadForks;
     private final WorldgenPriority priority = new WorldgenPriority();
+    // Generation point checks can re-enter createState for each map marker. Reuse only identical inputs.
+    private volatile RealmStructureState structureState;
     private volatile Settlements settlements;
     private volatile VanillaStructureState vanillaStructureState;
 
-    private CultivationRealmChunkGenerator(CultivationRealmBiomeSource biomes, Holder<NoiseGeneratorSettings> settings, CultivationRealmSettings geography, long salt, int countyRoadMaxDistance, int countyRoadCandidateLimit, int countyBridgeMaxLength, ForkSettings countyRoadForks) {
+    private CultivationRealmChunkGenerator(HolderLookup.RegistryLookup<StructureSet> realmSets, CultivationRealmBiomeSource biomes, Holder<NoiseGeneratorSettings> settings, CultivationRealmSettings geography, long salt, int countyRoadMaxDistance, int countyRoadCandidateLimit, int countyBridgeMaxLength, ForkSettings countyRoadForks) {
         super(biomes, configure(settings, geography));
+        this.realmSets = realmSets;
         this.noiseSettings = settings;
         this.geography = geography;
         this.salt = salt;
@@ -115,7 +119,7 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     }
 
     public CultivationRealmChunkGenerator forRoadPlanning() {
-        return new CultivationRealmChunkGenerator(this.getBiomeSource(), this.noiseSettings, this.geography, this.salt, this.countyRoadMaxDistance, this.countyRoadCandidateLimit, this.countyBridgeMaxLength, this.countyRoadForks);
+        return new CultivationRealmChunkGenerator(this.realmSets, this.getBiomeSource(), this.noiseSettings, this.geography, this.salt, this.countyRoadMaxDistance, this.countyRoadCandidateLimit, this.countyBridgeMaxLength, this.countyRoadForks);
     }
 
     public long saltedSeed(long worldSeed) {
@@ -152,6 +156,17 @@ public final class CultivationRealmChunkGenerator extends NoiseBasedChunkGenerat
     @Override
     public @NonNull BiomeGenerationSettings getBiomeGenerationSettings(@NonNull Holder<Biome> biome) {
         return this.getBiomeSource().generationSettings(biome);
+    }
+
+    @Override
+    public @NonNull ChunkGeneratorStructureState createState(@NonNull HolderLookup<StructureSet> registry, @NonNull RandomState random, long seed) {
+        if (!(random.sampler().continentalness() instanceof CultivationRealmTerrain))
+            return super.createState(registry, random, seed);
+        RealmStructureState cached = this.structureState;
+        if (cached != null && cached.matches(registry, random, seed)) return cached;
+        RealmStructureState state = RealmStructureState.create(registry, this.realmSets, random, seed, this.getBiomeSource());
+        this.structureState = state;
+        return state;
     }
 
     public SectForecast sectForecast(RegistryAccess registries, ChunkGeneratorStructureState state) {

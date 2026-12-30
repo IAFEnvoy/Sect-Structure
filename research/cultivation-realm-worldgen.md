@@ -16,7 +16,7 @@
 
 大型和超大型共用界域名额。超大型先抽选，在 0.25R 内的概率为 65%，到 0.85R 降为零。有超大型入选的界域只选一座超大型。其余界域按种子从合适地点选两到四座大型，找不到两个合适候选时留空。大型选址权重在 0.4R 内为 24%，到 1.25R 降为零。已抽中的起点优先入选，名额有空时以其他符合群系与初步地形条件的地点补足。外围分区、别院和舆图共用主起点名额。已有区块继续保留原来的宗门，选中地点的最终布局仍受地形影响。
 
-数据包可在 `data/sect/worldgen/structure/` 下覆写各档主结构的 `cultivation_siting`，调整 `center_chance`、`edge_chance` 和半径。大型与超大型的 `cultivation_spacing` 设在对应主结构集内。 [大型结构](../src/main/resources/data/sect/worldgen/structure/large.json) · [大型结构集](../src/main/resources/data/sect/worldgen/structure_set/large.json)
+数据包可在 `data/sect/worldgen/structure/` 下覆写各档主结构的 `cultivation_siting`，调整 `center_chance`、`edge_chance` 和半径。大型与超大型的 `cultivation_spacing` 设在对应主结构集内。 [大型结构](../src/main/resources/data/sect/worldgen/structure/large.json) · [大型结构集](../src/main/resources/data/sect/sect/structure_set/large.json)
 
 荒漠和冰封界域的自然结构另做一次 50% 保留抽签，覆盖县城、宗门、原版和数据包结构。县城按城心所属界域判定。大型宗门在分配名额后抽签，主起点与外围分区一同保留或省略。道路由保留下来的县城另行规划。
 

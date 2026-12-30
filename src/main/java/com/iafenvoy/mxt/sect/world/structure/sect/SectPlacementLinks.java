@@ -2,7 +2,9 @@ package com.iafenvoy.mxt.sect.world.structure.sect;
 
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
+import com.iafenvoy.mxt.sect.registry.SectResourceKeys;
 import com.iafenvoy.mxt.sect.world.dimension.CultivationRealmTerrain;
+import com.iafenvoy.mxt.sect.world.dimension.RealmStructureState;
 import com.iafenvoy.mxt.sect.world.structure.sect.mountain.MountainSect;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -38,11 +40,11 @@ final class SectPlacementLinks {
     static SectPlacementLinks get(RegistryAccess registries, RandomState random) {
         boolean cultivation = random.sampler().continentalness() instanceof CultivationRealmTerrain;
         Cache<RegistryAccess, SectPlacementLinks> cache = cultivation ? CULTIVATION_CACHE : CACHE;
-        return cache.asMap().computeIfAbsent(registries, access -> new SectPlacementLinks(access.lookupOrThrow(Registries.STRUCTURE_SET).listElements(), cultivation));
+        return cache.asMap().computeIfAbsent(registries, access -> new SectPlacementLinks(Stream.concat(access.lookupOrThrow(Registries.STRUCTURE_SET).listElements(), access.lookupOrThrow(SectResourceKeys.REALM_STRUCTURE_SET).listElements()), cultivation));
     }
 
     static SectPlacementLinks get(ChunkGeneratorStructureState state) {
-        return GENERATOR_CACHE.asMap().computeIfAbsent(state, generator -> new SectPlacementLinks(generator.possibleStructureSets().stream(), generator.randomState().sampler().continentalness() instanceof CultivationRealmTerrain));
+        return GENERATOR_CACHE.asMap().computeIfAbsent(state, generator -> new SectPlacementLinks(RealmStructureState.generationSets(generator).stream(), generator.randomState().sampler().continentalness() instanceof CultivationRealmTerrain));
     }
 
     private SectPlacementLinks(Stream<? extends Holder<StructureSet>> sets, boolean cultivation) {
